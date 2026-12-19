@@ -8,7 +8,7 @@ Tollgate sits between your agents and the internet. Agents only ever hold placeh
 
 - **One binary, one env var.** Agents set `HTTPS_PROXY` and trust a local CA. No code changes, no SDK.
 - **Secrets stay out of the agent.** Not in its environment, not in its context, not in responses: if a server echoes a key back, Tollgate turns it back into the placeholder before the agent sees it.
-- **Allow or deny per host, path, method and agent.** Default deny.
+- **Allow, ask or deny per host, path, method and agent.** Default deny. `ask` holds the request until you answer in the terminal running Tollgate.
 - **OAuth without handing over refresh tokens.** `tollgate login github` keeps the refresh token in Tollgate. Agents get short-lived access tokens per agent, with narrower scopes where the provider allows, and DPoP-bound where it supports it.
 - **Allow, ask or deny per MCP tool.** Calls to tools you did not allow never reach the MCP server, and are hidden from the agent's tool list. See [docs/MCP.md](docs/MCP.md).
 - **One audit log.** Which agent called what, which secrets were used, what was refused and why. JSON lines.
@@ -110,7 +110,6 @@ Tollgate keeps secrets out of what the agent reads and sends through its normal 
 ## Roadmap
 
 - **MCP sign-in:** remote MCP servers that use OAuth discovery and dynamic client registration.
-- **Approvals:** `action: ask` holds a request until you approve it in the terminal.
 - **Leak test suite:** a public set of exfiltration tests (prompt injection, echoed secrets, redirects, refresh-token leaks) that any credential gateway can run.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how requests flow.

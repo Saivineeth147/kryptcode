@@ -103,6 +103,7 @@ func Glob(g, s string) bool {
 type Call struct {
 	Method string // empty for a response to a server request
 	Tool   string // set for tools/call
+	Args   string // compact JSON of a tools/call's arguments, if any
 	ID     string // compact JSON of the id; empty for notifications
 }
 
@@ -192,6 +193,13 @@ func parseOne(raw []byte) (Call, error) {
 	}
 	if err := json.Unmarshal(nraw, &c.Tool); err != nil || c.Tool == "" {
 		return Call{}, bad("tool name is not a non-empty string")
+	}
+	if a, ok := p["arguments"]; ok {
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, a); err != nil {
+			return Call{}, bad("%v", err)
+		}
+		c.Args = buf.String()
 	}
 	return c, nil
 }

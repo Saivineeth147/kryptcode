@@ -24,11 +24,14 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/Saivineeth147/tollgate/internal/approve"
 	"github.com/Saivineeth147/tollgate/internal/audit"
 	"github.com/Saivineeth147/tollgate/internal/ca"
 	"github.com/Saivineeth147/tollgate/internal/config"
 	"github.com/Saivineeth147/tollgate/internal/oauth"
+	"github.com/Saivineeth147/tollgate/internal/policy"
 	"github.com/Saivineeth147/tollgate/internal/proxy"
 )
 
@@ -294,6 +297,7 @@ func cmdCA(args []string) error {
 
 func cmdRun(args []string) error {
 	fs, path := flags("run")
+	wait := fs.Duration("approval-timeout", time.Minute, "how long an ask rule waits for an answer before refusing")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -328,6 +332,11 @@ func cmdRun(args []string) error {
 	if len(c.OAuth) > 0 {
 		b := oauth.NewBroker(grantsDir(c), c.Secrets, oauth.FromConfig(c.OAuth, nil))
 		hooks.Injectors = append(hooks.Injectors, proxy.BrokerInjector{Broker: b})
+	}
+	if isTerminal(os.Stdin) {
+		hooks.Approver = approve.NewTerminal(os.Stdin, os.Stderr, *wait)
+	} else if hasAsk(c) {
+		logger.Printf("stdin is not a terminal, so requests that ask rules match will be refused")
 	}
 	srv := proxy.New(proxy.Options{Config: c, CA: authority, Audit: al, Logger: logger, Hooks: hooks})
 	fmt.Fprintf(os.Stderr, "tollgate %s listening on %s\n  CA: %s (sha256 %s...)\n  audit log: %s\n  secrets: %s\n",
@@ -371,6 +380,33 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 		}
 	}
 	return env, nil
+}
+
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+func hasAsk(c *config.Config) bool {
+	if c.Policy.Default == policy.Ask {
+		return true
+	}
+	for _, r := range c.Policy.Rules {
+		if r.Action == policy.Ask {
+			return true
+		}
+	}
+	for _, m := range c.MCP {
+		if m.Default == policy.Ask {
+			return true
+		}
+		for _, r := range m.Rules {
+			if r.Action == policy.Ask {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func cmdEnv(args []string) error {

@@ -31,7 +31,7 @@ internal/proxy      the gateway
 | Hook | Called | Use |
 |---|---|---|
 | `Injector` | after the placeholder swap | OAuth broker: attach a short-lived, per-agent access token (DPoP-bound where supported) |
-| `Approver` | when a host rule or an MCP tool rule says `ask` | terminal (later phone) approvals; until one is plugged in, `ask` means deny |
+| `Approver` | when a host rule or an MCP tool rule says `ask` | `tollgate run` asks in its terminal (`internal/approve`); without a terminal, `ask` means deny |
 
 ## Choices
 

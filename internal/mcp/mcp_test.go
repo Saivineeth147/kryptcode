@@ -22,7 +22,7 @@ func TestParse(t *testing.T) {
 	}{
 		{
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"path":"/x"}}}`,
-			[]Call{{Method: "tools/call", Tool: "read_file", ID: "1"}},
+			[]Call{{Method: "tools/call", Tool: "read_file", ID: "1", Args: `{"path":"/x"}`}},
 		},
 		{` {"jsonrpc":"2.0","id":"a b","method":"tools/list"} `, []Call{{Method: "tools/list", ID: `"a b"`}}},
 		{`{"jsonrpc":"2.0","method":"notifications/initialized"}`, []Call{{Method: "notifications/initialized"}}},
@@ -39,7 +39,7 @@ func TestParse(t *testing.T) {
 		},
 		{
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"name":"y","Name":"z"}}}`,
-			[]Call{{Method: "tools/call", Tool: "x", ID: "1"}},
+			[]Call{{Method: "tools/call", Tool: "x", ID: "1", Args: `{"name":"y","Name":"z"}`}},
 		},
 	}
 	for _, c := range ok {

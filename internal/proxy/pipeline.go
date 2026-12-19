@@ -25,6 +25,7 @@ type RequestContext struct {
 	// Set when asking the approver about an MCP tool call.
 	MCPServer string
 	MCPTool   string
+	MCPArgs   string // the call's arguments as the agent sent them, shortened
 }
 
 // Injector adds credentials to a request on its way out. The placeholder

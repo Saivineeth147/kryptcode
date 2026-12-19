@@ -30,7 +30,7 @@ mcp:
 
 - `match` takes tool names or globs: `*` matches any run of characters, `?` one character. Names are case sensitive, as MCP tool names are. The first matching rule wins.
 - `agents` limits a rule to some agents. Left out, it applies to all.
-- `ask` holds the call until someone approves it. With no approver running, `ask` means deny.
+- `ask` holds the call until you answer in the terminal running `tollgate run`, which shows the agent, the tool and its arguments. `a` allows that tool for that agent until Tollgate stops. No answer within `-approval-timeout` (default one minute), or no terminal, means deny.
 - `tollgate check` prints the tool rules.
 
 ## What Tollgate does

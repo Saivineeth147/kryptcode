@@ -85,6 +85,7 @@ func (s *Server) mcpCheck(w http.ResponseWriter, r *http.Request, rc *RequestCon
 			reason = "needs_approval"
 			if s.hooks.Approver != nil {
 				rc.MCPServer, rc.MCPTool = srv.Name, c.Tool
+				rc.MCPArgs = s.cfg.Secrets.RedactString(clip(c.Args, 500))
 				okd, err := s.hooks.Approver.Approve(r.Context(), rc)
 				if err == nil && okd {
 					continue
