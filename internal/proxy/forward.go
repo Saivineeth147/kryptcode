@@ -136,7 +136,7 @@ func (l *lazyDecoder) Read(p []byte) (int, error) {
 		case "deflate":
 			l.r, l.err = zlib.NewReader(l.src)
 		}
-		if l.err == io.EOF {
+		if errors.Is(l.err, io.EOF) {
 			return 0, io.EOF
 		}
 	}
@@ -178,21 +178,24 @@ func decodeBody(enc string, b []byte, limit int64) ([]byte, bool) {
 	return out, true
 }
 
-func encodeBody(enc string, b []byte) []byte {
+func encodeBody(enc string, b []byte) ([]byte, error) {
 	var buf bytes.Buffer
+	var w io.WriteCloser
 	switch enc {
 	case "gzip", "x-gzip":
-		w := gzip.NewWriter(&buf)
-		w.Write(b)
-		w.Close()
+		w = gzip.NewWriter(&buf)
 	case "deflate":
-		w := zlib.NewWriter(&buf)
-		w.Write(b)
-		w.Close()
+		w = zlib.NewWriter(&buf)
 	default:
-		return b
+		return b, nil
 	}
-	return buf.Bytes()
+	if _, err := w.Write(b); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func escapeQuery(b []byte) []byte { return []byte(url.QueryEscape(string(b))) }
@@ -334,7 +337,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			return
 		}
 		if int64(len(buf)) <= limit {
-			r.Body.Close()
+			_ = r.Body.Close() // fully read above
 			body := buf
 			if plain, ok := decodeBody(enc, buf, limit); ok {
 				for _, n := range st.det.Contains(plain) {
@@ -345,7 +348,10 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 				}
 				np := bodyRep.Replace(plain, st.hit)
 				if !bytes.Equal(np, plain) {
-					body = encodeBody(enc, np)
+					if body, err = encodeBody(enc, np); err != nil {
+						s.deny(w, ev, http.StatusInternalServerError, "body_encode_error", d.Rule)
+						return
+					}
 				}
 			} else {
 				ev.Notes = append(ev.Notes, "request_body_not_scanned:"+enc)
@@ -490,7 +496,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			w.Header().Set("X-Tollgate-Reason", reason)
 			w.WriteHeader(code)
 			b, _ := json.Marshal(map[string]string{"error": "tollgate: " + ev.Error, "reason": reason, "id": ev.ID})
-			w.Write(b)
+			_, _ = w.Write(b) // the agent may be gone; nothing else to do
 		},
 	}
 	rec := &recorder{ResponseWriter: w}

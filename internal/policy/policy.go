@@ -9,6 +9,7 @@ import (
 // Action is what happens to a matching request.
 type Action int
 
+// Actions a rule can take.
 const (
 	Deny Action = iota
 	Allow
@@ -164,7 +165,7 @@ func ValidatePathGlob(g string) error {
 			return fmt.Errorf("path %q: '**' must be a whole segment", g)
 		}
 		if _, err := path.Match(seg, ""); err != nil {
-			return fmt.Errorf("path %q: %v", g, err)
+			return fmt.Errorf("path %q: %w", g, err)
 		}
 	}
 	return nil

@@ -111,7 +111,7 @@ func (c *Client) post(ctx context.Context, form url.Values, nonce string) (*post
 			f.Set("client_secret", c.ClientSecret)
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", c.Endpoints.TokenURL, strings.NewReader(f.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Endpoints.TokenURL, strings.NewReader(f.Encode()))
 	if err != nil {
 		return nil, err
 	}

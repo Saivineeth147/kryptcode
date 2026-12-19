@@ -42,9 +42,11 @@ type CA struct {
 	now   func() time.Time
 }
 
-// CertPath and KeyPath give the file locations inside dir.
+// CertPath is where the CA certificate lives inside dir.
 func CertPath(dir string) string { return filepath.Join(dir, certFile) }
-func KeyPath(dir string) string  { return filepath.Join(dir, keyFile) }
+
+// KeyPath is where the CA private key lives inside dir.
+func KeyPath(dir string) string { return filepath.Join(dir, keyFile) }
 
 // LoadOrCreate loads the CA from dir, creating it on first use. The key
 // file is written with mode 0600 and the directory with 0700; an existing
@@ -161,11 +163,11 @@ func writeFile(path string, data []byte, mode os.FileMode) error {
 	}
 	defer os.Remove(tmp.Name())
 	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Close(); err != nil {

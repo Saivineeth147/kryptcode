@@ -28,6 +28,7 @@ type Secret struct {
 // Location is a part of a request.
 type Location string
 
+// Parts of a request a secret may be placed in.
 const (
 	InHeader Location = "header"
 	InQuery  Location = "query"

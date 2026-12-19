@@ -109,11 +109,8 @@ func (r *Replacer) Contains(b []byte) []string {
 // heldTail returns how many bytes at the end of b could be the start of a
 // match. Only those bytes need to wait for more input; the rest can go out.
 func (r *Replacer) heldTail(b []byte) int {
-	max := r.maxFrom - 1
-	if max > len(b) {
-		max = len(b)
-	}
-	for k := max; k > 0; k-- {
+	longest := min(r.maxFrom-1, len(b))
+	for k := longest; k > 0; k-- {
 		suffix := b[len(b)-k:]
 		for i := range r.pairs {
 			if bytes.HasPrefix(r.pairs[i].From, suffix) {

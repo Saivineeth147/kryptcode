@@ -98,7 +98,7 @@ func HTU(raw string) (string, error) {
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
-	if p := u.Port(); p != "" && !(scheme == "https" && p == "443") && !(scheme == "http" && p == "80") {
+	if p := u.Port(); p != "" && (scheme != "https" || p != "443") && (scheme != "http" || p != "80") {
 		host += ":" + p
 	}
 	path := u.EscapedPath()
@@ -176,68 +176,4 @@ func (k *Key) Proof(method, rawURL, accessToken, nonce string, now time.Time) (s
 	r.FillBytes(sig[:32])
 	s.FillBytes(sig[32:])
 	return signing + "." + b64.EncodeToString(sig), nil
-}
-
-// ProofClaims is what VerifyProof returns.
-type ProofClaims struct {
-	JTI, HTM, HTU, ATH, Nonce string
-	IAT                       int64
-	Thumbprint                string
-}
-
-// VerifyProof checks a DPoP proof's form and signature (used by tests and
-// later by the MCP proxy). It does not check freshness, replay or nonce.
-func VerifyProof(proof string) (*ProofClaims, error) {
-	parts := strings.Split(proof, ".")
-	if len(parts) != 3 {
-		return nil, errors.New("proof is not a JWT")
-	}
-	hb, err := b64.DecodeString(parts[0])
-	if err != nil {
-		return nil, err
-	}
-	var hdr struct {
-		Typ string            `json:"typ"`
-		Alg string            `json:"alg"`
-		JWK map[string]string `json:"jwk"`
-	}
-	if err := json.Unmarshal(hb, &hdr); err != nil {
-		return nil, err
-	}
-	if hdr.Typ != "dpop+jwt" || hdr.Alg != "ES256" || hdr.JWK["kty"] != "EC" || hdr.JWK["crv"] != "P-256" || hdr.JWK["d"] != "" {
-		return nil, errors.New("bad DPoP header")
-	}
-	xb, err1 := b64.DecodeString(hdr.JWK["x"])
-	yb, err2 := b64.DecodeString(hdr.JWK["y"])
-	if err1 != nil || err2 != nil {
-		return nil, errors.New("bad jwk")
-	}
-	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(xb), Y: new(big.Int).SetBytes(yb)}
-	sig, err := b64.DecodeString(parts[2])
-	if err != nil || len(sig) != 64 {
-		return nil, errors.New("bad signature encoding")
-	}
-	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	if !ecdsa.Verify(pub, sum[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
-		return nil, errors.New("bad DPoP signature")
-	}
-	cb, err := b64.DecodeString(parts[1])
-	if err != nil {
-		return nil, err
-	}
-	var c struct {
-		JTI   string `json:"jti"`
-		HTM   string `json:"htm"`
-		HTU   string `json:"htu"`
-		IAT   int64  `json:"iat"`
-		ATH   string `json:"ath"`
-		Nonce string `json:"nonce"`
-	}
-	if err := json.Unmarshal(cb, &c); err != nil {
-		return nil, err
-	}
-	if c.JTI == "" || c.HTM == "" || c.HTU == "" || c.IAT == 0 {
-		return nil, errors.New("missing DPoP claims")
-	}
-	return &ProofClaims{JTI: c.JTI, HTM: c.HTM, HTU: c.HTU, IAT: c.IAT, ATH: c.ATH, Nonce: c.Nonce, Thumbprint: Thumbprint(hdr.JWK)}, nil
 }

@@ -95,7 +95,7 @@ func (e *oauthEnv) signIn(t *testing.T, withKey bool) string {
 
 func (e *oauthEnv) call(t *testing.T, agent, method, path, auth string, body io.Reader) (*http.Response, string) {
 	t.Helper()
-	c := e.harness.client
+	c := e.client
 	if agent != "claude-code" {
 		u := *e.proxyURL
 		u.User = nil
@@ -119,7 +119,7 @@ func TestOAuthBearerTokenNeverReachesAgent(t *testing.T) {
 	e := newOAuthHarness(t, "auto", nil)
 	rt := e.signIn(t, false)
 	resp, body := e.call(t, "claude-code", "GET", "/api/repos", "Bearer tgp_oauth_gh", nil)
-	if resp.StatusCode != 200 || !strings.Contains(body, `"echo_auth":"Bearer tgp_oauth_gh"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"echo_auth":"Bearer tgp_oauth_gh"`) {
 		t.Fatalf("status %d body %s", resp.StatusCode, body)
 	}
 	if strings.Contains(body, "at_") || strings.Contains(body, rt) {
@@ -162,7 +162,7 @@ func TestOAuthRotationUnderConcurrency(t *testing.T) {
 				agent = "codex"
 			}
 			resp, body := e.call(t, agent, "GET", fmt.Sprintf("/api/%d", i), "Bearer tgp_oauth_gh", nil)
-			if resp.StatusCode != 200 {
+			if resp.StatusCode != http.StatusOK {
 				errs <- fmt.Sprintf("%d: %d %s", i, resp.StatusCode, body)
 			}
 		}(i)
@@ -194,7 +194,7 @@ func TestOAuthExpiryRefreshesBeforeUse(t *testing.T) {
 		t.Fatalf("refreshed too early: %d", e.as.Refreshes)
 	}
 	now = now.Add(2 * time.Second) // inside the skew window: refresh
-	if resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil); resp.StatusCode != 200 {
+	if resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("third call: %d %s", resp.StatusCode, body)
 	}
 	if e.as.Refreshes != 2 {
@@ -208,7 +208,7 @@ func TestOAuthRevokedGrantStopsCleanly(t *testing.T) {
 	e.as.Revoke(rt)
 	for i := 0; i < 3; i++ {
 		resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil)
-		if resp.StatusCode != 502 || !strings.Contains(body, "oauth_login_needed") {
+		if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "oauth_login_needed") {
 			t.Fatalf("attempt %d: %d %s", i, resp.StatusCode, body)
 		}
 	}
@@ -217,7 +217,7 @@ func TestOAuthRevokedGrantStopsCleanly(t *testing.T) {
 	}
 	// A new sign-in (new grant file) is picked up without a restart.
 	e.signIn(t, false)
-	if resp, _ := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil); resp.StatusCode != 200 {
+	if resp, _ := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("after new login: %d", resp.StatusCode)
 	}
 }
@@ -225,7 +225,7 @@ func TestOAuthRevokedGrantStopsCleanly(t *testing.T) {
 func TestOAuthNotSignedIn(t *testing.T) {
 	e := newOAuthHarness(t, "auto", nil)
 	resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil)
-	if resp.StatusCode != 502 || !strings.Contains(body, "oauth_login_needed") || !strings.Contains(body, "tollgate login gh") {
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "oauth_login_needed") || !strings.Contains(body, "tollgate login gh") {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 }
@@ -236,12 +236,12 @@ func TestOAuthDPoPWithNonceChallenges(t *testing.T) {
 	})
 	e.signIn(t, true)
 	resp, body := e.call(t, "claude-code", "POST", "/api/issues", "Bearer tgp_oauth_gh", strings.NewReader(`{"title":"x"}`))
-	if resp.StatusCode != 200 || !strings.Contains(body, `"echo_auth":"DPoP tgp_oauth_gh"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"echo_auth":"DPoP tgp_oauth_gh"`) {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 	// The nonce is remembered: a stale one is answered again, once.
 	e.as.RotateNonce()
-	if resp, body = e.call(t, "claude-code", "GET", "/api/again", "Bearer tgp_oauth_gh", nil); resp.StatusCode != 200 {
+	if resp, body = e.call(t, "claude-code", "GET", "/api/again", "Bearer tgp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("after nonce change: %d %s", resp.StatusCode, body)
 	}
 }
@@ -253,7 +253,7 @@ func TestOAuthDPoPStreamedBodyCannotRetry(t *testing.T) {
 	e.signIn(t, true)
 	big := strings.Repeat("q", 2<<20) // above the 1 MB buffer: streamed
 	resp, _ := e.call(t, "claude-code", "POST", "/api/upload", "Bearer tgp_oauth_gh", strings.NewReader(big))
-	if resp.StatusCode != 401 {
+	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 }
@@ -262,7 +262,7 @@ func TestOAuthDPoPRequiredButServerGivesBearer(t *testing.T) {
 	e := newOAuthHarness(t, "required", nil)
 	e.signIn(t, true)
 	resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil)
-	if resp.StatusCode != 502 || !strings.Contains(body, "oauth_dpop_required") {
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "oauth_dpop_required") {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 	if e.as.APICalls != 0 {
@@ -296,7 +296,7 @@ func TestOAuthPlaceholderOutOfPlace(t *testing.T) {
 		}
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != 403 || !strings.Contains(string(body), c.reason) {
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), c.reason) {
 			t.Fatalf("case %d: %d %s", i, resp.StatusCode, body)
 		}
 	}

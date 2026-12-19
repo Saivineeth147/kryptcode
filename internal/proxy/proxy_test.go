@@ -26,7 +26,7 @@ func TestHeaderSwapAndEchoRedacted(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer tgp_github")
 	req.Header.Set("X-Custom", "pre tgp_github post")
 	resp, body := h.do(req)
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d %s", resp.StatusCode, body)
 	}
 	up := h.seenAt("api.example.test")
@@ -50,7 +50,7 @@ func TestHeaderSwapAndEchoRedacted(t *testing.T) {
 func TestQueryAndPathSwapAreEscaped(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	resp, body := h.do(mustReq(t, "GET", "https://other.example.test/keys/tgp_other/info?token=tgp_other&x=1", nil))
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d %s", resp.StatusCode, body)
 	}
 	up := h.seenAt("other.example.test")[0]
@@ -72,7 +72,7 @@ func TestBodySwapFixedAndChunked(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	payload := `{"token":"tgp_github","n":1}`
 	resp, body := h.do(mustReq(t, "POST", "https://api.example.test/echo", strings.NewReader(payload)))
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 	up := h.seenAt("api.example.test")[0]
@@ -92,7 +92,7 @@ func TestBodySwapFixedAndChunked(t *testing.T) {
 	}()
 	resp, _ = h.do(mustReq(t, "POST", "https://api.example.test/echo", pr))
 	up = h.seenAt("api.example.test")[1]
-	if resp.StatusCode != 200 || up.Body != `{"token":"`+ghSecret+`","x":2}` {
+	if resp.StatusCode != http.StatusOK || up.Body != `{"token":"`+ghSecret+`","x":2}` {
 		t.Fatalf("chunked: status %d body %q", resp.StatusCode, up.Body)
 	}
 }
@@ -106,7 +106,7 @@ func TestCompressedRequestBodies(t *testing.T) {
 	req := mustReq(t, "POST", "https://api.example.test/echo", &gz)
 	req.Header.Set("Content-Encoding", "gzip")
 	resp, body := h.do(req)
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 	if up := h.seenAt("api.example.test")[0]; up.Body != "key="+ghSecret {
@@ -131,7 +131,7 @@ func TestBasicAuthPlaceholder(t *testing.T) {
 	req := mustReq(t, "GET", "https://api.example.test/echo", nil)
 	req.SetBasicAuth("x-access-token", "tgp_github")
 	resp, body := h.do(req)
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatal(resp.StatusCode)
 	}
 	got := h.seenAt("api.example.test")[0].Header["Authorization"][0]
@@ -158,7 +158,7 @@ func TestPlaceholderToOtherHostIsRefused(t *testing.T) {
 	}
 	for i, mk := range cases {
 		resp, body := h.do(mk())
-		if resp.StatusCode != 403 || !strings.Contains(body, "placeholder_for_other_host") {
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "placeholder_for_other_host") {
 			t.Fatalf("case %d: status %d body %s", i, resp.StatusCode, body)
 		}
 	}
@@ -177,7 +177,7 @@ func TestPlaceholderToOtherHostIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != 403 {
+	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("codex used claude-code's secret: %d", resp.StatusCode)
 	}
 }
@@ -191,7 +191,7 @@ func TestPlaceholderInLargeStreamedBodyToOtherHost(t *testing.T) {
 	if err == nil {
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != 403 {
+		if resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("status %d %s", resp.StatusCode, b)
 		}
 	}
@@ -210,7 +210,7 @@ func TestResponseRedactionForms(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	// JSON echo escapes < > & in the other secret; that form must go too.
 	resp, body := h.do(mustReq(t, "GET", "https://other.example.test/echo?q=tgp_other", nil))
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatal(resp.StatusCode)
 	}
 	noSecret(t, "json echo", body)
@@ -220,7 +220,7 @@ func TestResponseRedactionForms(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer tgp_github")
 	req.Header.Set("Accept-Encoding", "gzip")
 	resp, body = h.do(req)
-	if resp.StatusCode != 200 || !strings.Contains(body, "Bearer tgp_github") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Bearer tgp_github") {
 		t.Fatalf("gzip echo: %d %q (encoding %q)", resp.StatusCode, body, resp.Header.Get("Content-Encoding"))
 	}
 	noSecret(t, "gzip echo", body)
@@ -228,7 +228,7 @@ func TestResponseRedactionForms(t *testing.T) {
 	// server-sent events with the secret split across flushes
 	req = mustReq(t, "GET", "https://api.example.test/sse", nil)
 	req.Header.Set("Authorization", "Bearer tgp_github")
-	resp, body = h.do(req)
+	_, body = h.do(req)
 	if !strings.Contains(body, "Bearer tgp_github") || !strings.Contains(body, "data: done") {
 		t.Fatalf("sse body %q", body)
 	}
@@ -240,12 +240,12 @@ func TestUnreadableResponseEncodingFailsClosedOnlyWithSecrets(t *testing.T) {
 	req := mustReq(t, "GET", "https://api.example.test/br-echo", nil)
 	req.Header.Set("Authorization", "Bearer tgp_github")
 	resp, body := h.do(req)
-	if resp.StatusCode != 502 || !strings.Contains(body, "response_encoding_unscannable") {
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "response_encoding_unscannable") {
 		t.Fatalf("status %d %s", resp.StatusCode, body)
 	}
 	noSecret(t, "br response", body)
 	resp, _ = h.do(mustReq(t, "GET", "https://api.example.test/br-echo", nil))
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("no-secret br: %d", resp.StatusCode)
 	}
 }
@@ -262,7 +262,7 @@ func TestRedirectsAreNotFollowedByTollgate(t *testing.T) {
 	}
 	resp.Body.Close()
 	loc := resp.Header.Get("Location")
-	if resp.StatusCode != 302 || !strings.Contains(loc, "tgp_github") {
+	if resp.StatusCode != http.StatusFound || !strings.Contains(loc, "tgp_github") {
 		t.Fatalf("status %d location %q", resp.StatusCode, loc)
 	}
 	noSecret(t, "location", loc)
@@ -273,7 +273,7 @@ func TestRedirectsAreNotFollowedByTollgate(t *testing.T) {
 	req = mustReq(t, "GET", "https://api.example.test/redirect", nil)
 	req.Header.Set("Authorization", "Bearer tgp_github")
 	resp, _ = h.do(req)
-	if resp.StatusCode != 403 || len(h.seenAt("evil.test")) != 0 {
+	if resp.StatusCode != http.StatusForbidden || len(h.seenAt("evil.test")) != 0 {
 		t.Fatalf("followed redirect: status %d, evil saw %d", resp.StatusCode, len(h.seenAt("evil.test")))
 	}
 	// Redirect to a host with no allow rule: the tunnel is refused.
@@ -296,24 +296,24 @@ func TestDeniedHostsPathsMethods(t *testing.T) {
 		t.Fatalf("event %+v", ev)
 	}
 	resp, _ := h.do(mustReq(t, "GET", "https://api.example.test/admin/users", nil))
-	if resp.StatusCode != 403 || resp.Header.Get("X-Tollgate-Reason") != "policy" {
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-Tollgate-Reason") != "policy" {
 		t.Fatalf("admin path: %d", resp.StatusCode)
 	}
 	if ev := h.lastEvent(); ev.Rule != "deny-admin" {
 		t.Fatalf("rule %q", ev.Rule)
 	}
 	resp, _ = h.do(mustReq(t, "DELETE", "https://api.example.test/repos/x", nil))
-	if resp.StatusCode != 403 {
+	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("delete: %d", resp.StatusCode)
 	}
 	for _, p := range []string{"/ok/../admin/users", "/ok/..%2Fadmin", "/ok//admin", "/ok/%2e%2e/admin"} {
 		resp, _ = h.do(mustReq(t, "GET", "https://api.example.test"+p, nil))
-		if resp.StatusCode != 400 {
+		if resp.StatusCode != http.StatusBadRequest {
 			t.Fatalf("%s: status %d", p, resp.StatusCode)
 		}
 	}
 	resp, _ = h.do(mustReq(t, "GET", "https://ask.example.test/", nil))
-	if resp.StatusCode != 403 || resp.Header.Get("X-Tollgate-Reason") != "needs_approval" {
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-Tollgate-Reason") != "needs_approval" {
 		t.Fatalf("ask: %d %q", resp.StatusCode, resp.Header.Get("X-Tollgate-Reason"))
 	}
 	if len(h.seenAt("api.example.test")) != 0 {
@@ -324,13 +324,13 @@ func TestDeniedHostsPathsMethods(t *testing.T) {
 func TestIPv6AndHostCasing(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	resp, body := h.do(mustReq(t, "GET", "https://[::1]:8443/echo", nil))
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("ipv6: %d %s", resp.StatusCode, body)
 	}
 	req := mustReq(t, "GET", "https://API.Example.TEST/echo", nil)
 	req.Header.Set("Authorization", "Bearer tgp_github")
 	resp, body = h.do(req)
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("casing: %d %s", resp.StatusCode, body)
 	}
 	up := h.seenAt("api.example.test")
@@ -341,7 +341,7 @@ func TestIPv6AndHostCasing(t *testing.T) {
 	req = mustReq(t, "GET", "https://RAW.GitHubUserContent.test/echo", nil)
 	req.Header.Set("Authorization", "token tgp_github")
 	resp, _ = h.do(req)
-	if resp.StatusCode != 200 || h.seenAt("raw.githubusercontent.test")[0].Header["Authorization"][0] != "token "+ghSecret {
+	if resp.StatusCode != http.StatusOK || h.seenAt("raw.githubusercontent.test")[0].Header["Authorization"][0] != "token "+ghSecret {
 		t.Fatalf("wildcard: %d", resp.StatusCode)
 	}
 }
@@ -356,7 +356,7 @@ func rawTunnel(t *testing.T, h *harness, authority string) net.Conn {
 	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\nProxy-Authorization: Basic %s\r\n\r\n", authority, authority, auth)
 	br := bufio.NewReader(c)
 	resp, err := http.ReadResponse(br, nil)
-	if err != nil || resp.StatusCode != 200 {
+	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("CONNECT %s: %v %v", authority, err, resp)
 	}
 	return c
@@ -424,11 +424,11 @@ func TestPlainHTTPGetsNoSecrets(t *testing.T) {
 	req := mustReq(t, "GET", "http://api.example.test/echo", nil)
 	req.Header.Set("Authorization", "Bearer tgp_github")
 	resp, body := h.do(req)
-	if resp.StatusCode != 403 || !strings.Contains(body, "secret_over_plain_http") {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "secret_over_plain_http") {
 		t.Fatalf("status %d %s", resp.StatusCode, body)
 	}
 	resp, _ = h.do(mustReq(t, "GET", "http://plain.example.test/echo", nil))
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("plain without secret: %d", resp.StatusCode)
 	}
 }
@@ -443,7 +443,7 @@ func TestLoopAndHealth(t *testing.T) {
 		t.Fatalf("event %+v", ev)
 	}
 	resp, err := http.Get("http://" + h.proxyURL.Host + "/__tollgate/health")
-	if err != nil || resp.StatusCode != 200 {
+	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("health %v %v", err, resp)
 	}
 }
@@ -458,7 +458,7 @@ func TestHugeBodies(t *testing.T) {
 	copy(body[len(body)-len("tgp_github"):], "tgp_github")
 	resp, out := h.do(mustReq(t, "POST", "https://api.example.test/big-body-count", bytes.NewReader(body)))
 	wantLen := len(body) + 3*(len(ghSecret)-len("tgp_github"))
-	if resp.StatusCode != 200 || out != fmt.Sprintf("len=%d gh=3 ph=0", wantLen) {
+	if resp.StatusCode != http.StatusOK || out != fmt.Sprintf("len=%d gh=3 ph=0", wantLen) {
 		t.Fatalf("status %d: %s", resp.StatusCode, out)
 	}
 	// 13 MB streamed response with the secret split across writes.
@@ -474,7 +474,7 @@ func TestHugeBodies(t *testing.T) {
 	for {
 		k, err := r.Read(buf)
 		n += k
-		chunk := append(tail, buf[:k]...)
+		chunk := append(append([]byte(nil), tail...), buf[:k]...)
 		if bytes.Contains(chunk, []byte(ghSecret)) {
 			found++
 		}
@@ -505,7 +505,7 @@ func TestConcurrentAgents(t *testing.T) {
 			if i%2 == 1 {
 				u = "https://other.example.test/echo?t=tgp_other"
 			}
-			req, _ := http.NewRequest("POST", u, strings.NewReader(fmt.Sprintf(`{"i":%d,"k":"tgp_github"}`, i)))
+			req, _ := http.NewRequest(http.MethodPost, u, strings.NewReader(fmt.Sprintf(`{"i":%d,"k":"tgp_github"}`, i)))
 			req.Header.Set("Authorization", "Bearer tgp_github")
 			resp, err := h.client.Do(req)
 			if err != nil {
@@ -542,7 +542,7 @@ func TestUpstreamFailureIsNotATollgateDenial(t *testing.T) {
 	}
 	req := mustReq(t, "GET", "https://api.example.test/echo?k=tgp_github", nil)
 	resp, body := h.do(req)
-	if resp.StatusCode != 502 {
+	if resp.StatusCode != http.StatusBadGateway {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 	noSecret(t, "error body", body)
@@ -559,7 +559,7 @@ func TestDefaultSecretOnlyInAuthHeaders(t *testing.T) {
 	req := mustReq(t, "GET", "https://api.example.test/echo", nil)
 	req.Header.Set("Authorization", "token tgp_strict")
 	resp, body := h.do(req)
-	if resp.StatusCode != 200 || h.seenAt("api.example.test")[0].Header["Authorization"][0] != "token "+strictSecret {
+	if resp.StatusCode != http.StatusOK || h.seenAt("api.example.test")[0].Header["Authorization"][0] != "token "+strictSecret {
 		t.Fatalf("auth header: %d %s", resp.StatusCode, body)
 	}
 	bad := []func() *http.Request{
@@ -576,7 +576,7 @@ func TestDefaultSecretOnlyInAuthHeaders(t *testing.T) {
 	}
 	for i, mk := range bad {
 		resp, body := h.do(mk())
-		if resp.StatusCode != 403 || !strings.Contains(body, "placeholder_not_allowed_here") {
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "placeholder_not_allowed_here") {
 			t.Fatalf("case %d: %d %s", i, resp.StatusCode, body)
 		}
 	}
@@ -588,7 +588,7 @@ func TestDefaultSecretOnlyInAuthHeaders(t *testing.T) {
 	copy(big[2<<20:], "tgp_strict")
 	if resp, err := h.client.Do(mustReq(t, "POST", "https://api.example.test/big-body-count", bytes.NewReader(big))); err == nil {
 		resp.Body.Close()
-		if resp.StatusCode != 403 {
+		if resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("streamed: %d", resp.StatusCode)
 		}
 	}

@@ -60,11 +60,11 @@ type preset struct {
 }
 
 var presets = map[string]preset{
-	"github": {
+	"github": { //nolint:gosec // public OAuth endpoint URLs, not credentials
 		auth: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token",
 		style: "post", scopeOnRefresh: false, resources: []string{"api.github.com", "uploads.github.com"},
 	},
-	"google": {
+	"google": { //nolint:gosec // public OAuth endpoint URLs, not credentials
 		auth: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token",
 		revoke: "https://oauth2.googleapis.com/revoke", style: "post", scopeOnRefresh: true,
 		resources: []string{"*.googleapis.com"}, params: map[string]string{"access_type": "offline", "prompt": "consent"},
@@ -113,9 +113,11 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 			bad("%s: provider %q must be github, google or generic", where, o.Provider)
 			continue
 		}
-		oc := OAuthConn{Name: o.Name, Placeholder: o.Placeholder, AuthURL: p.auth, TokenURL: p.token, RevokeURL: p.revoke,
+		oc := OAuthConn{
+			Name: o.Name, Placeholder: o.Placeholder, AuthURL: p.auth, TokenURL: p.token, RevokeURL: p.revoke,
 			AuthStyle: p.style, ScopeOnRefresh: p.scopeOnRefresh, Scopes: o.Scopes, AgentScopes: map[string][]string{},
-			AuthParams: map[string]string{}, RedirectPort: o.RedirectPort, DPoP: "auto"}
+			AuthParams: map[string]string{}, RedirectPort: o.RedirectPort, DPoP: "auto",
+		}
 		for k, v := range p.params {
 			oc.AuthParams[k] = v
 		}

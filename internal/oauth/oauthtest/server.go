@@ -66,15 +66,17 @@ type atInfo struct {
 
 // New starts a TLS server using cfg for its certificate.
 func New(cfg *tls.Config) *Server {
-	s := &Server{ClientID: "client-123", ExpiresIn: 3600, codes: map[string]codeInfo{}, refresh: map[string]rtInfo{},
-		access: map[string]atInfo{}, jtis: map[string]bool{}, nonce: "nonce-1", APIHost: "api.oauth.test"}
+	s := &Server{
+		ClientID: "client-123", ExpiresIn: 3600, codes: map[string]codeInfo{}, refresh: map[string]rtInfo{},
+		access: map[string]atInfo{}, jtis: map[string]bool{}, nonce: "nonce-1", APIHost: "api.oauth.test",
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/authorize", s.authorize)
 	mux.HandleFunc("/token", s.token)
 	mux.HandleFunc("/api/", s.api)
 	s.Server = httptest.NewUnstartedServer(mux)
-	s.Server.TLS = cfg
-	s.Server.StartTLS()
+	s.TLS = cfg
+	s.StartTLS()
 	return s
 }
 
@@ -125,12 +127,12 @@ func (s *Server) LiveRefreshTokens() []string {
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("client_id") != s.ClientID || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
-		http.Error(w, "bad authorize request", 400)
+		http.Error(w, "bad authorize request", http.StatusBadRequest)
 		return
 	}
 	ru, err := url.Parse(q.Get("redirect_uri"))
 	if err != nil || ru.Scheme != "http" || ru.Hostname() != "127.0.0.1" {
-		http.Error(w, "bad redirect_uri", 400)
+		http.Error(w, "bad redirect_uri", http.StatusBadRequest)
 		return
 	}
 	code := rnd("code_")
@@ -149,11 +151,11 @@ func oerr(w http.ResponseWriter, code int, e string) {
 
 // checkProof validates a DPoP proof; returns thumbprint, or writes an error.
 func (s *Server) checkProof(w http.ResponseWriter, proof, method, htu, ath string, apiSide bool) (string, bool) {
-	c, err := oauth.VerifyProof(proof)
+	c, err := VerifyProof(proof)
 	if err != nil || c.HTM != method || c.HTU != htu || ath != c.ATH {
 		if apiSide {
 			w.Header().Set("WWW-Authenticate", `DPoP error="invalid_dpop_proof"`)
-			http.Error(w, "bad proof", 401)
+			http.Error(w, "bad proof", http.StatusUnauthorized)
 		} else {
 			oerr(w, 400, "invalid_dpop_proof")
 		}
@@ -173,7 +175,7 @@ func (s *Server) checkProof(w http.ResponseWriter, proof, method, htu, ath strin
 		w.Header().Set("DPoP-Nonce", s.nonce)
 		if apiSide {
 			w.Header().Set("WWW-Authenticate", `DPoP error="use_dpop_nonce"`)
-			http.Error(w, "nonce", 401)
+			http.Error(w, "nonce", http.StatusUnauthorized)
 		} else {
 			oerr(w, 400, "use_dpop_nonce")
 		}
@@ -186,7 +188,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.TokenCalls++
-	if r.Method != "POST" {
+	if r.Method != http.MethodPost {
 		oerr(w, 405, "invalid_request")
 		return
 	}
@@ -292,12 +294,12 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	info, ok := s.access[tok]
 	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		http.Error(w, "bad token", 401)
+		http.Error(w, "bad token", http.StatusUnauthorized)
 		return
 	}
 	if info.jkt != "" {
 		if scheme != "DPoP" {
-			http.Error(w, "DPoP token used as Bearer", 401)
+			http.Error(w, "DPoP token used as Bearer", http.StatusUnauthorized)
 			return
 		}
 		htu := "https://" + s.APIHost + r.URL.EscapedPath()
@@ -306,11 +308,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if t != info.jkt {
-			http.Error(w, "proof key does not match token", 401)
+			http.Error(w, "proof key does not match token", http.StatusUnauthorized)
 			return
 		}
 	} else if scheme != "Bearer" {
-		http.Error(w, "bad scheme", 401)
+		http.Error(w, "bad scheme", http.StatusUnauthorized)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -318,9 +320,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{"ok": true, "scopes": info.scopes, "echo_auth": r.Header.Get("Authorization"), "method": r.Method})
 }
 
-// TokenURL and AuthURL for config.
+// TokenURL is the token endpoint.
 func (s *Server) TokenURL() string { return s.URL + "/token" }
-func (s *Server) AuthURL() string  { return s.URL + "/authorize" }
+
+// AuthURL is the authorization endpoint.
+func (s *Server) AuthURL() string { return s.URL + "/authorize" }
 
 // AllTokens lists every access and refresh token ever issued.
 func (s *Server) AllTokens() []string {

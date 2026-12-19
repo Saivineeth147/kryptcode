@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,7 +27,7 @@ func TestStarterConfigParses(t *testing.T) {
 		t.Fatalf("%+v", c.Agents)
 	}
 	examples, _ := os.ReadFile("../../examples/tollgate.yaml")
-	if string(examples) != string(exampleConfig) {
+	if !bytes.Equal(examples, exampleConfig) {
 		t.Fatal("examples/tollgate.yaml and cmd/tollgate/example.yaml differ")
 	}
 }

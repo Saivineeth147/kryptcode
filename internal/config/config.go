@@ -39,12 +39,14 @@ type File struct {
 	OAuth                  []OAuthFile  `yaml:"oauth"`
 }
 
+// AgentFile is one entry under agents: in the YAML.
 type AgentFile struct {
 	Name      string `yaml:"name"`
 	TokenEnv  string `yaml:"token_env"`
 	TokenFile string `yaml:"token_file"`
 }
 
+// SecretFile is one entry under secrets: in the YAML.
 type SecretFile struct {
 	Name        string   `yaml:"name"`
 	Placeholder string   `yaml:"placeholder"`
@@ -58,6 +60,7 @@ type SecretFile struct {
 	Headers     []string `yaml:"headers"`
 }
 
+// RuleFile is one entry under rules: in the YAML.
 type RuleFile struct {
 	Name    string   `yaml:"name"`
 	Hosts   []string `yaml:"hosts"`
@@ -126,7 +129,7 @@ func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error
 		if errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("config is empty")
 		}
-		return nil, fmt.Errorf("config: %v", err)
+		return nil, fmt.Errorf("config: %w", err)
 	}
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }

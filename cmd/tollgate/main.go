@@ -116,7 +116,7 @@ func load(path string) (*config.Config, error) {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("no config at %s; run: tollgate init", path)
 		}
-		return nil, fmt.Errorf("%s:\n%v", path, err)
+		return nil, fmt.Errorf("%s:\n%w", path, err)
 	}
 	for _, w := range c.Warnings {
 		fmt.Fprintln(os.Stderr, "warning:", w)
@@ -154,7 +154,9 @@ func cmdInit(args []string) error {
 		fmt.Printf("Config already exists, left as is: %s\n", *path)
 	}
 	agentsDir := filepath.Join(dir, "agents")
-	os.MkdirAll(agentsDir, 0o700)
+	if err := os.MkdirAll(agentsDir, 0o700); err != nil {
+		return err
+	}
 	for _, name := range []string{"claude-code", "codex", "opencode", "openclaw"} {
 		p := filepath.Join(agentsDir, name+".token")
 		if _, err := os.Stat(p); err == nil {
@@ -250,7 +252,7 @@ func cmdCA(args []string) error {
 	dir := filepath.Dir(*path)
 	c, err := ca.Load(dir)
 	if err != nil {
-		return fmt.Errorf("%v (run: tollgate init)", err)
+		return fmt.Errorf("%w (run: tollgate init)", err)
 	}
 	fmt.Printf("CA certificate: %s\nCA bundle (system roots + Tollgate): %s\nSHA-256: %s\nExpires: %s\n",
 		ca.CertPath(dir), filepath.Join(dir, "ca-bundle.pem"), c.Fingerprint(), c.Cert.NotAfter.Format("2006-01-02"))
@@ -272,18 +274,23 @@ func cmdRun(args []string) error {
 		return err
 	}
 	if created {
-		authority.WriteBundle(filepath.Join(caDir, "ca-bundle.pem"))
+		if err := authority.WriteBundle(filepath.Join(caDir, "ca-bundle.pem")); err != nil {
+			return err
+		}
 	}
 	al, err := audit.Open(c.AuditLog, c.Secrets.RedactString)
 	if err != nil {
 		return err
 	}
 	defer al.Close()
-	ln, err := net.Listen("tcp", c.Listen)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", c.Listen)
 	if err != nil {
 		return err
 	}
 	logger := log.New(os.Stderr, "tollgate: ", log.LstdFlags)
+	al.OnError = func(err error) { logger.Printf("audit log write failed: %v", err) }
 	var hooks proxy.Hooks
 	if len(c.OAuth) > 0 {
 		b := oauth.NewBroker(grantsDir(c), c.Secrets, oauth.FromConfig(c.OAuth, nil))
@@ -292,8 +299,6 @@ func cmdRun(args []string) error {
 	srv := proxy.New(proxy.Options{Config: c, CA: authority, Audit: al, Logger: logger, Hooks: hooks})
 	fmt.Fprintf(os.Stderr, "tollgate %s listening on %s\n  CA: %s (sha256 %s...)\n  audit log: %s\n  secrets: %s\n",
 		version, ln.Addr(), ca.CertPath(caDir), authority.Fingerprint()[:16], c.AuditLog, strings.Join(c.Secrets.Names(), ", "))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	return srv.ListenAndServe(ctx, ln)
 }
 
@@ -413,7 +418,7 @@ func cmdExec(args []string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(rest[0], rest[1:]...)
+	cmd := exec.CommandContext(context.Background(), rest[0], rest[1:]...) //nolint:gosec // running the user's chosen agent is what exec is for
 	cmd.Env = childEnv(c, env)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	signal.Ignore(os.Interrupt) // the child gets Ctrl-C from the terminal
@@ -500,14 +505,19 @@ func cmdLogout(args []string) error {
 
 // openBrowser tries the platform's opener; failure is fine, the link is printed.
 func openBrowser(u string) {
+	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+		return
+	}
 	var cmd *exec.Cmd
+	// The URL is built from the config's auth_url, which must be http(s);
+	// fixed programs, one argument each.
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("open", u)
+		cmd = exec.CommandContext(context.Background(), "open", u) //nolint:gosec // fixed program, URL argument checked above
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
+		cmd = exec.CommandContext(context.Background(), "rundll32", "url.dll,FileProtocolHandler", u) //nolint:gosec // fixed program, URL argument checked above
 	default:
-		cmd = exec.Command("xdg-open", u)
+		cmd = exec.CommandContext(context.Background(), "xdg-open", u) //nolint:gosec // fixed program, URL argument checked above
 	}
-	_ = cmd.Start()
+	_ = cmd.Start() // the link is printed too, so a failure here is fine
 }

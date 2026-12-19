@@ -37,7 +37,7 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 	rand.Read(sb)
 	state := b64.EncodeToString(sb)
 
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p.RedirectPort))
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", p.RedirectPort))
 	if err != nil {
 		return nil, fmt.Errorf("cannot listen for the sign-in redirect: %w", err)
 	}
@@ -105,7 +105,7 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 		default:
 		}
 	})}
-	go srv.Serve(ln)
+	go func() { _ = srv.Serve(ln) }() // returns when Close runs below
 	defer srv.Close()
 
 	if err := open(authURL); err != nil {

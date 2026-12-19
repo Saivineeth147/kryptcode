@@ -44,7 +44,7 @@ func LoadGrant(dir, name string) (*Grant, error) {
 	}
 	var g Grant
 	if err := json.Unmarshal(b, &g); err != nil {
-		return nil, fmt.Errorf("%s: %v", p, err)
+		return nil, fmt.Errorf("%s: %w", p, err)
 	}
 	if g.RefreshToken == "" {
 		return nil, ErrNoGrant
@@ -57,7 +57,7 @@ func SaveGrant(dir string, g *Grant) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(g, "", "  ")
+	b, err := json.MarshalIndent(g, "", "  ") //nolint:gosec // this file exists to hold the refresh token; written 0600 below
 	if err != nil {
 		return err
 	}
@@ -67,15 +67,15 @@ func SaveGrant(dir string, g *Grant) error {
 	}
 	defer os.Remove(tmp.Name())
 	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Sync(); err != nil {
-		tmp.Close()
+		_ = tmp.Close()
 		return err
 	}
 	if err := tmp.Close(); err != nil {

@@ -34,7 +34,7 @@ type Connection struct {
 	Agents         []string // who may use it; empty = all
 }
 
-// Reasoned errors carry a short reason for the audit log.
+// ReasonError carries a short reason for the audit log.
 type ReasonError struct {
 	Reason string
 	Err    error
@@ -173,7 +173,7 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 			c.deadRT = c.grant.RefreshToken
 			c.grant = nil
 			c.tokens = map[string]*accessToken{}
-			return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("%v; run: tollgate login %s", err, c.cfg.Name)}
+			return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("%w; run: tollgate login %s", err, c.cfg.Name)}
 		}
 		return "", "", nil, &ReasonError{"oauth_refresh_failed", err}
 	}
@@ -288,6 +288,7 @@ func (b *Broker) Inject(r *Request, out *http.Request) (*http.Request, []string,
 // successful responses.
 type NonceRetry struct{ Base http.RoundTripper }
 
+// RoundTrip sends req, answering one DPoP nonce challenge if needed.
 func (t NonceRetry) RoundTrip(req *http.Request) (*http.Response, error) {
 	sign, key, u := SignerFrom(req.Context())
 	resp, err := t.Base.RoundTrip(req)
@@ -315,7 +316,7 @@ func (t NonceRetry) RoundTrip(req *http.Request) (*http.Response, error) {
 		r2.Body = body
 	}
 	r2.Header.Set("DPoP", p)
-	resp.Body.Close()
+	_ = resp.Body.Close() // replaced by the retry's response
 	resp2, err := t.Base.RoundTrip(r2)
 	if err == nil {
 		key.SetNonce(u, resp2.Header.Get("DPoP-Nonce"))

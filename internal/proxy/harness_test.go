@@ -165,7 +165,7 @@ func newHarnessWith(t *testing.T, cfgFn func(h *harness) string, hooksFn func(h 
 
 	tr := DefaultTransport(cfg)
 	tr.TLSClientConfig = &tls.Config{RootCAs: upCA.Pool()}
-	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+	tr.DialContext = func(ctx context.Context, _, addr string) (net.Conn, error) {
 		h.mu.Lock()
 		h.dialed = append(h.dialed, addr)
 		h.mu.Unlock()

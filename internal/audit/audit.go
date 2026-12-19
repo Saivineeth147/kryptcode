@@ -38,6 +38,10 @@ type Event struct {
 // Logger appends events to a writer. Every line passes through redact
 // before it is written, as a last guard against a secret reaching the log.
 type Logger struct {
+	// OnError, if set, is told about failed writes. Proxying goes on
+	// either way, but the operator should know the log has gaps.
+	OnError func(error)
+
 	mu     sync.Mutex
 	w      io.Writer
 	c      io.Closer
@@ -75,8 +79,11 @@ func (l *Logger) Log(e Event) {
 		line = l.redact(line)
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	io.WriteString(l.w, line+"\n")
+	_, err = io.WriteString(l.w, line+"\n")
+	l.mu.Unlock()
+	if err != nil && l.OnError != nil {
+		l.OnError(err)
+	}
 }
 
 // Close closes the file.

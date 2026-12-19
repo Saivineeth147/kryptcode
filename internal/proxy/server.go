@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -163,7 +164,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodConnect && !r.URL.IsAbs() {
 		if r.URL.Path == "/__tollgate/health" {
 			w.Header().Set("Content-Type", "application/json")
-			io.WriteString(w, `{"ok":true}`)
+			_, _ = io.WriteString(w, `{"ok":true}`)
 			return
 		}
 		http.Error(w, "tollgate: this is a proxy; set HTTPS_PROXY to use it", http.StatusBadRequest)
@@ -235,16 +236,19 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 		return
 	}
 	if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return
 	}
 	tgt := target{scheme: "https", host: host, port: port}
 	bc := &bufConn{Conn: conn, r: brw.Reader}
-	conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+	// Wait at most 30s for the client's first byte, then clear the deadline.
+	if conn.SetReadDeadline(time.Now().Add(30*time.Second)) != nil {
+		_ = conn.Close()
+		return
+	}
 	first, err := bc.r.Peek(1)
-	conn.SetReadDeadline(time.Time{})
-	if err != nil {
-		conn.Close()
+	if err != nil || conn.SetReadDeadline(time.Time{}) != nil {
+		_ = conn.Close()
 		return
 	}
 	var inner net.Conn = bc
@@ -262,18 +266,19 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 				return s.ca.Leaf(host)
 			},
 		})
-		tc.SetDeadline(time.Now().Add(15 * time.Second))
-		if err := tc.Handshake(); err != nil {
+		hctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		err := tc.HandshakeContext(hctx)
+		cancel()
+		if err != nil {
 			ev.Decision = "deny"
 			ev.Reason = "tls_handshake_failed"
 			ev.Error = err.Error()
 			ev.DurationMS = time.Since(start).Milliseconds()
 			s.audit.Log(*ev)
 			s.logf("tunnel to %s: TLS handshake failed (does the agent trust the Tollgate CA?): %v", tgt.hostPort(), err)
-			tc.Close()
+			_ = tc.Close()
 			return
 		}
-		tc.SetDeadline(time.Time{})
 		inner = tc
 	} else {
 		tgt.scheme = "http"
@@ -286,7 +291,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0),
 	}
-	srv.Serve(newOneConnListener(inner))
+	_ = srv.Serve(newOneConnListener(inner)) // returns once the tunnel closes
 }
 
 // deny writes a refusal and logs it.
@@ -306,7 +311,7 @@ func (s *Server) deny(w http.ResponseWriter, ev *audit.Event, code int, reason, 
 		body["detail"] = ev.Error // already redacted
 	}
 	b, _ := json.Marshal(body)
-	w.Write(b)
+	_, _ = w.Write(b) // the agent may be gone; nothing else to do
 }
 
 // ListenAndServe runs the proxy until ctx ends.
@@ -315,12 +320,15 @@ func (s *Server) ListenAndServe(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 60 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
 	go func() {
 		<-ctx.Done()
-		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Give open requests a few seconds to finish, then cut them off.
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		srv.Shutdown(sctx)
+		if srv.Shutdown(sctx) != nil {
+			_ = srv.Close()
+		}
 	}()
 	err := srv.Serve(ln)
-	if err == http.ErrServerClosed {
+	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
 	return err
