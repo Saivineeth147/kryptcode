@@ -1,0 +1,57 @@
+# Tollgate config.
+# Agents send all their traffic through Tollgate. Real secrets stay here;
+# agents only ever see placeholders such as tgp_github.
+# Check it with: tollgate check
+
+listen: 127.0.0.1:8787
+default: deny                 # anything no rule allows is refused
+require_agent_auth: true      # each agent proves who it is with its own token
+
+agents:                        # `tollgate init` writes these token files
+  - name: claude-code
+    token_file: agents/claude-code.token
+  - name: codex
+    token_file: agents/codex.token
+  - name: opencode
+    token_file: agents/opencode.token
+  - name: openclaw
+    token_file: agents/openclaw.token
+
+secrets:
+  # The real value is read from Tollgate's own environment when it starts.
+  # It is only ever sent to the hosts listed here.
+  - name: github
+    from_env: GITHUB_TOKEN
+    hosts: [api.github.com, uploads.github.com]
+    export_as: [GITHUB_TOKEN, GH_TOKEN]   # agents get the placeholder under these names
+
+  # Uncomment to keep model API keys out of the agents too.
+  # - name: anthropic
+  #   from_env: ANTHROPIC_API_KEY
+  #   placeholder: sk-ant-tollgate-anthropic
+  #   hosts: [api.anthropic.com]
+  #   export_as: [ANTHROPIC_API_KEY]
+  # - name: openai
+  #   from_env: OPENAI_API_KEY
+  #   placeholder: sk-tollgate-openai
+  #   hosts: [api.openai.com]
+  #   export_as: [OPENAI_API_KEY]
+
+rules:                         # first match wins
+  - name: model-apis
+    hosts: [api.anthropic.com, api.openai.com, chatgpt.com, "*.chatgpt.com", opencode.ai, "*.opencode.ai", openrouter.ai]
+    action: allow
+  - name: agent-sign-in
+    hosts: [claude.ai, claude.com, platform.claude.com, auth.openai.com]
+    action: allow
+  - name: github-no-delete
+    hosts: [api.github.com]
+    methods: [DELETE]
+    action: deny
+  - name: github
+    hosts: [api.github.com, uploads.github.com, github.com, codeload.github.com, raw.githubusercontent.com, objects.githubusercontent.com]
+    action: allow
+  - name: package-downloads
+    hosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org, proxy.golang.org, sum.golang.org, crates.io, static.crates.io, index.crates.io]
+    methods: [GET, HEAD]
+    action: allow

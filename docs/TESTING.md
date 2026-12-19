@@ -1,0 +1,41 @@
+# Testing
+
+```sh
+go test -race ./...
+go test ./internal/secrets -run XXX -fuzz FuzzReader -fuzztime 60s
+```
+
+The proxy tests start Tollgate, two fake upstream servers (TLS and plain) with their own CA, and a normal Go HTTP client that uses Tollgate as its proxy. After every test, the harness checks that no secret, raw or URL- or JSON-escaped, appears in the audit log or the error log.
+
+## What is covered
+
+| Area | Tests |
+|---|---|
+| Swap in headers, Basic auth, query (escaped), path (escaped), fixed-length body, chunked body, gzip body | `TestHeaderSwapAndEchoRedacted`, `TestBasicAuthPlaceholder`, `TestQueryAndPathSwapAreEscaped`, `TestBodySwapFixedAndChunked`, `TestCompressedRequestBodies` |
+| Unreadable request encoding (br) passes unchanged and is noted | `TestCompressedRequestBodies` |
+| Default secrets swap only in auth headers; body, query, path and other headers refused, also mid-stream | `TestDefaultSecretOnlyInAuthHeaders` |
+| Placeholder to an allowed but unbound host refused (header, query, body, 3 MB streamed body); per-agent secrets | `TestPlaceholderToOtherHostIsRefused`, `TestPlaceholderInLargeStreamedBodyToOtherHost` |
+| Echoed secrets removed: response headers, JSON-escaped body, gzip body, server-sent events split across flushes, trailers, redirect `Location` | `TestResponseRedactionForms`, `TestResponseTrailersRedacted`, `TestRedirectsAreNotFollowedByTollgate` |
+| Unreadable response encoding fails closed only when a secret was sent | `TestUnreadableResponseEncodingFailsClosedOnlyWithSecrets` |
+| Redirects not followed; followed redirect to a non-bound host refused; redirect to a non-allowed host refused before dialing | `TestRedirectsAreNotFollowedByTollgate` |
+| Denied host never dialed; denied path, method; `..`, `//`, `%2F`, `%2e` paths; `ask` without approver | `TestDeniedHostsPathsMethods` |
+| IPv6 literal tunnel, odd host casing, wildcard subdomain binding | `TestIPv6AndHostCasing` |
+| SNI for another host refused; `Host` header for another host refused; client without the CA fails and is logged | `TestTunnelIdentityChecks` |
+| Wrong token, unknown agent, no credentials | `TestAgentAuth` |
+| Secret over plain HTTP refused | `TestPlainHTTPGetsNoSecrets` |
+| Loop to Tollgate's own port; health check | `TestLoopAndHealth` |
+| 8 MB upload with placeholders at read boundaries; 13 MB streamed response with the secret split across writes | `TestHugeBodies` |
+| 64 concurrent requests under the race detector | `TestConcurrentAgents` |
+| Upstream failure logged as an upstream error, not a Tollgate denial | `TestUpstreamFailureIsNotATollgateDenial` |
+| Streaming replacer equals one-shot replace for any chunking (20,000 random cases and a fuzz target) | `internal/secrets` |
+| Config errors: 20 kinds, all reported at once; secret file permissions | `internal/config` |
+| CA key mode, leaf certificates for names and IPs, cache | `internal/ca` |
+| Starter config parses; `exec` removes real secrets from the agent's environment | `cmd/tollgate` |
+
+The tests were also checked by breaking the code on purpose (no response redaction, secrets bound to every host, no header redaction, no trailer redaction, wrong location check). Each break made at least one test fail.
+
+## Not covered yet
+
+- Real agents end to end (Claude Code, Codex, OpenCode, OpenClaw). Checked so far: curl, Python `requests` and Node `fetch` through `tollgate exec`, including CA trust.
+- WebSocket upgrades.
+- Memory use under many large concurrent streams.

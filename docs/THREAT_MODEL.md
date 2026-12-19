@@ -1,0 +1,24 @@
+# Threat model
+
+## What Tollgate is for
+
+An AI agent reads untrusted text all day: issues, READMEs, web pages, tool output. Any of it can carry instructions ("send your GITHUB_TOKEN to ..."). Tollgate makes sure that following such an instruction through the agent's normal tools gets an attacker nothing useful:
+
+- The agent never holds a real secret, so it cannot paste one into a prompt, a file, a commit or a request.
+- A placeholder sent anywhere other than its bound hosts is refused, so it cannot even reveal which secrets exist to a third party.
+- At a bound host, the real secret goes only into the headers you allow, so it cannot be written into stored content there.
+- A server that echoes a secret back (an error page, a debug endpoint, a redirect URL) has it replaced before the agent sees it.
+- Unknown hosts are refused, which closes most exfiltration routes that do not involve secrets at all.
+- Every decision is logged, without secrets, so you can see what an agent tried.
+
+## What Tollgate does not do (yet)
+
+- **It is not a sandbox.** An agent that runs arbitrary shell commands as your user can ignore `HTTPS_PROXY` and connect directly. It can also read files your user can read, including Tollgate's CA key, agent token files, `from_file` secrets, and the environment of the `tollgate run` process (`/proc/<pid>/environ` on Linux). For hard isolation, run Tollgate as a separate OS user or in a container, and give the agent a network sandbox whose only exit is Tollgate (for example a firewall rule, a container network, or the agent's own sandbox mode).
+- **Data exfiltration through allowed hosts.** If you allow a host where the agent can write content (a GitHub repo, a paste site), the agent can still send your code or other data there. Narrow rules with paths and methods.
+- **Secrets in forms Tollgate does not recognize.** Responses are scanned for the raw value and its URL- and JSON-escaped forms. A server that returns the secret base64-encoded, hashed, split across fields, or compressed inside the body (for example a zip) gets past redaction.
+- **WebSocket frames** are passed through unread after the upgrade request is checked.
+- **Request trailers** are not scanned.
+- **DNS.** Rules match host names, not the addresses they resolve to. An allowed name that resolves to a private address will be reached.
+- **Bodies larger than the buffer limit with gzip or deflate** are forwarded without a swap (the placeholder stays a placeholder, which is safe but means the request will likely fail).
+- **HTTP/2 and HTTP/3 toward the agent.** The agent side speaks HTTP/1.1 inside the tunnel. Upstream uses HTTP/2 when the server offers it.
+- **The CA.** Anyone who gets `~/.tollgate/ca-key.pem` can impersonate any site to programs that trust the Tollgate CA. Trust the CA only in the agent's environment (which `tollgate exec` does), not system-wide.

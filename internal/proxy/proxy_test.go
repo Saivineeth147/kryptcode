@@ -1,0 +1,609 @@
+package proxy
+
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestHeaderSwapAndEchoRedacted(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	req := mustReq(t, "GET", "https://api.example.test/echo", nil)
+	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("X-Custom", "pre tgp_github post")
+	resp, body := h.do(req)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d %s", resp.StatusCode, body)
+	}
+	up := h.seenAt("api.example.test")
+	if len(up) != 1 || up[0].Header["Authorization"][0] != "Bearer "+ghSecret || up[0].Header["X-Custom"][0] != "pre "+ghSecret+" post" {
+		t.Fatalf("upstream saw %+v", up)
+	}
+	noSecret(t, "response body", body)
+	noSecret(t, "response header", resp.Header.Get("X-Echo-Auth"))
+	if resp.Header.Get("X-Echo-Auth") != "Bearer tgp_github" {
+		t.Fatalf("echo header %q", resp.Header.Get("X-Echo-Auth"))
+	}
+	if _, ok := up[0].Header["Proxy-Authorization"]; ok {
+		t.Fatal("agent's proxy token leaked upstream")
+	}
+	ev := h.lastEvent()
+	if ev.Decision != "allow" || ev.Agent != "claude-code" || len(ev.SecretsUsed) != 1 || ev.SecretsUsed[0] != "github" || ev.ResponseRedactions == 0 {
+		t.Fatalf("event %+v", ev)
+	}
+}
+
+func TestQueryAndPathSwapAreEscaped(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	resp, body := h.do(mustReq(t, "GET", "https://other.example.test/keys/tgp_other/info?token=tgp_other&x=1", nil))
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d %s", resp.StatusCode, body)
+	}
+	up := h.seenAt("other.example.test")[0]
+	q, _ := url.ParseQuery(up.RawQuery)
+	if q.Get("token") != otherSecret || q.Get("x") != "1" {
+		t.Fatalf("query %q", up.RawQuery)
+	}
+	if up.Path != "/keys/"+otherSecret+"/info" {
+		t.Fatalf("path %q raw %q", up.Path, up.RawPath)
+	}
+	// The secret's "/" must not have become a path separator.
+	if !strings.Contains(up.RawPath, "%2F") {
+		t.Fatalf("raw path not escaped: %q", up.RawPath)
+	}
+	noSecret(t, "response", body)
+}
+
+func TestBodySwapFixedAndChunked(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	payload := `{"token":"tgp_github","n":1}`
+	resp, body := h.do(mustReq(t, "POST", "https://api.example.test/echo", strings.NewReader(payload)))
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	up := h.seenAt("api.example.test")[0]
+	want := strings.Replace(payload, "tgp_github", ghSecret, 1)
+	if up.Body != want || up.Header["Content-Length"] == nil || up.Header["Content-Length"][0] != fmt.Sprint(len(want)) {
+		t.Fatalf("upstream body %q headers %v", up.Body, up.Header["Content-Length"])
+	}
+	noSecret(t, "response", body)
+
+	// Chunked upload (unknown length).
+	pr, pw := io.Pipe()
+	go func() {
+		for _, part := range []string{`{"token":"tgp_`, `git`, `hub","x":2}`} {
+			pw.Write([]byte(part))
+		}
+		pw.Close()
+	}()
+	resp, _ = h.do(mustReq(t, "POST", "https://api.example.test/echo", pr))
+	up = h.seenAt("api.example.test")[1]
+	if resp.StatusCode != 200 || up.Body != `{"token":"`+ghSecret+`","x":2}` {
+		t.Fatalf("chunked: status %d body %q", resp.StatusCode, up.Body)
+	}
+}
+
+func TestCompressedRequestBodies(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	var gz bytes.Buffer
+	w := gzip.NewWriter(&gz)
+	w.Write([]byte("key=tgp_github"))
+	w.Close()
+	req := mustReq(t, "POST", "https://api.example.test/echo", &gz)
+	req.Header.Set("Content-Encoding", "gzip")
+	resp, body := h.do(req)
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if up := h.seenAt("api.example.test")[0]; up.Body != "key="+ghSecret {
+		t.Fatalf("gzip body upstream %q", up.Body)
+	}
+	noSecret(t, "response", body)
+
+	// An encoding Tollgate cannot read passes unchanged, and is noted.
+	req = mustReq(t, "POST", "https://api.example.test/echo", strings.NewReader("raw tgp_github bytes"))
+	req.Header.Set("Content-Encoding", "br")
+	h.do(req)
+	if up := h.seenAt("api.example.test")[1]; up.Body != "raw tgp_github bytes" {
+		t.Fatalf("br body changed: %q", up.Body)
+	}
+	if ev := h.lastEvent(); !strings.Contains(strings.Join(ev.Notes, ","), "request_body_not_scanned:br") {
+		t.Fatalf("notes %v", ev.Notes)
+	}
+}
+
+func TestBasicAuthPlaceholder(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	req := mustReq(t, "GET", "https://api.example.test/echo", nil)
+	req.SetBasicAuth("x-access-token", "tgp_github")
+	resp, body := h.do(req)
+	if resp.StatusCode != 200 {
+		t.Fatal(resp.StatusCode)
+	}
+	got := h.seenAt("api.example.test")[0].Header["Authorization"][0]
+	raw, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(got, "Basic "))
+	if string(raw) != "x-access-token:"+ghSecret {
+		t.Fatalf("upstream basic auth %q", raw)
+	}
+	noSecret(t, "response", body)
+}
+
+func TestPlaceholderToOtherHostIsRefused(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	// evil.test is an allowed host, but the github secret is not bound to it.
+	cases := []func() *http.Request{
+		func() *http.Request {
+			r := mustReq(t, "GET", "https://evil.test/echo", nil)
+			r.Header.Set("Authorization", "Bearer tgp_github")
+			return r
+		},
+		func() *http.Request { return mustReq(t, "GET", "https://evil.test/echo?k=tgp_github", nil) },
+		func() *http.Request {
+			return mustReq(t, "POST", "https://evil.test/echo", strings.NewReader(`{"leak":"tgp_github"}`))
+		},
+	}
+	for i, mk := range cases {
+		resp, body := h.do(mk())
+		if resp.StatusCode != 403 || !strings.Contains(body, "placeholder_for_other_host") {
+			t.Fatalf("case %d: status %d body %s", i, resp.StatusCode, body)
+		}
+	}
+	if len(h.seenAt("evil.test")) != 0 {
+		t.Fatal("evil.test received a request")
+	}
+	ev := h.lastEvent()
+	if ev.Decision != "deny" || len(ev.UnboundPlaceholders) != 1 || ev.UnboundPlaceholders[0] != "github" {
+		t.Fatalf("event %+v", ev)
+	}
+	// The other secret is bound to claude-code only; codex may not use it.
+	cx := h.newClient(&url.URL{Scheme: "http", User: url.UserPassword("codex", agentToken), Host: h.proxyURL.Host}, h.tgCA)
+	r := mustReq(t, "GET", "https://other.example.test/echo?t=tgp_other", nil)
+	resp, err := cx.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatalf("codex used claude-code's secret: %d", resp.StatusCode)
+	}
+}
+
+func TestPlaceholderInLargeStreamedBodyToOtherHost(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	// 3 MB, above the 1 MB buffer limit, placeholder near the end.
+	body := bytes.Repeat([]byte("a"), 3<<20)
+	copy(body[len(body)-100:], "tgp_github")
+	resp, err := h.client.Do(mustReq(t, "POST", "https://evil.test/big-body-count", bytes.NewReader(body)))
+	if err == nil {
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 403 {
+			t.Fatalf("status %d %s", resp.StatusCode, b)
+		}
+	}
+	// Whatever evil.test got, it never got the real secret (the handler
+	// would have counted it), and the audit shows the refusal.
+	for _, e := range h.seenAt("evil.test") {
+		noSecret(t, "evil upstream", e.Body)
+	}
+	ev := h.lastEvent()
+	if ev.Decision != "deny" || ev.Reason != "placeholder_for_other_host" {
+		t.Fatalf("event %+v", ev)
+	}
+}
+
+func TestResponseRedactionForms(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	// JSON echo escapes < > & in the other secret; that form must go too.
+	resp, body := h.do(mustReq(t, "GET", "https://other.example.test/echo?q=tgp_other", nil))
+	if resp.StatusCode != 200 {
+		t.Fatal(resp.StatusCode)
+	}
+	noSecret(t, "json echo", body)
+
+	// gzip response
+	req := mustReq(t, "GET", "https://api.example.test/gzip-echo", nil)
+	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, body = h.do(req)
+	if resp.StatusCode != 200 || !strings.Contains(body, "Bearer tgp_github") {
+		t.Fatalf("gzip echo: %d %q (encoding %q)", resp.StatusCode, body, resp.Header.Get("Content-Encoding"))
+	}
+	noSecret(t, "gzip echo", body)
+
+	// server-sent events with the secret split across flushes
+	req = mustReq(t, "GET", "https://api.example.test/sse", nil)
+	req.Header.Set("Authorization", "Bearer tgp_github")
+	resp, body = h.do(req)
+	if !strings.Contains(body, "Bearer tgp_github") || !strings.Contains(body, "data: done") {
+		t.Fatalf("sse body %q", body)
+	}
+	noSecret(t, "sse", body)
+}
+
+func TestUnreadableResponseEncodingFailsClosedOnlyWithSecrets(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	req := mustReq(t, "GET", "https://api.example.test/br-echo", nil)
+	req.Header.Set("Authorization", "Bearer tgp_github")
+	resp, body := h.do(req)
+	if resp.StatusCode != 502 || !strings.Contains(body, "response_encoding_unscannable") {
+		t.Fatalf("status %d %s", resp.StatusCode, body)
+	}
+	noSecret(t, "br response", body)
+	resp, _ = h.do(mustReq(t, "GET", "https://api.example.test/br-echo", nil))
+	if resp.StatusCode != 200 {
+		t.Fatalf("no-secret br: %d", resp.StatusCode)
+	}
+}
+
+func TestRedirectsAreNotFollowedByTollgate(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	noFollow := *h.client
+	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	req := mustReq(t, "GET", "https://api.example.test/redirect", nil)
+	req.Header.Set("Authorization", "Bearer tgp_github")
+	resp, err := noFollow.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	loc := resp.Header.Get("Location")
+	if resp.StatusCode != 302 || !strings.Contains(loc, "tgp_github") {
+		t.Fatalf("status %d location %q", resp.StatusCode, loc)
+	}
+	noSecret(t, "location", loc)
+	if len(h.seenAt("evil.test")) != 0 {
+		t.Fatal("tollgate followed the redirect")
+	}
+	// An agent that follows it carries only the placeholder, which is refused.
+	req = mustReq(t, "GET", "https://api.example.test/redirect", nil)
+	req.Header.Set("Authorization", "Bearer tgp_github")
+	resp, _ = h.do(req)
+	if resp.StatusCode != 403 || len(h.seenAt("evil.test")) != 0 {
+		t.Fatalf("followed redirect: status %d, evil saw %d", resp.StatusCode, len(h.seenAt("evil.test")))
+	}
+	// Redirect to a host with no allow rule: the tunnel is refused.
+	_, err = h.client.Do(mustReq(t, "GET", "https://api.example.test/redirect-blocked", nil))
+	if err == nil || h.wasDialed("blocked.test") {
+		t.Fatalf("redirect to blocked host: err %v dialed %v", err, h.wasDialed("blocked.test"))
+	}
+}
+
+func TestDeniedHostsPathsMethods(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	_, err := h.client.Get("https://blocked.test/")
+	if err == nil || !strings.Contains(err.Error(), "Forbidden") {
+		t.Fatalf("blocked host: %v", err)
+	}
+	if h.wasDialed("blocked.test") {
+		t.Fatal("blocked host was contacted")
+	}
+	if ev := h.lastEvent(); ev.Kind != "tunnel" || ev.Reason != "host_not_allowed" {
+		t.Fatalf("event %+v", ev)
+	}
+	resp, _ := h.do(mustReq(t, "GET", "https://api.example.test/admin/users", nil))
+	if resp.StatusCode != 403 || resp.Header.Get("X-Tollgate-Reason") != "policy" {
+		t.Fatalf("admin path: %d", resp.StatusCode)
+	}
+	if ev := h.lastEvent(); ev.Rule != "deny-admin" {
+		t.Fatalf("rule %q", ev.Rule)
+	}
+	resp, _ = h.do(mustReq(t, "DELETE", "https://api.example.test/repos/x", nil))
+	if resp.StatusCode != 403 {
+		t.Fatalf("delete: %d", resp.StatusCode)
+	}
+	for _, p := range []string{"/ok/../admin/users", "/ok/..%2Fadmin", "/ok//admin", "/ok/%2e%2e/admin"} {
+		resp, _ = h.do(mustReq(t, "GET", "https://api.example.test"+p, nil))
+		if resp.StatusCode != 400 {
+			t.Fatalf("%s: status %d", p, resp.StatusCode)
+		}
+	}
+	resp, _ = h.do(mustReq(t, "GET", "https://ask.example.test/", nil))
+	if resp.StatusCode != 403 || resp.Header.Get("X-Tollgate-Reason") != "needs_approval" {
+		t.Fatalf("ask: %d %q", resp.StatusCode, resp.Header.Get("X-Tollgate-Reason"))
+	}
+	if len(h.seenAt("api.example.test")) != 0 {
+		t.Fatal("a denied request reached upstream")
+	}
+}
+
+func TestIPv6AndHostCasing(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	resp, body := h.do(mustReq(t, "GET", "https://[::1]:8443/echo", nil))
+	if resp.StatusCode != 200 {
+		t.Fatalf("ipv6: %d %s", resp.StatusCode, body)
+	}
+	req := mustReq(t, "GET", "https://API.Example.TEST/echo", nil)
+	req.Header.Set("Authorization", "Bearer tgp_github")
+	resp, body = h.do(req)
+	if resp.StatusCode != 200 {
+		t.Fatalf("casing: %d %s", resp.StatusCode, body)
+	}
+	up := h.seenAt("api.example.test")
+	if len(up) != 1 || up[0].Header["Authorization"][0] != "Bearer "+ghSecret {
+		t.Fatalf("casing upstream %+v", up)
+	}
+	// Wildcard subdomain binding, mixed case.
+	req = mustReq(t, "GET", "https://RAW.GitHubUserContent.test/echo", nil)
+	req.Header.Set("Authorization", "token tgp_github")
+	resp, _ = h.do(req)
+	if resp.StatusCode != 200 || h.seenAt("raw.githubusercontent.test")[0].Header["Authorization"][0] != "token "+ghSecret {
+		t.Fatalf("wildcard: %d", resp.StatusCode)
+	}
+}
+
+// rawTunnel opens CONNECT host:443 by hand and returns the tunnel.
+func rawTunnel(t *testing.T, h *harness, authority string) net.Conn {
+	c, err := net.Dial("tcp", h.proxyURL.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := base64.StdEncoding.EncodeToString([]byte("claude-code:" + agentToken))
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\nProxy-Authorization: Basic %s\r\n\r\n", authority, authority, auth)
+	br := bufio.NewReader(c)
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("CONNECT %s: %v %v", authority, err, resp)
+	}
+	return c
+}
+
+func TestTunnelIdentityChecks(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	// SNI for another host inside an api.example.test tunnel: refused.
+	c := rawTunnel(t, h, "api.example.test:443")
+	tc := tls.Client(c, &tls.Config{ServerName: "evil.test", RootCAs: h.tgCA.Pool()})
+	if err := tc.Handshake(); err == nil {
+		t.Fatal("SNI mismatch accepted")
+	}
+	c.Close()
+
+	// Host header for another host inside the tunnel: refused, nothing sent.
+	c = rawTunnel(t, h, "api.example.test:443")
+	tc = tls.Client(c, &tls.Config{ServerName: "api.example.test", RootCAs: h.tgCA.Pool()})
+	if err := tc.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(tc, "GET /echo HTTP/1.1\r\nHost: evil.test\r\nAuthorization: Bearer tgp_github\r\n\r\n")
+	resp, err := http.ReadResponse(bufio.NewReader(tc), nil)
+	if err != nil || resp.StatusCode != http.StatusMisdirectedRequest {
+		t.Fatalf("host mismatch: %v %v", err, resp)
+	}
+	tc.Close()
+	if len(h.seenAt("evil.test")) != 0 || len(h.seenAt("api.example.test")) != 0 {
+		t.Fatal("mismatched request was forwarded")
+	}
+
+	// A client that does not trust the Tollgate CA fails, and it is logged.
+	untrusting := h.newClient(h.proxyURL, nil)
+	if _, err := untrusting.Get("https://api.example.test/echo"); err == nil {
+		t.Fatal("untrusted CA accepted")
+	}
+	if ev := h.lastEvent(); ev.Reason != "tls_handshake_failed" {
+		t.Fatalf("event %+v", ev)
+	}
+}
+
+func TestAgentAuth(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	for _, u := range []*url.URL{
+		{Scheme: "http", User: url.UserPassword("claude-code", "wrong"), Host: h.proxyURL.Host},
+		{Scheme: "http", User: url.UserPassword("stranger", agentToken), Host: h.proxyURL.Host},
+		{Scheme: "http", Host: h.proxyURL.Host},
+	} {
+		_, err := h.newClient(u, h.tgCA).Get("https://api.example.test/echo")
+		if err == nil || !strings.Contains(err.Error(), "Proxy Authentication Required") {
+			t.Fatalf("%v: %v", u.User, err)
+		}
+	}
+	if len(h.seenAt("api.example.test")) != 0 {
+		t.Fatal("unauthenticated request forwarded")
+	}
+}
+
+func TestPlainHTTPGetsNoSecrets(t *testing.T) {
+	h := newHarness(t, baseConfig+`
+  - name: plain-api
+    hosts: ["api.example.test:80"]
+    action: allow
+`)
+	req := mustReq(t, "GET", "http://api.example.test/echo", nil)
+	req.Header.Set("Authorization", "Bearer tgp_github")
+	resp, body := h.do(req)
+	if resp.StatusCode != 403 || !strings.Contains(body, "secret_over_plain_http") {
+		t.Fatalf("status %d %s", resp.StatusCode, body)
+	}
+	resp, _ = h.do(mustReq(t, "GET", "http://plain.example.test/echo", nil))
+	if resp.StatusCode != 200 {
+		t.Fatalf("plain without secret: %d", resp.StatusCode)
+	}
+}
+
+func TestLoopAndHealth(t *testing.T) {
+	h := newHarness(t, strings.Replace(baseConfig, "action: ask", "action: ask\n  - name: all-local\n    hosts: [\"127.0.0.1\"]\n    action: allow", 1))
+	_, err := h.client.Get("https://" + h.proxyURL.Host + "/")
+	if err == nil {
+		t.Fatal("loop allowed")
+	}
+	if ev := h.lastEvent(); ev.Reason != "loop_to_tollgate" {
+		t.Fatalf("event %+v", ev)
+	}
+	resp, err := http.Get("http://" + h.proxyURL.Host + "/__tollgate/health")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("health %v %v", err, resp)
+	}
+}
+
+func TestHugeBodies(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	// 8 MB request, above the 1 MB buffer, placeholders across the
+	// 32 KB read boundary and at the very end.
+	body := bytes.Repeat([]byte("b"), 8<<20)
+	copy(body[32*1024-4:], "tgp_github")
+	copy(body[(1<<20)-3:], "tgp_github")
+	copy(body[len(body)-len("tgp_github"):], "tgp_github")
+	resp, out := h.do(mustReq(t, "POST", "https://api.example.test/big-body-count", bytes.NewReader(body)))
+	wantLen := len(body) + 3*(len(ghSecret)-len("tgp_github"))
+	if resp.StatusCode != 200 || out != fmt.Sprintf("len=%d gh=3 ph=0", wantLen) {
+		t.Fatalf("status %d: %s", resp.StatusCode, out)
+	}
+	// 13 MB streamed response with the secret split across writes.
+	req := mustReq(t, "GET", "https://api.example.test/big-response", nil)
+	resp, err := h.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, found := 0, 0
+	r := bufio.NewReaderSize(resp.Body, 1<<16)
+	buf := make([]byte, 1<<16)
+	var tail []byte
+	for {
+		k, err := r.Read(buf)
+		n += k
+		chunk := append(tail, buf[:k]...)
+		if bytes.Contains(chunk, []byte(ghSecret)) {
+			found++
+		}
+		if len(chunk) > 64 {
+			tail = append([]byte(nil), chunk[len(chunk)-64:]...)
+		} else {
+			tail = chunk
+		}
+		if err != nil {
+			break
+		}
+	}
+	resp.Body.Close()
+	if found != 0 || n < 13_000_000 {
+		t.Fatalf("big response: %d bytes, secret seen %d times", n, found)
+	}
+}
+
+func TestConcurrentAgents(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	var wg sync.WaitGroup
+	errs := make(chan error, 64)
+	for i := 0; i < 64; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			u := "https://api.example.test/echo"
+			if i%2 == 1 {
+				u = "https://other.example.test/echo?t=tgp_other"
+			}
+			req, _ := http.NewRequest("POST", u, strings.NewReader(fmt.Sprintf(`{"i":%d,"k":"tgp_github"}`, i)))
+			req.Header.Set("Authorization", "Bearer tgp_github")
+			resp, err := h.client.Do(req)
+			if err != nil {
+				errs <- err
+				return
+			}
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			want := 200
+			if i%2 == 1 {
+				want = 403 // github placeholder to other.example.test
+			}
+			if resp.StatusCode != want {
+				errs <- fmt.Errorf("req %d: %d %s", i, resp.StatusCode, b)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	for _, e := range h.seenAt("other.example.test") {
+		var x map[string]any
+		json.Unmarshal([]byte(e.Body), &x)
+		t.Fatalf("other.example.test got a request with a github placeholder: %v", x)
+	}
+}
+
+func TestUpstreamFailureIsNotATollgateDenial(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	h.srv.transport.(*http.Transport).DialContext = func(_ context.Context, _, _ string) (net.Conn, error) {
+		return nil, fmt.Errorf("connection refused")
+	}
+	req := mustReq(t, "GET", "https://api.example.test/echo?k=tgp_github", nil)
+	resp, body := h.do(req)
+	if resp.StatusCode != 502 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	noSecret(t, "error body", body)
+	ev := h.lastEvent()
+	if ev.Decision != "allow" || ev.Reason != "upstream_error" || ev.Error == "" {
+		t.Fatalf("event %+v", ev)
+	}
+}
+
+// A secret with default settings is swapped only into auth headers, so an
+// agent cannot write it into stored content on a host it is bound to.
+func TestDefaultSecretOnlyInAuthHeaders(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	req := mustReq(t, "GET", "https://api.example.test/echo", nil)
+	req.Header.Set("Authorization", "token tgp_strict")
+	resp, body := h.do(req)
+	if resp.StatusCode != 200 || h.seenAt("api.example.test")[0].Header["Authorization"][0] != "token "+strictSecret {
+		t.Fatalf("auth header: %d %s", resp.StatusCode, body)
+	}
+	bad := []func() *http.Request{
+		func() *http.Request {
+			return mustReq(t, "POST", "https://api.example.test/gists", strings.NewReader(`{"files":{"a.txt":{"content":"tgp_strict"}}}`))
+		},
+		func() *http.Request { return mustReq(t, "GET", "https://api.example.test/search?q=tgp_strict", nil) },
+		func() *http.Request { return mustReq(t, "GET", "https://api.example.test/x/tgp_strict", nil) },
+		func() *http.Request {
+			r := mustReq(t, "GET", "https://api.example.test/echo", nil)
+			r.Header.Set("X-Issue-Title", "tgp_strict")
+			return r
+		},
+	}
+	for i, mk := range bad {
+		resp, body := h.do(mk())
+		if resp.StatusCode != 403 || !strings.Contains(body, "placeholder_not_allowed_here") {
+			t.Fatalf("case %d: %d %s", i, resp.StatusCode, body)
+		}
+	}
+	if n := len(h.seenAt("api.example.test")); n != 1 {
+		t.Fatalf("upstream got %d requests", n)
+	}
+	// Large streamed body: stopped mid-stream, secret never sent.
+	big := bytes.Repeat([]byte("z"), 3<<20)
+	copy(big[2<<20:], "tgp_strict")
+	if resp, err := h.client.Do(mustReq(t, "POST", "https://api.example.test/big-body-count", bytes.NewReader(big))); err == nil {
+		resp.Body.Close()
+		if resp.StatusCode != 403 {
+			t.Fatalf("streamed: %d", resp.StatusCode)
+		}
+	}
+}
+
+func TestResponseTrailersRedacted(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	req := mustReq(t, "GET", "https://api.example.test/trailer", nil)
+	req.Header.Set("Authorization", "Bearer tgp_github")
+	resp, err := h.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.ReadAll(resp.Body)
+	resp.Body.Close()
+	got := resp.Trailer.Get("X-Echo-Trailer")
+	if got != "Bearer tgp_github" {
+		t.Fatalf("trailer %q", got)
+	}
+}

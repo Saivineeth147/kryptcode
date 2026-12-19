@@ -1,0 +1,4 @@
+/tollgate
+/dist/
+*.test
+*.out

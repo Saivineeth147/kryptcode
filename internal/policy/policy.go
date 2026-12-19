@@ -1,0 +1,231 @@
+package policy
+
+import (
+	"fmt"
+	"path"
+	"strings"
+)
+
+// Action is what happens to a matching request.
+type Action int
+
+const (
+	Deny Action = iota
+	Allow
+	// Ask means a person must approve. Approvals arrive in a later
+	// version; until an approver is plugged in, Ask behaves as Deny.
+	Ask
+)
+
+func (a Action) String() string {
+	switch a {
+	case Allow:
+		return "allow"
+	case Ask:
+		return "ask"
+	default:
+		return "deny"
+	}
+}
+
+// ParseAction reads "allow", "deny" or "ask".
+func ParseAction(s string) (Action, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "allow":
+		return Allow, nil
+	case "deny":
+		return Deny, nil
+	case "ask":
+		return Ask, nil
+	}
+	return Deny, fmt.Errorf("unknown action %q (use allow, deny or ask)", s)
+}
+
+// Rule is one line of policy. Empty lists match everything.
+type Rule struct {
+	Name    string
+	Hosts   []HostPattern
+	Paths   []string // globs: '*' within one segment, '**' any number of segments
+	Methods []string // upper case
+	Agents  []string
+	Action  Action
+}
+
+// Policy is an ordered rule list. The first matching rule wins; if none
+// matches, Default applies.
+type Policy struct {
+	Rules   []Rule
+	Default Action
+}
+
+// Request is what the policy looks at. Host must be normalized and Path
+// cleaned (see CleanPath).
+type Request struct {
+	Agent  string
+	Method string
+	Host   string
+	Port   int
+	Path   string
+}
+
+// Decision is the result of Decide.
+type Decision struct {
+	Action Action
+	Rule   string // rule name, or "default"
+}
+
+func (r *Rule) matchHost(host string, port int) bool {
+	if len(r.Hosts) == 0 {
+		return true
+	}
+	for _, h := range r.Hosts {
+		if h.Match(host, port) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Rule) matchAgent(agent string) bool {
+	if len(r.Agents) == 0 {
+		return true
+	}
+	for _, a := range r.Agents {
+		if a == agent {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Rule) matchMethod(m string) bool {
+	if len(r.Methods) == 0 {
+		return true
+	}
+	for _, x := range r.Methods {
+		if x == m {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Rule) matchPath(p string) bool {
+	if len(r.Paths) == 0 {
+		return true
+	}
+	for _, g := range r.Paths {
+		if MatchPath(g, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// Decide applies the policy to one request.
+func (p *Policy) Decide(req Request) Decision {
+	for i := range p.Rules {
+		r := &p.Rules[i]
+		if r.matchAgent(req.Agent) && r.matchHost(req.Host, req.Port) && r.matchMethod(req.Method) && r.matchPath(req.Path) {
+			return Decision{Action: r.Action, Rule: r.Name}
+		}
+	}
+	return Decision{Action: p.Default, Rule: "default"}
+}
+
+// HostReachable reports whether any request to host:port could be allowed
+// (or asked). It is used to refuse a tunnel before any TLS is set up.
+func (p *Policy) HostReachable(agent, host string, port int) bool {
+	for i := range p.Rules {
+		r := &p.Rules[i]
+		if !r.matchAgent(agent) || !r.matchHost(host, port) {
+			continue
+		}
+		if len(r.Paths) == 0 && len(r.Methods) == 0 {
+			return r.Action != Deny
+		}
+		if r.Action != Deny {
+			return true
+		}
+	}
+	return p.Default != Deny
+}
+
+// ValidatePathGlob checks a path glob.
+func ValidatePathGlob(g string) error {
+	if !strings.HasPrefix(g, "/") {
+		return fmt.Errorf("path %q must start with /", g)
+	}
+	for _, seg := range strings.Split(g[1:], "/") {
+		if seg == "**" {
+			continue
+		}
+		if strings.Contains(seg, "**") {
+			return fmt.Errorf("path %q: '**' must be a whole segment", g)
+		}
+		if _, err := path.Match(seg, ""); err != nil {
+			return fmt.Errorf("path %q: %v", g, err)
+		}
+	}
+	return nil
+}
+
+// MatchPath matches a cleaned path against a glob.
+func MatchPath(glob, p string) bool {
+	gs := strings.Split(strings.TrimPrefix(glob, "/"), "/")
+	ps := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	return matchSegs(gs, ps)
+}
+
+func matchSegs(gs, ps []string) bool {
+	for len(gs) > 0 {
+		if gs[0] == "**" {
+			rest := gs[1:]
+			for i := 0; i <= len(ps); i++ {
+				if matchSegs(rest, ps[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(ps) == 0 {
+			return false
+		}
+		ok, err := path.Match(gs[0], ps[0])
+		if err != nil || !ok {
+			return false
+		}
+		gs, ps = gs[1:], ps[1:]
+	}
+	return len(ps) == 0
+}
+
+// CleanPath returns the path the policy should see. ok is false when the
+// path could mean different things to Tollgate and to the server: dot
+// segments, doubled slashes, or encoded slashes, backslashes or dots.
+// Such requests are refused rather than guessed at.
+func CleanPath(decoded, raw string) (string, bool) {
+	if decoded == "" {
+		decoded = "/"
+	}
+	if !strings.HasPrefix(decoded, "/") {
+		return "", false
+	}
+	lr := strings.ToLower(raw)
+	for _, bad := range []string{"%2f", "%5c", "%2e", "%00"} {
+		if strings.Contains(lr, bad) {
+			return "", false
+		}
+	}
+	if strings.ContainsAny(decoded, "\\\x00") {
+		return "", false
+	}
+	c := path.Clean(decoded)
+	if strings.HasSuffix(decoded, "/") && c != "/" {
+		c += "/"
+	}
+	if c != decoded {
+		return "", false
+	}
+	return c, true
+}
