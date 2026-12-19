@@ -13,6 +13,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -229,7 +230,8 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		s.deny(w, ev, http.StatusBadRequest, "ambiguous_path", "")
 		return
 	}
-	rc := &RequestContext{Agent: agent, Scheme: tgt.scheme, Host: tgt.host, Port: tgt.port, Method: r.Method, Path: cleaned, Event: ev}
+	fullURL := tgt.scheme + "://" + tgt.authority() + r.URL.EscapedPath()
+	rc := &RequestContext{Agent: agent, Scheme: tgt.scheme, Host: tgt.host, Port: tgt.port, Method: r.Method, Path: cleaned, URL: fullURL, Event: ev}
 	d := s.cfg.Policy.Decide(policy.Request{Agent: agent, Method: r.Method, Host: tgt.host, Port: tgt.port, Path: cleaned})
 	ev.Rule = d.Rule
 	switch d.Action {
@@ -349,6 +351,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 				ev.Notes = append(ev.Notes, "request_body_not_scanned:"+enc)
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil }
 			r.ContentLength = int64(len(body))
 			r.TransferEncoding = nil
 			r.Header.Del("Content-Length")
@@ -383,12 +386,30 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		}
 	}
 	for _, inj := range s.hooks.Injectors {
-		if err := inj.Inject(rc, r); err != nil {
+		nr, err := inj.Inject(rc, r)
+		if err != nil {
 			ev.Error = store.RedactString(err.Error())
-			s.deny(w, ev, http.StatusBadGateway, "injector_failed", d.Rule)
+			reason := "injector_failed"
+			var rs Reasoner
+			if errors.As(err, &rs) {
+				reason = rs.ReasonCode()
+			}
+			code := http.StatusBadGateway
+			if strings.HasPrefix(reason, "placeholder_") || reason == "secret_over_plain_http" || reason == "oauth_agent_not_allowed" {
+				code = http.StatusForbidden
+			}
+			s.deny(w, ev, code, reason, d.Rule)
 			return
 		}
+		if nr != nil {
+			r = nr
+		}
 	}
+	for _, u := range rc.Used {
+		st.hit(u)
+	}
+	// Take the redaction set now: injectors may have just obtained tokens.
+	redact = store.Redactor()
 
 	// Let the transport ask for gzip and decode it, so responses can be
 	// scanned. Agents get identity encoding back.
@@ -401,15 +422,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = tgt.scheme
 			pr.Out.URL.Host = tgt.hostPort()
-			if tgt.port == defaultPort(tgt.scheme) {
-				if strings.Contains(tgt.host, ":") {
-					pr.Out.Host = "[" + tgt.host + "]"
-				} else {
-					pr.Out.Host = tgt.host
-				}
-			} else {
-				pr.Out.Host = tgt.hostPort()
-			}
+			pr.Out.Host = tgt.authority()
 		},
 		Transport:     s.transport,
 		FlushInterval: -1,
@@ -530,4 +543,17 @@ func (t *trailerRedactor) Read(p []byte) (int, error) {
 		}
 	}
 	return n, err
+}
+
+// authority is the Host header form: brackets for IPv6, port only when
+// it is not the scheme's default.
+func (t target) authority() string {
+	h := t.host
+	if strings.Contains(h, ":") {
+		h = "[" + h + "]"
+	}
+	if t.port != defaultPort(t.scheme) {
+		h += ":" + strconv.Itoa(t.port)
+	}
+	return h
 }

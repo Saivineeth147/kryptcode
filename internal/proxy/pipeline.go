@@ -15,15 +15,20 @@ type RequestContext struct {
 	Port   int
 	Method string
 	Path   string // cleaned, as the agent sent it
+	URL    string // full URL as the server will see it
 	Event  *audit.Event
+	Used   []string // credentials injectors attached, for the audit log
 }
 
 // Injector adds credentials to a request on its way out. The placeholder
 // swap is built in. The OAuth broker (short-lived, down-scoped tokens,
 // refresh tokens kept here) plugs in as another Injector.
 type Injector interface {
-	Inject(rc *RequestContext, out *http.Request) error
+	Inject(rc *RequestContext, out *http.Request) (*http.Request, error)
 }
+
+// Reasoner is an error that names a short audit reason.
+type Reasoner interface{ ReasonCode() string }
 
 // ResponseFilter sees every response before the agent does. Secret
 // redaction is built in. The OAuth broker uses a filter to strip refresh

@@ -24,6 +24,7 @@ import (
 	"github.com/Saivineeth147/tollgate/internal/audit"
 	"github.com/Saivineeth147/tollgate/internal/ca"
 	"github.com/Saivineeth147/tollgate/internal/config"
+	"github.com/Saivineeth147/tollgate/internal/oauth"
 	"github.com/Saivineeth147/tollgate/internal/policy"
 )
 
@@ -54,6 +55,8 @@ func New(o Options) *Server {
 	if s.transport == nil {
 		s.transport = DefaultTransport(o.Config)
 	}
+	// DPoP nonce challenges from APIs are answered here, once per request.
+	s.transport = oauth.NonceRetry{Base: s.transport}
 	if s.logger == nil {
 		s.logger = log.New(io.Discard, "", 0)
 	}
@@ -298,7 +301,11 @@ func (s *Server) deny(w http.ResponseWriter, ev *audit.Event, code int, reason, 
 	w.Header().Set("X-Tollgate-Decision", "deny")
 	w.Header().Set("X-Tollgate-Reason", reason)
 	w.WriteHeader(code)
-	b, _ := json.Marshal(map[string]string{"error": "blocked by tollgate", "reason": reason, "rule": rule, "id": ev.ID})
+	body := map[string]string{"error": "blocked by tollgate", "reason": reason, "rule": rule, "id": ev.ID}
+	if ev.Error != "" {
+		body["detail"] = ev.Error // already redacted
+	}
+	b, _ := json.Marshal(body)
 	w.Write(b)
 }
 

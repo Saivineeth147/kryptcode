@@ -48,6 +48,11 @@ type harness struct {
 	proxyURL *url.URL
 	client   *http.Client
 	tgCA     *ca.CA
+	upCA     *ca.CA
+	cfg      *config.Config
+	dir      string
+	routes   map[string]string // host -> address the proxy dials instead
+	extra    []string          // more secret values that must never reach logs
 	auditBuf *syncBuf
 	logBuf   *syncBuf
 	srv      *Server
@@ -115,14 +120,16 @@ rules:
 `
 
 func newHarness(t *testing.T, cfgYAML string) *harness {
+	return newHarnessWith(t, func(*harness) string { return cfgYAML }, nil)
+}
+
+// newHarnessWith lets a test start extra servers (with h.upCA certs and
+// h.routes for dialing) before the config is parsed, and add hooks.
+func newHarnessWith(t *testing.T, cfgFn func(h *harness) string, hooksFn func(h *harness, cfg *config.Config) Hooks) *harness {
 	t.Helper()
-	h := &harness{t: t, seen: map[string][]echo{}}
+	h := &harness{t: t, seen: map[string][]echo{}, routes: map[string]string{}}
 	dir := t.TempDir()
-	env := map[string]string{"GH": ghSecret, "OTHER": otherSecret, "TG_TOKEN": agentToken, "HOME": dir, "STRICT": strictSecret}
-	cfg, err := config.Parse([]byte(cfgYAML), dir, func(k string) string { return env[k] })
-	if err != nil {
-		t.Fatalf("config: %v", err)
-	}
+	h.dir = dir
 	tg, _, err := ca.LoadOrCreate(filepath.Join(dir, "tg"))
 	if err != nil {
 		t.Fatal(err)
@@ -132,6 +139,13 @@ func newHarness(t *testing.T, cfgYAML string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.upCA = upCA
+	env := map[string]string{"GH": ghSecret, "OTHER": otherSecret, "TG_TOKEN": agentToken, "HOME": dir, "STRICT": strictSecret}
+	cfg, err := config.Parse([]byte(cfgFn(h)), dir, func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	h.cfg = cfg
 
 	// Fake upstream: one TLS listener and one plain listener.
 	mux := h.upstreamMux()
@@ -156,19 +170,27 @@ func newHarness(t *testing.T, cfgYAML string) *harness {
 		h.dialed = append(h.dialed, addr)
 		h.mu.Unlock()
 		to := tlsLn.Addr().String()
-		if strings.HasSuffix(addr, ":80") {
+		host, _, _ := net.SplitHostPort(addr)
+		if r, ok := h.routes[host]; ok {
+			to = r
+		} else if strings.HasSuffix(addr, ":80") {
 			to = plainLn.Addr().String()
 		}
 		return (&net.Dialer{}).DialContext(ctx, "tcp", to)
 	}
 
 	h.auditBuf, h.logBuf = &syncBuf{}, &syncBuf{}
+	var hooks Hooks
+	if hooksFn != nil {
+		hooks = hooksFn(h, cfg)
+	}
 	h.srv = New(Options{
 		Config:    cfg,
 		CA:        tg,
 		Audit:     audit.New(h.auditBuf, cfg.Secrets.RedactString),
 		Transport: tr,
 		Logger:    log.New(h.logBuf, "", 0),
+		Hooks:     hooks,
 	})
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -195,7 +217,11 @@ func (h *harness) newClient(proxy *url.URL, trust *ca.CA) *http.Client {
 // assertNoSecretsInLogs runs after every test: no real secret, in any
 // escaped form, may appear in the audit log or the error log.
 func (h *harness) assertNoSecretsInLogs() {
-	for _, v := range [][]byte{[]byte(ghSecret), []byte(otherSecret), []byte(strictSecret)} {
+	vals := [][]byte{[]byte(ghSecret), []byte(otherSecret), []byte(strictSecret)}
+	for _, e := range h.extra {
+		vals = append(vals, []byte(e))
+	}
+	for _, v := range vals {
 		for _, form := range secrets.Variants(v) {
 			if strings.Contains(h.auditBuf.String(), string(form)) {
 				h.t.Errorf("audit log contains a secret form %q", form)
@@ -376,3 +402,5 @@ func noSecret(t *testing.T, where, s string) {
 		}
 	}
 }
+
+func urlUser(agent string) *url.Userinfo { return url.UserPassword(agent, agentToken) }

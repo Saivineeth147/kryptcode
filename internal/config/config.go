@@ -36,6 +36,7 @@ type File struct {
 	Agents                 []AgentFile  `yaml:"agents"`
 	Secrets                []SecretFile `yaml:"secrets"`
 	Rules                  []RuleFile   `yaml:"rules"`
+	OAuth                  []OAuthFile  `yaml:"oauth"`
 }
 
 type AgentFile struct {
@@ -86,6 +87,7 @@ type Config struct {
 	Agents               map[string]Agent
 	Policy               *policy.Policy
 	Secrets              *secrets.Store
+	OAuth                []OAuthConn
 	Warnings             []string
 }
 
@@ -336,6 +338,7 @@ func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error
 		checkAgents(where, s.Agents)
 		list = append(list, sec)
 	}
+	parseOAuth(f.OAuth, c, &list, bad, getenv, checkAgents)
 	for i := range list {
 		for j := range list {
 			if i == j {

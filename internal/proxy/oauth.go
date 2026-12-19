@@ -1,0 +1,19 @@
+package proxy
+
+import (
+	"net/http"
+
+	"github.com/Saivineeth147/tollgate/internal/oauth"
+)
+
+// BrokerInjector connects the OAuth broker to the request pipeline.
+type BrokerInjector struct{ Broker *oauth.Broker }
+
+func (b BrokerInjector) Inject(rc *RequestContext, out *http.Request) (*http.Request, error) {
+	nr, used, err := b.Broker.Inject(&oauth.Request{Agent: rc.Agent, Scheme: rc.Scheme, Host: rc.Host, Port: rc.Port, Method: rc.Method, URL: rc.URL}, out)
+	if err != nil {
+		return nil, err
+	}
+	rc.Used = append(rc.Used, used...)
+	return nr, nil
+}

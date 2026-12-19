@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/Saivineeth147/tollgate/internal/oauth"
 )
 
 func TestHeaderSwapAndEchoRedacted(t *testing.T) {
@@ -535,7 +537,7 @@ func TestConcurrentAgents(t *testing.T) {
 
 func TestUpstreamFailureIsNotATollgateDenial(t *testing.T) {
 	h := newHarness(t, baseConfig)
-	h.srv.transport.(*http.Transport).DialContext = func(_ context.Context, _, _ string) (net.Conn, error) {
+	h.srv.transport.(oauth.NonceRetry).Base.(*http.Transport).DialContext = func(_ context.Context, _, _ string) (net.Conn, error) {
 		return nil, fmt.Errorf("connection refused")
 	}
 	req := mustReq(t, "GET", "https://api.example.test/echo?k=tgp_github", nil)

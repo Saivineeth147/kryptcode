@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -23,6 +24,7 @@ import (
 	"github.com/Saivineeth147/tollgate/internal/audit"
 	"github.com/Saivineeth147/tollgate/internal/ca"
 	"github.com/Saivineeth147/tollgate/internal/config"
+	"github.com/Saivineeth147/tollgate/internal/oauth"
 	"github.com/Saivineeth147/tollgate/internal/proxy"
 )
 
@@ -39,6 +41,8 @@ Usage:
   tollgate check                      check the config and show what it allows
   tollgate env --agent NAME           print shell exports for an agent
   tollgate exec --agent NAME -- CMD   run an agent with Tollgate set up
+  tollgate login NAME                 sign in to an OAuth connection in your browser
+  tollgate logout NAME                forget an OAuth sign-in
   tollgate ca                         show the CA file and fingerprint
   tollgate version
 
@@ -66,6 +70,10 @@ func main() {
 		err = cmdExec(args)
 	case "ca":
 		err = cmdCA(args)
+	case "login":
+		err = cmdLogin(args)
+	case "logout":
+		err = cmdLogout(args)
 	case "version", "--version", "-v":
 		fmt.Println("tollgate", version)
 	case "help", "--help", "-h":
@@ -196,6 +204,23 @@ func cmdCheck(args []string) error {
 		}
 		fmt.Printf("  %-14s placeholder %-28s only to %s\n", s.Name, s.Placeholder, strings.Join(hosts, ", "))
 	}
+	if len(c.OAuth) > 0 {
+		fmt.Println("OAuth connections:")
+		for _, o := range c.OAuth {
+			var hosts []string
+			for _, h := range o.ResourceHosts {
+				hosts = append(hosts, h.Raw)
+			}
+			state := "signed in"
+			if _, err := oauth.LoadGrant(grantsDir(c), o.Name); err != nil {
+				state = "not signed in (tollgate login " + o.Name + ")"
+				if !errors.Is(err, oauth.ErrNoGrant) {
+					state = err.Error()
+				}
+			}
+			fmt.Printf("  %-14s placeholder %-28s only to %s; dpop %s; %s\n", o.Name, o.Placeholder, strings.Join(hosts, ", "), o.DPoP, state)
+		}
+	}
 	fmt.Println("Rules (first match wins):")
 	for _, r := range c.Policy.Rules {
 		var hosts []string
@@ -259,7 +284,12 @@ func cmdRun(args []string) error {
 		return err
 	}
 	logger := log.New(os.Stderr, "tollgate: ", log.LstdFlags)
-	srv := proxy.New(proxy.Options{Config: c, CA: authority, Audit: al, Logger: logger})
+	var hooks proxy.Hooks
+	if len(c.OAuth) > 0 {
+		b := oauth.NewBroker(grantsDir(c), c.Secrets, oauth.FromConfig(c.OAuth, nil))
+		hooks.Injectors = append(hooks.Injectors, proxy.BrokerInjector{Broker: b})
+	}
+	srv := proxy.New(proxy.Options{Config: c, CA: authority, Audit: al, Logger: logger, Hooks: hooks})
 	fmt.Fprintf(os.Stderr, "tollgate %s listening on %s\n  CA: %s (sha256 %s...)\n  audit log: %s\n  secrets: %s\n",
 		version, ln.Addr(), ca.CertPath(caDir), authority.Fingerprint()[:16], c.AuditLog, strings.Join(c.Secrets.Names(), ", "))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -395,4 +425,89 @@ func cmdExec(args []string) error {
 		return err
 	}
 	return nil
+}
+
+func grantsDir(c *config.Config) string { return filepath.Join(c.Home, "grants") }
+
+func findConn(c *config.Config, name string) (*config.OAuthConn, error) {
+	for i := range c.OAuth {
+		if c.OAuth[i].Name == name {
+			return &c.OAuth[i], nil
+		}
+	}
+	return nil, fmt.Errorf("no oauth connection named %q in the config", name)
+}
+
+func cmdLogin(args []string) error {
+	fs, path := flags("login")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: tollgate login NAME")
+	}
+	c, err := load(*path)
+	if err != nil {
+		return err
+	}
+	oc, err := findConn(c, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	conn := oauth.FromConfig([]config.OAuthConn{*oc}, nil)[0]
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	g, err := oauth.Login(ctx, oauth.LoginParams{
+		Connection: oc.Name, Client: conn.Client, Scopes: oc.Scopes, AuthParams: oc.AuthParams,
+		DPoP: oc.DPoP, RedirectPort: oc.RedirectPort,
+	}, func(u string) error {
+		fmt.Printf("Open this link to sign in to %s:\n\n  %s\n\nWaiting for the browser...\n", oc.Name, u)
+		openBrowser(u)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := oauth.SaveGrant(grantsDir(c), g); err != nil {
+		return err
+	}
+	fmt.Printf("Signed in. Tollgate keeps the refresh token in %s; agents use %s.\n", grantsDir(c), oc.Placeholder)
+	return nil
+}
+
+func cmdLogout(args []string) error {
+	fs, path := flags("logout")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return fmt.Errorf("usage: tollgate logout NAME")
+	}
+	c, err := load(*path)
+	if err != nil {
+		return err
+	}
+	if _, err := findConn(c, fs.Arg(0)); err != nil {
+		return err
+	}
+	p := filepath.Join(grantsDir(c), fs.Arg(0)+".json")
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	fmt.Printf("Removed the saved sign-in for %s. Restart tollgate run to drop tokens it holds in memory. To cut access at the provider too, revoke the app in its settings.\n", fs.Arg(0))
+	return nil
+}
+
+// openBrowser tries the platform's opener; failure is fine, the link is printed.
+func openBrowser(u string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", u)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
+	default:
+		cmd = exec.Command("xdg-open", u)
+	}
+	_ = cmd.Start()
 }
