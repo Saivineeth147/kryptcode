@@ -1,8 +1,12 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 package config
 
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -157,8 +161,10 @@ func TestSecretFilePermissions(t *testing.T) {
 	p := filepath.Join(dir, "tok")
 	os.WriteFile(p, []byte("file-secret-value\n"), 0o644)
 	y := "secrets:\n  - name: f\n    from_file: tok\n    hosts: [a.com]\n"
-	if _, err := Parse([]byte(y), dir, goodEnv); err == nil || !strings.Contains(err.Error(), "readable by other users") {
-		t.Fatalf("got %v", err)
+	if runtime.GOOS != "windows" {
+		if _, err := Parse([]byte(y), dir, goodEnv); err == nil || !strings.Contains(err.Error(), "readable by other users") {
+			t.Fatalf("got %v", err)
+		}
 	}
 	os.Chmod(p, 0o600)
 	c, err := Parse([]byte(y), dir, goodEnv)

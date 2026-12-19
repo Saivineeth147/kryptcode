@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 // Package audit writes one JSON line per request decision.
 package audit
 

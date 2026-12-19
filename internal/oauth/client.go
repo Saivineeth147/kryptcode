@@ -1,8 +1,12 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 package oauth
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -101,24 +105,9 @@ type postResult struct {
 }
 
 func (c *Client) post(ctx context.Context, form url.Values, nonce string) (*postResult, error) {
-	f := url.Values{}
-	for k, v := range form {
-		f[k] = v
-	}
-	if c.AuthStyle != "basic" || c.ClientSecret == "" {
-		f.Set("client_id", c.ClientID)
-		if c.ClientSecret != "" {
-			f.Set("client_secret", c.ClientSecret)
-		}
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Endpoints.TokenURL, strings.NewReader(f.Encode()))
+	req, err := c.formRequest(ctx, c.Endpoints.TokenURL, form)
 	if err != nil {
 		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	if c.AuthStyle == "basic" && c.ClientSecret != "" {
-		req.SetBasicAuth(url.QueryEscape(c.ClientID), url.QueryEscape(c.ClientSecret))
 	}
 	if c.DPoP != nil {
 		if nonce == "" {
@@ -130,14 +119,7 @@ func (c *Client) post(ctx context.Context, form url.Values, nonce string) (*post
 		}
 		req.Header.Set("DPoP", p)
 	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
-	}
-	// Token endpoints must not redirect us somewhere else with a secret.
-	cp := *hc
-	cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := cp.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -184,4 +166,65 @@ func (c *Client) post(ctx context.Context, form url.Values, nonce string) (*post
 	}
 	out.tok = &t
 	return out, nil
+}
+
+// formRequest builds a POST with client authentication in the configured
+// style (RFC 6749 section 2.3.1).
+func (c *Client) formRequest(ctx context.Context, endpoint string, form url.Values) (*http.Request, error) {
+	f := url.Values{}
+	for k, v := range form {
+		f[k] = v
+	}
+	if c.AuthStyle != "basic" || c.ClientSecret == "" {
+		f.Set("client_id", c.ClientID)
+		if c.ClientSecret != "" {
+			f.Set("client_secret", c.ClientSecret)
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(f.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	if c.AuthStyle == "basic" && c.ClientSecret != "" {
+		req.SetBasicAuth(url.QueryEscape(c.ClientID), url.QueryEscape(c.ClientSecret))
+	}
+	return req, nil
+}
+
+// do sends a request that carries a credential. Redirects are not
+// followed, so a credential never goes to a second address.
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	hc := c.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 30 * time.Second}
+	}
+	cp := *hc
+	cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return cp.Do(req)
+}
+
+// ErrNoRevocation means the connection has no revocation endpoint.
+var ErrNoRevocation = errors.New("no revoke_url configured")
+
+// Revoke asks the provider to revoke a refresh token (RFC 7009).
+func (c *Client) Revoke(ctx context.Context, refreshToken string) error {
+	if c.Endpoints.RevokeURL == "" {
+		return ErrNoRevocation
+	}
+	req, err := c.formRequest(ctx, c.Endpoints.RevokeURL, url.Values{"token": {refreshToken}, "token_type_hint": {"refresh_token"}})
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("revocation endpoint answered HTTP %d", resp.StatusCode)
+	}
+	return nil
 }

@@ -1,0 +1,45 @@
+name: Triage
+
+on:
+  pull_request_target: # runs the labeler on our config only; it never checks out PR code
+    types: [opened, synchronize, reopened]
+  schedule:
+    - cron: "30 6 * * *" # stale sweep, daily
+
+permissions:
+  contents: read
+
+jobs:
+  label:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@v5
+        with:
+          sync-labels: true
+
+  stale:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/stale@v9
+        with:
+          days-before-issue-stale: 60
+          days-before-issue-close: 14
+          days-before-pr-stale: 30
+          days-before-pr-close: 14
+          stale-issue-label: stale
+          stale-pr-label: stale
+          exempt-issue-labels: security,pinned,good first issue,help wanted,needs-triage
+          exempt-pr-labels: security,pinned
+          stale-issue-message: >
+            This issue has had no activity for 60 days. It will close in 14 days unless someone comments.
+            If it still matters to you, a short comment with what changed keeps it open.
+          stale-pr-message: >
+            This pull request has had no activity for 30 days. It will close in 14 days unless it is updated.
+          close-issue-message: Closed after no activity. Comment if it still matters and we will reopen it.

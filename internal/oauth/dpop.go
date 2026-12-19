@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 // Package oauth is Tollgate's OAuth broker: it keeps refresh tokens away
 // from agents and attaches short-lived access tokens (DPoP-bound where the
 // provider supports it) to agent requests on the way out.

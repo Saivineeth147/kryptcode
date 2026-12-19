@@ -1,4 +1,4 @@
-# OAuth broker (design, in progress)
+# OAuth broker
 
 Goal: an agent can call OAuth-protected APIs (GitHub, Google, Slack, any OAuth 2.0 provider) without ever holding a refresh token, and without holding a long-lived access token.
 
@@ -34,11 +34,24 @@ oauth:
 |---|---|---|---|---|
 | GitHub App user tokens | yes, 8-hour access tokens, 6-month refresh tokens | yes | no (GitHub Apps use app permissions, not scopes) | no |
 | Google | yes | no | yes (RFC 6749 section 6) | refresh-token binding at the token endpoint |
-| Slack (token rotation on) | yes, 12-hour access tokens | yes | no | no |
+| Slack (token rotation on) | yes, 12-hour access tokens | yes | no | no (no preset yet; `provider: generic` may work, untested) |
 | Keycloak, Okta, Auth0, Ory, atproto | yes | varies | yes | yes |
 
 Where a provider cannot narrow scopes, Tollgate's own rules (hosts, paths, methods per agent) are the down-scoping, and `tollgate check` says so.
 
-## Edge cases the tests must cover
+## Commands
 
-Refresh token never in any response, log or agent environment; access tokens echoed by a server are scrubbed; concurrent requests from several agents cause one refresh per agent and never break rotation; `invalid_grant` stops with a clear `oauth_login_needed` refusal and no retry loop; expiry with clock skew; DPoP nonce at the token endpoint and the API, retried once only; a DPoP-required connection that gets a Bearer token is refused; OAuth placeholder sent to another host or in a body is refused; grant file permissions; a streamed body that cannot be replayed for a nonce retry returns the server's 401 to the agent.
+```sh
+tollgate login github    # browser sign-in (PKCE S256, loopback redirect, state checked)
+tollgate check           # shows each connection and whether it is signed in
+tollgate logout github   # revokes the refresh token at the provider (where it can) and deletes the saved grant
+```
+
+## What the tests cover
+
+Against a strict fake authorization server and API (`internal/oauth/oauthtest`): the refresh token never reaches any response, log or agent; access tokens echoed by the API are scrubbed; 40 concurrent requests from two agents cause exactly one refresh per agent and the saved grant is the live rotated refresh token; per-agent scope narrowing; refresh near expiry with clock skew; a revoked grant stops with `oauth_login_needed` after one token call and recovers after a new login without a restart; DPoP proofs checked for signature, `htm`, `htu`, `ath`, `jti` replay and key binding, with nonce challenges at the token endpoint and the API answered once; `dpop: required` refuses a Bearer token without calling the API; placeholders sent to another host, in a body, or with extra text are refused before any token is fetched; a streamed body that cannot be replayed returns the API's 401; login rejects a forged state and requires a refresh token; grant files are written 0600 and refused when readable by others.
+
+## Limits
+
+- Tokens are held in memory and the grant file in plain JSON (mode 0600). An agent running as the same OS user can read the file; see the threat model for how to isolate Tollgate.
+- `tollgate logout` revokes the refresh token where the provider has a revocation endpoint (Google does; GitHub Apps do not, so remove the app's access in GitHub settings).

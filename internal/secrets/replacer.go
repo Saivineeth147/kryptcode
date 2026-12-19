@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 // Package secrets holds the placeholder and secret store and the byte
 // replacer that swaps placeholders for secrets on the way out and secrets
 // for placeholders on the way back.

@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 // Package proxy is the gateway: a local HTTP proxy that agents send all
 // traffic through. It checks each request against policy, swaps
 // placeholders for real secrets on the way out, removes secrets from

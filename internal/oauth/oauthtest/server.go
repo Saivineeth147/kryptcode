@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 // Package oauthtest is a small, strict OAuth 2.0 authorization server and
 // API for tests: PKCE, refresh-token rotation, scope narrowing, DPoP with
 // nonces, and an API that echoes what it received.
@@ -73,6 +76,7 @@ func New(cfg *tls.Config) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/authorize", s.authorize)
 	mux.HandleFunc("/token", s.token)
+	mux.HandleFunc("/revoke", s.revoke)
 	mux.HandleFunc("/api/", s.api)
 	s.Server = httptest.NewUnstartedServer(mux)
 	s.TLS = cfg
@@ -319,6 +323,24 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	// Echo the credential back, like a careless debug endpoint.
 	json.NewEncoder(w).Encode(map[string]any{"ok": true, "scopes": info.scopes, "echo_auth": r.Header.Get("Authorization"), "method": r.Method})
 }
+
+func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r.Method != http.MethodPost || r.ParseForm() != nil || r.PostForm.Get("client_id") != s.ClientID {
+		oerr(w, http.StatusUnauthorized, "invalid_client")
+		return
+	}
+	// RFC 7009: unknown tokens are not an error.
+	if info, ok := s.refresh[r.PostForm.Get("token")]; ok {
+		info.dead = true
+		s.refresh[r.PostForm.Get("token")] = info
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// RevokeURL is the revocation endpoint.
+func (s *Server) RevokeURL() string { return s.URL + "/revoke" }
 
 // TokenURL is the token endpoint.
 func (s *Server) TokenURL() string { return s.URL + "/token" }

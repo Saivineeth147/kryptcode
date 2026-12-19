@@ -1,8 +1,12 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 package ca
 
 import (
 	"crypto/x509"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -13,7 +17,7 @@ func TestCreateLoadAndPermissions(t *testing.T) {
 		t.Fatalf("create: %v %v", created, err)
 	}
 	st, _ := os.Stat(KeyPath(dir))
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("key mode %v", st.Mode().Perm())
 	}
 	c2, created, err := LoadOrCreate(dir)
@@ -22,6 +26,9 @@ func TestCreateLoadAndPermissions(t *testing.T) {
 	}
 	if c.Fingerprint() != c2.Fingerprint() {
 		t.Fatal("fingerprint changed")
+	}
+	if runtime.GOOS == "windows" {
+		return // mode bits do not describe access on Windows
 	}
 	os.Chmod(KeyPath(dir), 0o644)
 	if _, err := Load(dir); err == nil {

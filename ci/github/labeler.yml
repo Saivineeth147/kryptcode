@@ -1,0 +1,27 @@
+area/proxy:
+  - changed-files:
+      - any-glob-to-any-file: ["internal/proxy/**"]
+area/secrets:
+  - changed-files:
+      - any-glob-to-any-file: ["internal/secrets/**"]
+area/oauth:
+  - changed-files:
+      - any-glob-to-any-file: ["internal/oauth/**"]
+area/policy:
+  - changed-files:
+      - any-glob-to-any-file: ["internal/policy/**"]
+area/config:
+  - changed-files:
+      - any-glob-to-any-file: ["internal/config/**", "examples/**"]
+area/cli:
+  - changed-files:
+      - any-glob-to-any-file: ["cmd/**"]
+area/ci:
+  - changed-files:
+      - any-glob-to-any-file: [".github/**", "Makefile", ".golangci.yml", ".goreleaser.yaml"]
+docs:
+  - changed-files:
+      - any-glob-to-any-file: ["docs/**", "*.md"]
+security-sensitive:
+  - changed-files:
+      - any-glob-to-any-file: ["internal/proxy/**", "internal/secrets/**", "internal/oauth/**", "internal/ca/**"]

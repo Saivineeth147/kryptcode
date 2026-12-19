@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to Tollgate are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Local HTTPS gateway: agents set `HTTPS_PROXY` and trust a local CA; one binary, no services.
+- Placeholder secrets: agents hold placeholders; real values are swapped in only for bound hosts, agents and request locations (auth headers by default).
+- Echoed secrets are scrubbed from response headers, bodies (including gzip and streamed responses) and trailers.
+- Allow, deny and ask rules per host, path, method and agent, first match wins, default deny.
+- JSON audit log of every decision, with secrets redacted.
+- OAuth broker: `tollgate login` (PKCE, loopback redirect) keeps refresh tokens in Tollgate; agents get short-lived, per-agent access tokens, narrowed scopes where the provider allows, DPoP-bound where supported.
+- CLI: `init`, `run`, `check`, `env`, `exec`, `login`, `logout`, `ca`, `version`.

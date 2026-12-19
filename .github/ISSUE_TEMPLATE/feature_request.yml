@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest a change or a new capability.
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the situation, not the solution. Which agent, which service, what goes wrong today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like Tollgate to do?
+  - type: textarea
+    id: security
+    attributes:
+      label: Security impact
+      description: Could this let a secret or token reach a place it does not reach today? How would we stop that?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

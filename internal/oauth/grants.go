@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 package oauth
 
 import (
@@ -7,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Saivineeth147/tollgate/internal/fsutil"
 )
 
 // Grant is what Tollgate keeps for one connection after you sign in.
@@ -28,15 +33,11 @@ func grantPath(dir, name string) string { return filepath.Join(dir, name+".json"
 // LoadGrant reads a grant; it refuses a file others can read.
 func LoadGrant(dir, name string) (*Grant, error) {
 	p := grantPath(dir, name)
-	st, err := os.Stat(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, ErrNoGrant
-	}
-	if err != nil {
+	if err := fsutil.CheckPrivate(p); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNoGrant
+		}
 		return nil, err
-	}
-	if st.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("%s is readable by other users; run: chmod 600 %s", p, p)
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -61,25 +62,5 @@ func SaveGrant(dir string, g *Grant) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".grant-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), grantPath(dir, g.Connection))
+	return fsutil.WriteFileAtomic(grantPath(dir, g.Connection), b, 0o600)
 }

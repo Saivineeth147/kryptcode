@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 // Package config reads and checks tollgate.yaml.
 package config
 
@@ -17,6 +20,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Saivineeth147/tollgate/internal/fsutil"
 	"github.com/Saivineeth147/tollgate/internal/policy"
 	"github.com/Saivineeth147/tollgate/internal/secrets"
 )
@@ -417,12 +421,8 @@ func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error
 }
 
 func readSecretFile(path string) (string, error) {
-	st, err := os.Stat(path)
-	if err != nil {
+	if err := fsutil.CheckPrivate(path); err != nil {
 		return "", err
-	}
-	if st.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("%s is readable by other users; run: chmod 600 %s", path, path)
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {

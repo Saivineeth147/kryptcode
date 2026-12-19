@@ -1,9 +1,11 @@
 # Testing
 
 ```sh
-go test -race ./...
-go test ./internal/secrets -run XXX -fuzz FuzzReader -fuzztime 60s
+make check            # format, vet, lint, staticcheck, dead code, vulnerabilities, race tests
+make fuzz FUZZTIME=60s  # every fuzz target
 ```
+
+Tests pass on Go 1.22 (the minimum in go.mod) and on the current Go release. Builds and test binaries are also checked for Windows and macOS.
 
 The proxy tests start Tollgate, two fake upstream servers (TLS and plain) with their own CA, and a normal Go HTTP client that uses Tollgate as its proxy. After every test, the harness checks that no secret, raw or URL- or JSON-escaped, appears in the audit log or the error log.
 
@@ -30,9 +32,14 @@ The proxy tests start Tollgate, two fake upstream servers (TLS and plain) with t
 | Streaming replacer equals one-shot replace for any chunking (20,000 random cases and a fuzz target) | `internal/secrets` |
 | Config errors: 20 kinds, all reported at once; secret file permissions | `internal/config` |
 | CA key mode, leaf certificates for names and IPs, cache | `internal/ca` |
+| OAuth: code exchange with PKCE, refresh, refresh token rotation, one refresh at a time per connection, access tokens per agent, scope narrowing, DPoP proofs and nonce retry at the token endpoint and the API, dead refresh token not retried, revocation, login state check | `internal/oauth` (against a strict fake authorization server in `oauthtest`) |
+| OAuth through the proxy: agent sends a placeholder, upstream sees a short-lived token, token removed from responses and logs | `internal/proxy` `TestOAuth*` |
+| Private file checks (skipped on Windows, which has no Unix modes) and atomic writes | `internal/fsutil` |
 | Starter config parses; `exec` removes real secrets from the agent's environment | `cmd/tollgate` |
 
-The tests were also checked by breaking the code on purpose (no response redaction, secrets bound to every host, no header redaction, no trailer redaction, wrong location check). Each break made at least one test fail.
+Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort` and `FuzzCleanPath`. Fuzzing found two bugs, both fixed with regression tests: IPv6 addresses ending in `::` were rejected, and a double-encoded path (`%252e%252e`) got past the `..` check.
+
+The tests were also checked by breaking the code on purpose (no response redaction, secrets bound to every host, no header redaction, no trailer redaction, wrong location check, no audit redaction, OAuth refresh not serialized, access token not removed, dead refresh token retried, no DPoP nonce retry, no scope narrowing). Each break made at least one test fail.
 
 ## Not covered yet
 

@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 // Command tollgate is a local gateway for AI agent traffic.
 package main
 
@@ -17,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"syscall"
@@ -31,7 +35,19 @@ import (
 //go:embed example.yaml
 var exampleConfig []byte
 
-var version = "0.1.0-dev"
+// version is set at release time with -ldflags "-X main.version=...".
+// Builds from `go install` fall back to the module version.
+var version = "dev"
+
+func versionString() string {
+	if version != "dev" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return strings.TrimPrefix(bi.Main.Version, "v")
+	}
+	return version
+}
 
 const usage = `tollgate: one local gateway for everything your AI agents do
 
@@ -75,7 +91,7 @@ func main() {
 	case "logout":
 		err = cmdLogout(args)
 	case "version", "--version", "-v":
-		fmt.Println("tollgate", version)
+		fmt.Println("tollgate", versionString())
 	case "help", "--help", "-h":
 		fmt.Print(usage)
 	default:
@@ -298,7 +314,7 @@ func cmdRun(args []string) error {
 	}
 	srv := proxy.New(proxy.Options{Config: c, CA: authority, Audit: al, Logger: logger, Hooks: hooks})
 	fmt.Fprintf(os.Stderr, "tollgate %s listening on %s\n  CA: %s (sha256 %s...)\n  audit log: %s\n  secrets: %s\n",
-		version, ln.Addr(), ca.CertPath(caDir), authority.Fingerprint()[:16], c.AuditLog, strings.Join(c.Secrets.Names(), ", "))
+		versionString(), ln.Addr(), ca.CertPath(caDir), authority.Fingerprint()[:16], c.AuditLog, strings.Join(c.Secrets.Names(), ", "))
 	return srv.ListenAndServe(ctx, ln)
 }
 
@@ -492,14 +508,30 @@ func cmdLogout(args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := findConn(c, fs.Arg(0)); err != nil {
+	oc, err := findConn(c, fs.Arg(0))
+	if err != nil {
 		return err
 	}
-	p := filepath.Join(grantsDir(c), fs.Arg(0)+".json")
-	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+	g, err := oauth.LoadGrant(grantsDir(c), oc.Name)
+	if errors.Is(err, oauth.ErrNoGrant) {
+		fmt.Printf("%s is not signed in.\n", oc.Name)
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	fmt.Printf("Removed the saved sign-in for %s. Restart tollgate run to drop tokens it holds in memory. To cut access at the provider too, revoke the app in its settings.\n", fs.Arg(0))
+	conn := oauth.FromConfig([]config.OAuthConn{*oc}, nil)[0]
+	revoked := "The provider has no revocation endpoint in the config, so also remove the app's access in the provider's settings."
+	switch err := conn.Client.Revoke(context.Background(), g.RefreshToken); {
+	case err == nil:
+		revoked = "The provider revoked the refresh token."
+	case !errors.Is(err, oauth.ErrNoRevocation):
+		return fmt.Errorf("revoking at the provider failed, the sign-in is kept so you can retry: %w", err)
+	}
+	if err := os.Remove(filepath.Join(grantsDir(c), oc.Name+".json")); err != nil {
+		return err
+	}
+	fmt.Printf("Removed the saved sign-in for %s. %s Restart tollgate run to drop tokens it holds in memory.\n", oc.Name, revoked)
 	return nil
 }
 

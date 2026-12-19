@@ -1,0 +1,67 @@
+# Copyright 2026 Sai Vineeth Arumalla
+# SPDX-License-Identifier: Apache-2.0
+version: 2
+
+project_name: tollgate
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: tollgate
+    main: ./cmd/tollgate
+    binary: tollgate
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}" # reproducible builds
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+
+sboms:
+  - artifacts: archive # one SPDX SBOM per archive, made with syft
+
+signs:
+  # Keyless signing with Sigstore: the signature proves the checksums came
+  # from this repository's release workflow. Verify with cosign verify-blob.
+  - cmd: cosign
+    artifacts: checksum
+    certificate: "${artifact}.pem"
+    signature: "${artifact}.sig"
+    args:
+      - sign-blob
+      - --output-certificate=${certificate}
+      - --output-signature=${signature}
+      - ${artifact}
+      - --yes
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^ci:"
+
+release:
+  draft: true # a maintainer reviews the notes and publishes by hand
+  prerelease: auto

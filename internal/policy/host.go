@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 // Package policy decides whether an agent's request may go out.
 package policy
 
@@ -83,12 +86,12 @@ func splitHostPort(s string) (string, int, error) {
 		}
 	case strings.Count(s, ":") == 1:
 		host, portStr, _ = strings.Cut(s, ":")
+		if portStr == "" {
+			return "", 0, fmt.Errorf("bad port in %q", s)
+		}
 	}
 	// More than one colon without brackets is a bare IPv6 address: no port.
 	if portStr == "" {
-		if strings.HasSuffix(s, ":") {
-			return "", 0, fmt.Errorf("bad port in %q", s)
-		}
 		return host, 0, nil
 	}
 	p, err := strconv.Atoi(portStr)

@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 // Package ca creates Tollgate's local certificate authority and mints
 // short-lived certificates for the hosts an agent talks to, so Tollgate can
 // read and rewrite HTTPS requests on the user's own machine.
@@ -22,6 +25,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/Saivineeth147/tollgate/internal/fsutil"
 )
 
 const (
@@ -67,12 +72,8 @@ func LoadOrCreate(dir string) (*CA, bool, error) {
 // Load reads an existing CA.
 func Load(dir string) (*CA, error) {
 	kp := KeyPath(dir)
-	st, err := os.Stat(kp)
-	if err != nil {
+	if err := fsutil.CheckPrivate(kp); err != nil {
 		return nil, err
-	}
-	if st.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("%s is readable by other users (mode %v); run: chmod 600 %s", kp, st.Mode().Perm(), kp)
 	}
 	certPEM, err := os.ReadFile(CertPath(dir))
 	if err != nil {
@@ -147,33 +148,13 @@ func create(dir string) (*CA, error) {
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb})
 	// Write the key first with 0600 via a temp file and rename, so it is
 	// never readable by others even briefly.
-	if err := writeFile(KeyPath(dir), keyPEM, 0o600); err != nil {
+	if err := fsutil.WriteFileAtomic(KeyPath(dir), keyPEM, 0o600); err != nil {
 		return nil, err
 	}
-	if err := writeFile(CertPath(dir), certPEM, 0o644); err != nil {
+	if err := fsutil.WriteFileAtomic(CertPath(dir), certPEM, 0o644); err != nil {
 		return nil, err
 	}
 	return newCA(cert, certPEM, key)
-}
-
-func writeFile(path string, data []byte, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }
 
 // Fingerprint is the SHA-256 of the CA certificate, for display.
@@ -240,7 +221,7 @@ func (c *CA) WriteBundle(path string) error {
 		}
 	}
 	out = append(out, c.CertPEM...)
-	return writeFile(path, out, 0o644)
+	return fsutil.WriteFileAtomic(path, out, 0o644)
 }
 
 var systemBundles = []string{

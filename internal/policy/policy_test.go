@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 package policy
 
 import "testing"
@@ -122,6 +125,8 @@ func TestCleanPath(t *testing.T) {
 		{"/v1/a/b", "/v1/a%2Fb"},
 		{"/v1/../admin", "/v1/%2e%2e/admin"},
 		{"/a\\b", "/a%5Cb"},
+		{"/v1/%2e%2e/admin", "/v1/%252e%252e/admin"},
+		{"/a%2Fb", "/a%252Fb"},
 		{"relative", "relative"},
 	}
 	for _, in := range bad {

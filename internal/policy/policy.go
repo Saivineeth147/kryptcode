@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 package policy
 
 import (
@@ -203,7 +206,8 @@ func matchSegs(gs, ps []string) bool {
 
 // CleanPath returns the path the policy should see. ok is false when the
 // path could mean different things to Tollgate and to the server: dot
-// segments, doubled slashes, or encoded slashes, backslashes or dots.
+// segments, doubled slashes, or encoded (or double-encoded) slashes,
+// backslashes or dots.
 // Such requests are refused rather than guessed at.
 func CleanPath(decoded, raw string) (string, bool) {
 	if decoded == "" {
@@ -212,9 +216,12 @@ func CleanPath(decoded, raw string) (string, bool) {
 	if !strings.HasPrefix(decoded, "/") {
 		return "", false
 	}
-	lr := strings.ToLower(raw)
+	// Encoded separators and dots in the raw path, and the same after one
+	// decode (double encoding such as %252e), can mean a different path to
+	// a server that decodes again.
+	lr, ld := strings.ToLower(raw), strings.ToLower(decoded)
 	for _, bad := range []string{"%2f", "%5c", "%2e", "%00"} {
-		if strings.Contains(lr, bad) {
+		if strings.Contains(lr, bad) || strings.Contains(ld, bad) {
 			return "", false
 		}
 	}

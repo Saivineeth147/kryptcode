@@ -9,6 +9,7 @@ Tollgate sits between your agents and the internet. Agents only ever hold placeh
 - **One binary, one env var.** Agents set `HTTPS_PROXY` and trust a local CA. No code changes, no SDK.
 - **Secrets stay out of the agent.** Not in its environment, not in its context, not in responses: if a server echoes a key back, Tollgate turns it back into the placeholder before the agent sees it.
 - **Allow or deny per host, path, method and agent.** Default deny.
+- **OAuth without handing over refresh tokens.** `tollgate login github` keeps the refresh token in Tollgate. Agents get short-lived access tokens per agent, with narrower scopes where the provider allows, and DPoP-bound where it supports it.
 - **One audit log.** Which agent called what, which secrets were used, what was refused and why. JSON lines.
 
 ```
@@ -32,6 +33,12 @@ tollgate exec --agent claude-code -- claude
 ```
 
 `tollgate exec` starts the agent with the proxy, the CA and the placeholders set, and removes the real secrets from the agent's environment. To set things up by hand instead, `tollgate env --agent NAME` prints the exports.
+
+For OAuth services, add a connection to the config (see [docs/OAUTH.md](docs/OAUTH.md)) and sign in once:
+
+```sh
+tollgate login github   # opens your browser; the refresh token stays in ~/.tollgate
+```
 
 Check what your config allows at any time:
 
@@ -82,7 +89,7 @@ Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP address
 | Placeholder sent to a host its secret is not bound to | `403`, reason `placeholder_for_other_host` |
 | Placeholder in a body, query, path or header the secret is not allowed in | `403`, reason `placeholder_not_allowed_here` |
 | Placeholder over plain HTTP | `403`, reason `secret_over_plain_http` |
-| Paths with `..`, `//` or encoded slashes and dots | `400`, reason `ambiguous_path` |
+| Paths with `..`, `//`, or encoded (or double-encoded) slashes and dots | `400`, reason `ambiguous_path` |
 | `Host` header or TLS name that differs from the tunnel's host | refused |
 | A response Tollgate cannot read (unknown compression) on a request that carried a secret | `502`, fails closed |
 
@@ -101,7 +108,6 @@ Tollgate keeps secrets out of what the agent reads and sends through its normal 
 
 ## Roadmap
 
-- **OAuth broker:** Tollgate holds refresh tokens and gives each agent session short-lived, down-scoped tokens, bound with DPoP where the provider supports it. Refresh tokens never reach the agent.
 - **MCP proxy:** remote MCP servers with OAuth, and allow, ask or deny per tool.
 - **Approvals:** `action: ask` holds a request until you approve it in the terminal.
 - **Leak test suite:** a public set of exfiltration tests (prompt injection, echoed secrets, redirects, refresh-token leaks) that any credential gateway can run.
@@ -110,13 +116,19 @@ The request pipeline already has the hooks these plug into; see [docs/ARCHITECTU
 
 ## Build and test
 
+Go 1.22 or newer.
+
 ```sh
-go build ./cmd/tollgate
-go test -race ./...
+make build
+make tools && make check   # format, vet, strict lint, staticcheck, dead code, vulnerabilities, race tests, fuzzing
 ```
 
-The tests run a real client through the proxy to local fake servers and check, after every test, that no form of any secret reached the audit log or the error log. See [docs/TESTING.md](docs/TESTING.md).
+The tests run a real client through the proxy to local fake servers, including a strict fake OAuth server, and check after every test that no form of any secret or token reached the audit log or the error log. See [docs/TESTING.md](docs/TESTING.md).
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) (every commit is signed off under the DCO) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT
+[Apache License 2.0](LICENSE)

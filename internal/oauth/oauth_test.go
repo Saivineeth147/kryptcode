@@ -1,3 +1,6 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
 package oauth_test
 
 import (
@@ -10,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -103,16 +107,19 @@ func TestLoginPKCEAndDPoP(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ := os.Stat(filepath.Join(dir, "x.json"))
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Fatalf("grant mode %v", st.Mode().Perm())
 	}
 	g2, err := oauth.LoadGrant(dir, "x")
 	if err != nil || g2.RefreshToken != g.RefreshToken {
 		t.Fatalf("load: %v", err)
 	}
-	os.Chmod(filepath.Join(dir, "x.json"), 0o644)
-	if _, err := oauth.LoadGrant(dir, "x"); err == nil {
-		t.Fatal("world-readable grant accepted")
+	if runtime.GOOS != "windows" {
+		os.Chmod(filepath.Join(dir, "x.json"), 0o644)
+		if _, err := oauth.LoadGrant(dir, "x"); err == nil {
+			t.Fatal("world-readable grant accepted")
+		}
+		os.Chmod(filepath.Join(dir, "x.json"), 0o600)
 	}
 	if _, err := oauth.LoadGrant(dir, "missing"); !errors.Is(err, oauth.ErrNoGrant) {
 		t.Fatalf("missing grant: %v", err)
@@ -171,5 +178,21 @@ func TestClientErrorsAndNonceRetryOnce(t *testing.T) {
 	bad.ClientID = "nope"
 	if _, err := bad.Refresh(context.Background(), rt, nil); err == nil || !strings.Contains(err.Error(), "invalid_client") {
 		t.Fatalf("bad client: %v", err)
+	}
+}
+
+func TestRevoke(t *testing.T) {
+	s, hc := fake(t)
+	rt := s.IssueRefresh([]string{"a"}, "")
+	cl := &oauth.Client{HTTP: hc, ClientID: s.ClientID, Endpoints: oauth.Endpoints{TokenURL: s.TokenURL(), RevokeURL: s.RevokeURL()}}
+	if err := cl.Revoke(context.Background(), rt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.Refresh(context.Background(), rt, nil); err == nil {
+		t.Fatal("revoked refresh token still works")
+	}
+	none := &oauth.Client{HTTP: hc, ClientID: s.ClientID}
+	if err := none.Revoke(context.Background(), rt); !errors.Is(err, oauth.ErrNoRevocation) {
+		t.Fatalf("got %v", err)
 	}
 }
