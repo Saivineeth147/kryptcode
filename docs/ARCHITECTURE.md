@@ -18,21 +18,20 @@ internal/proxy      the gateway
 2. **Tunnel check.** If no rule could allow this host for this agent, the `CONNECT` gets `403` and no TLS is set up. Connections back to Tollgate's own port are refused.
 3. **TLS.** Tollgate answers the TLS handshake with a certificate for the tunnel's host. A TLS name (SNI) for any other host is refused.
 4. **Request checks.** The `Host` header must name the tunnel's host. The path must be unambiguous (no `..`, `//`, `%2f`, `%2e`, `%5c`). Then the rules decide: allow, deny or ask.
-5. **Placeholder swap.** For each header, the query, the path and the body, Tollgate builds the set of secrets that are bound to this host, allowed for this agent and allowed in that part of the request. Placeholders in that set are swapped. A placeholder anywhere else refuses the request. Query and path values are URL-escaped; Basic auth is decoded, swapped and re-encoded. Bodies up to `max_buffered_body_mb` are read whole (gzip and deflate are decoded and re-encoded); larger bodies are swapped as they stream and cut off the moment a forbidden placeholder appears.
-6. **Forward.** Tollgate asks for gzip and decodes it itself so it can read every response. It never follows redirects.
-7. **Response.** Every real secret, raw or URL- or JSON-escaped, is turned back into its placeholder in headers, body and trailers. The body is streamed, holding back only the few bytes that could start a secret, so server-sent events stay live. A response in an encoding Tollgate cannot read fails closed when the request carried a secret.
-8. **Audit.** One JSON line per decision: agent, host, port, method, path as the agent sent it, rule, decision, reason, secrets used, refused placeholders, status, bytes, time.
+5. **MCP tool check.** On a configured MCP server, the body is read as JSON-RPC, strictly, and each `tools/call` is allowed, asked or denied by the tool rules ([MCP.md](MCP.md)). This runs on the body as the agent sent it.
+6. **Placeholder swap.** For each header, the query, the path and the body, Tollgate builds the set of secrets that are bound to this host, allowed for this agent and allowed in that part of the request. Placeholders in that set are swapped. A placeholder anywhere else refuses the request. Query and path values are URL-escaped; Basic auth is decoded, swapped and re-encoded. Bodies up to `max_buffered_body_mb` are read whole (gzip and deflate are decoded and re-encoded); larger bodies are swapped as they stream and cut off the moment a forbidden placeholder appears.
+7. **Forward.** Tollgate asks for gzip and decodes it itself so it can read every response. It never follows redirects.
+8. **Response.** Denied MCP tools are removed from `tools/list` replies. Every real secret, raw or URL- or JSON-escaped, is turned back into its placeholder in headers, body and trailers. The body is streamed, holding back only the few bytes that could start a secret, so server-sent events stay live. A response in an encoding Tollgate cannot read fails closed when the request carried a secret.
+9. **Audit.** One JSON line per decision: agent, host, port, method, path as the agent sent it, rule, decision, reason, secrets used, refused placeholders, status, bytes, time.
 
 ## Extension points
 
-`internal/proxy/pipeline.go` defines the hooks the next pieces plug into, so they do not change the core path:
+`internal/proxy/pipeline.go` defines two hooks:
 
-| Hook | Called | Planned use |
+| Hook | Called | Use |
 |---|---|---|
-| `RequestInspector` | after the rules allow a request, before it is sent | MCP proxy: read JSON-RPC `tools/call` and apply allow, ask or deny per tool |
-| `Injector` | after the placeholder swap | OAuth broker: attach a short-lived, down-scoped access token (DPoP-bound where supported) for this agent session |
-| `ResponseFilter` | on every response, after decoding, before redaction | OAuth broker: strip refresh tokens from token responses and keep them in Tollgate; MCP proxy: read tool lists |
-| `Approver` | when a rule says `ask` | terminal (later phone) approvals; until one is plugged in, `ask` means deny |
+| `Injector` | after the placeholder swap | OAuth broker: attach a short-lived, per-agent access token (DPoP-bound where supported) |
+| `Approver` | when a host rule or an MCP tool rule says `ask` | terminal (later phone) approvals; until one is plugged in, `ask` means deny |
 
 ## Choices
 

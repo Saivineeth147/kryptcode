@@ -34,6 +34,8 @@ type Event struct {
 	ResponseRedactions  int64     `json:"response_redactions,omitempty"`
 	BytesToAgent        int64     `json:"bytes_to_agent,omitempty"`
 	DurationMS          int64     `json:"duration_ms"`
+	MCPServer           string    `json:"mcp_server,omitempty"`
+	MCPTools            []string  `json:"mcp_tools,omitempty"`
 	Notes               []string  `json:"notes,omitempty"`
 	Error               string    `json:"error,omitempty"`
 }

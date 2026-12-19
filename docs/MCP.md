@@ -1,0 +1,61 @@
+# MCP tool policy
+
+Remote MCP servers expose tools over HTTP (JSON-RPC, the Streamable HTTP transport). Tollgate reads those messages and lets you allow, ask or deny each tool, per agent, so an agent cannot call a tool you did not mean to give it, even when a prompt injection tells it to.
+
+## Config
+
+```yaml
+rules:
+  - name: notion-mcp
+    hosts: [mcp.notion.com]
+    action: allow            # the host must be reachable first
+
+mcp:
+  - name: notion
+    url: https://mcp.notion.com/mcp
+    default: deny            # tools no rule matches; deny if left out
+    hide_denied: true        # drop denied tools from tools/list (default true)
+    tools:
+      - name: reads
+        match: ["notion-search", "notion-fetch"]
+        action: allow
+      - name: writes
+        match: ["notion-create-*", "notion-update-*"]
+        action: ask
+      - name: deletes-for-codex
+        match: ["notion-delete-*"]
+        agents: [codex]
+        action: allow
+```
+
+- `match` takes tool names or globs: `*` matches any run of characters, `?` one character. Names are case sensitive, as MCP tool names are. The first matching rule wins.
+- `agents` limits a rule to some agents. Left out, it applies to all.
+- `ask` holds the call until someone approves it. With no approver running, `ask` means deny.
+- `tollgate check` prints the tool rules.
+
+## What Tollgate does
+
+- **Tool calls.** Every `tools/call` is checked against the rules before anything is sent upstream. A denied call never reaches the server. The agent gets a normal tool result marked as an error, with a short explanation the model can read, so the session goes on instead of failing. A denied call without an id (a notification) or inside a batch is refused with HTTP 403.
+- **Tool lists.** With `hide_denied`, tools the agent may not call are removed from `tools/list` replies, in plain JSON and in event streams, so the model does not plan around them. Tools set to `ask` stay listed. Hiding is a convenience; the call check is what blocks.
+- **Audit.** Each request records the MCP server and the tools called (`mcp_server`, `mcp_tools`), and how many tools were hidden.
+- **Secrets.** The tool check runs on the body exactly as the agent sent it, before placeholders are swapped. All the usual placeholder rules still apply afterwards.
+
+## Strict reading
+
+A policy check is only as good as its agreement with the server about what a message says. So on an MCP server's host and port, every request with a body must be a JSON-RPC message that Tollgate reads without doubt. Otherwise it is refused with `mcp_bad_message`:
+
+- invalid JSON, invalid UTF-8, or anything after the message
+- a duplicate key (`"name"` twice; servers differ on which one wins)
+- a key that differs from `method`, `params`, `name`, `id`, `jsonrpc`, `result` or `error` only in case (some servers, including those using Go's `encoding/json`, match keys without regard to case, and treat `ſ` as `s` and `K` as `k`)
+- a `tools/call` without a string tool name
+
+Compressed bodies (gzip, deflate) are decoded before the check; other encodings are refused (`mcp_body_unscannable`), as are bodies over `max_buffered_body_mb` (`mcp_body_too_large`).
+
+Every path on the server's host and port is checked, not only the path in `url`. One MCP server per host and port.
+
+## Not covered yet
+
+- Local MCP servers that run as a subprocess over stdin and stdout. Tollgate only sees network traffic.
+- Methods other than `tools/call` (resources, prompts) are not governed by tool rules; use host and path rules.
+- Requests the server sends to the client (sampling, elicitation) pass through.
+- Signing in to remote MCP servers that use OAuth discovery and dynamic client registration is next. Today, set up the server as an `oauth:` connection with known endpoints.

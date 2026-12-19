@@ -18,7 +18,8 @@ DEADCODE_VERSION      := v0.54.0
 FUZZ_TARGETS := \
 	./internal/secrets:FuzzReader \
 	./internal/policy:FuzzSplitHostPort \
-	./internal/policy:FuzzCleanPath
+	./internal/policy:FuzzCleanPath \
+	./internal/mcp:FuzzParse
 
 .PHONY: help
 help: ## Show the targets

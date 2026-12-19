@@ -259,6 +259,15 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		ev.Notes = append(ev.Notes, "upgrade_frames_not_scanned")
 	}
 
+	// MCP tool policy, on the body exactly as the agent sent it.
+	var mcpLists map[string]bool
+	mcpSrv := s.cfg.MCPFor(tgt.host, tgt.port)
+	if mcpSrv != nil {
+		if mcpLists, ok = s.mcpCheck(w, r, rc, mcpSrv); !ok {
+			return
+		}
+	}
+
 	// Placeholder swap. A placeholder is swapped only when its secret is
 	// bound to this host, allowed for this agent, and allowed in this part
 	// of the request. Anywhere else it is refused (or left alone, if the
@@ -384,16 +393,6 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		}
 	}
 
-	for _, in := range s.hooks.Inspectors {
-		okd, reason, err := in.Inspect(rc, r)
-		if err != nil || !okd {
-			if reason == "" {
-				reason = "inspector"
-			}
-			s.deny(w, ev, http.StatusForbidden, reason, d.Rule)
-			return
-		}
-	}
 	for _, inj := range s.hooks.Injectors {
 		nr, err := inj.Inject(rc, r)
 		if err != nil {
@@ -424,6 +423,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	// scanned. Agents get identity encoding back.
 	r.Header.Del("Accept-Encoding")
 
+	var hidden *int
 	var redactions atomic.Int64
 	countHit := func(string) { redactions.Add(1) }
 	errStatus, errReason := 0, ""
@@ -462,11 +462,12 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 				ev.Notes = append(ev.Notes, "response_not_scanned:"+enc)
 				return nil
 			}
-			for _, f := range s.hooks.Filters {
-				if err := f.Filter(rc, resp); err != nil {
-					errStatus, errReason = http.StatusBadGateway, "filter_failed"
+			if len(mcpLists) > 0 && mcpSrv != nil {
+				n, err := mcpHide(resp, mcpSrv, agent, mcpLists, s.cfg.MaxBufferedBody)
+				if err != nil {
 					return err
 				}
+				hidden = n
 			}
 			if !redact.Empty() {
 				resp.Body = readCloser{&trailerRedactor{r: secrets.NewReader(resp.Body, redact, countHit), resp: resp, red: redact, hit: countHit}, resp.Body}
@@ -515,6 +516,9 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		ev.UnboundPlaceholders = bad
 	}
 	ev.ResponseRedactions = redactions.Load()
+	if hidden != nil && *hidden > 0 {
+		ev.Notes = append(ev.Notes, "mcp_tools_hidden:"+strconv.Itoa(*hidden))
+	}
 	ev.DurationMS = time.Since(start).Milliseconds()
 	s.audit.Log(*ev)
 }

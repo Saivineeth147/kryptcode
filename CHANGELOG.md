@@ -12,4 +12,5 @@ All notable changes to Tollgate are recorded here. The format follows [Keep a Ch
 - Allow, deny and ask rules per host, path, method and agent, first match wins, default deny.
 - JSON audit log of every decision, with secrets redacted.
 - OAuth broker: `tollgate login` (PKCE, loopback redirect) keeps refresh tokens in Tollgate; agents get short-lived, per-agent access tokens, narrowed scopes where the provider allows, DPoP-bound where supported.
+- MCP tool policy: allow, ask or deny per tool and agent on remote MCP servers; denied tools never reach the server and are hidden from tool lists; JSON-RPC is read strictly so a server cannot read a message differently.
 - CLI: `init`, `run`, `check`, `env`, `exec`, `login`, `logout`, `ca`, `version`.

@@ -35,11 +35,12 @@ The proxy tests start Tollgate, two fake upstream servers (TLS and plain) with t
 | OAuth: code exchange with PKCE, refresh, refresh token rotation, one refresh at a time per connection, access tokens per agent, scope narrowing, DPoP proofs and nonce retry at the token endpoint and the API, dead refresh token not retried, revocation, login state check | `internal/oauth` (against a strict fake authorization server in `oauthtest`) |
 | OAuth through the proxy: agent sends a placeholder, upstream sees a short-lived token, token removed from responses and logs | `internal/proxy` `TestOAuth*` |
 | Private file checks (skipped on Windows, which has no Unix modes) and atomic writes | `internal/fsutil` |
+| MCP: allowed, denied, asked and per-agent tool calls; denied calls never reach the server; notifications and batches; duplicate keys, case-variant keys, trailing data, invalid UTF-8, oversized and compressed bodies; every path on the host checked; placeholder checks still run after; denied tools hidden in JSON and event-stream lists; approver called only for `ask` | `internal/mcp`, `internal/proxy` `TestMCP*` |
 | Starter config parses; `exec` removes real secrets from the agent's environment | `cmd/tollgate` |
 
-Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort` and `FuzzCleanPath`. Fuzzing found two bugs, both fixed with regression tests: IPv6 addresses ending in `::` were rejected, and a double-encoded path (`%252e%252e`) got past the `..` check.
+Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort`, `FuzzCleanPath` and `FuzzParse` (MCP messages: whatever Tollgate accepts, a case-insensitive reader that keeps the last duplicate must read the same method and tool). Fuzzing found two bugs, both fixed with regression tests: IPv6 addresses ending in `::` were rejected, and a double-encoded path (`%252e%252e`) got past the `..` check.
 
-The tests were also checked by breaking the code on purpose (no response redaction, secrets bound to every host, no header redaction, no trailer redaction, wrong location check, no audit redaction, OAuth refresh not serialized, access token not removed, dead refresh token retried, no DPoP nonce retry, no scope narrowing). Each break made at least one test fail.
+The tests were also checked by breaking the code on purpose (no response redaction, secrets bound to every host, no header redaction, no trailer redaction, wrong location check, no audit redaction, OAuth refresh not serialized, access token not removed, dead refresh token retried, no DPoP nonce retry, no scope narrowing, no MCP check, no event-stream hiding, no UTF-8 check, notifications answered as tool errors). Each break made at least one test fail.
 
 ## Not covered yet
 

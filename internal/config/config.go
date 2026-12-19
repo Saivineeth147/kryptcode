@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Saivineeth147/tollgate/internal/fsutil"
+	"github.com/Saivineeth147/tollgate/internal/mcp"
 	"github.com/Saivineeth147/tollgate/internal/policy"
 	"github.com/Saivineeth147/tollgate/internal/secrets"
 )
@@ -41,6 +42,7 @@ type File struct {
 	Secrets                []SecretFile `yaml:"secrets"`
 	Rules                  []RuleFile   `yaml:"rules"`
 	OAuth                  []OAuthFile  `yaml:"oauth"`
+	MCP                    []MCPFile    `yaml:"mcp"`
 }
 
 // AgentFile is one entry under agents: in the YAML.
@@ -95,6 +97,7 @@ type Config struct {
 	Policy               *policy.Policy
 	Secrets              *secrets.Store
 	OAuth                []OAuthConn
+	MCP                  []mcp.Server
 	Warnings             []string
 }
 
@@ -414,6 +417,7 @@ func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error
 		pol.Rules = append(pol.Rules, pr)
 	}
 	c.Policy = pol
+	parseMCP(f.MCP, c, bad, checkAgents)
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}

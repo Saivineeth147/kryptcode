@@ -21,6 +21,10 @@ type RequestContext struct {
 	URL    string // full URL as the server will see it
 	Event  *audit.Event
 	Used   []string // credentials injectors attached, for the audit log
+
+	// Set when asking the approver about an MCP tool call.
+	MCPServer string
+	MCPTool   string
 }
 
 // Injector adds credentials to a request on its way out. The placeholder
@@ -33,21 +37,6 @@ type Injector interface {
 // Reasoner is an error that names a short audit reason.
 type Reasoner interface{ ReasonCode() string }
 
-// ResponseFilter sees every response before the agent does. Secret
-// redaction is built in. The OAuth broker uses a filter to strip refresh
-// tokens from token-endpoint responses; the MCP proxy uses one to read
-// tool lists.
-type ResponseFilter interface {
-	Filter(rc *RequestContext, resp *http.Response) error
-}
-
-// RequestInspector looks at a request after policy allowed it and may
-// refuse it. The MCP proxy plugs in here to apply allow, ask or deny per
-// tool call inside JSON-RPC bodies.
-type RequestInspector interface {
-	Inspect(rc *RequestContext, r *http.Request) (allow bool, reason string, err error)
-}
-
 // Approver answers "ask" decisions. Without one, ask means deny.
 type Approver interface {
 	Approve(ctx context.Context, rc *RequestContext) (bool, error)
@@ -55,8 +44,6 @@ type Approver interface {
 
 // Hooks are the extension points. All are optional.
 type Hooks struct {
-	Injectors  []Injector
-	Filters    []ResponseFilter
-	Inspectors []RequestInspector
-	Approver   Approver
+	Injectors []Injector
+	Approver  Approver
 }

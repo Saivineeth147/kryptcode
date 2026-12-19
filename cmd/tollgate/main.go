@@ -239,6 +239,23 @@ func cmdCheck(args []string) error {
 			fmt.Printf("  %-14s placeholder %-28s only to %s; dpop %s; %s\n", o.Name, o.Placeholder, strings.Join(hosts, ", "), o.DPoP, state)
 		}
 	}
+	if len(c.MCP) > 0 {
+		fmt.Println("MCP servers (tool rules, first match wins):")
+		for _, m := range c.MCP {
+			hide := ""
+			if m.HideDenied {
+				hide = "; denied tools hidden from tool lists"
+			}
+			fmt.Printf("  %-14s %s; other tools: %s%s\n", m.Name, m.URL, m.Default, hide)
+			for _, r := range m.Rules {
+				who := ""
+				if len(r.Agents) > 0 {
+					who = " for " + strings.Join(r.Agents, ",")
+				}
+				fmt.Printf("    %-5s %s%s\n", r.Action, strings.Join(r.Tools, ", "), who)
+			}
+		}
+	}
 	fmt.Println("Rules (first match wins):")
 	for _, r := range c.Policy.Rules {
 		var hosts []string

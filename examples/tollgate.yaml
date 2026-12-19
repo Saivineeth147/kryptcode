@@ -55,3 +55,14 @@ rules:                         # first match wins
     hosts: [registry.npmjs.org, pypi.org, files.pythonhosted.org, proxy.golang.org, sum.golang.org, crates.io, static.crates.io, index.crates.io]
     methods: [GET, HEAD]
     action: allow
+
+# MCP servers: allow, ask or deny per tool. Also allow the host under rules.
+# mcp:
+#   - name: notion
+#     url: https://mcp.notion.com/mcp
+#     default: deny              # tools no rule matches
+#     tools:
+#       - match: ["notion-search", "notion-fetch"]
+#         action: allow
+#       - match: ["notion-create-*", "notion-update-*"]
+#         action: ask
