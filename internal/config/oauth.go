@@ -17,6 +17,7 @@ import (
 type OAuthFile struct {
 	Name            string            `yaml:"name"`
 	Provider        string            `yaml:"provider"`
+	Resource        string            `yaml:"resource"`
 	ClientID        string            `yaml:"client_id"`
 	ClientIDEnv     string            `yaml:"client_id_env"`
 	ClientSecretEnv string            `yaml:"client_secret_env"`
@@ -42,6 +43,7 @@ type OAuthFile struct {
 // OAuthConn is a checked OAuth connection.
 type OAuthConn struct {
 	Name, Placeholder            string
+	Provider, Resource           string // Resource: the MCP server URL, for provider mcp
 	ClientID, ClientSecret       string
 	AuthURL, TokenURL, RevokeURL string
 	AuthStyle, DPoP              string
@@ -73,6 +75,9 @@ var presets = map[string]preset{
 		resources: []string{"*.googleapis.com"}, params: map[string]string{"access_type": "offline", "prompt": "consent"},
 	},
 	"generic": {style: "basic", scopeOnRefresh: true},
+	// MCP servers publish their authorization server; tollgate login finds
+	// it and registers a client, so no endpoints or client id are needed.
+	"mcp": {style: "post"},
 }
 
 // endpointOK accepts https URLs, and http only for loopback addresses.
@@ -113,13 +118,21 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 		}
 		p, ok := presets[prov]
 		if !ok {
-			bad("%s: provider %q must be github, google or generic", where, o.Provider)
+			bad("%s: provider %q must be github, google, mcp or generic", where, o.Provider)
 			continue
 		}
 		oc := OAuthConn{
 			Name: o.Name, Placeholder: o.Placeholder, AuthURL: p.auth, TokenURL: p.token, RevokeURL: p.revoke,
 			AuthStyle: p.style, ScopeOnRefresh: p.scopeOnRefresh, Scopes: o.Scopes, AgentScopes: map[string][]string{},
 			AuthParams: map[string]string{}, RedirectPort: o.RedirectPort, DPoP: "auto",
+			Provider: prov, Resource: o.Resource,
+		}
+		mcp := prov == "mcp"
+		switch {
+		case mcp && !endpointOK(o.Resource):
+			bad("%s: resource must be the MCP server's https URL", where)
+		case !mcp && o.Resource != "":
+			bad("%s: resource is only for provider mcp", where)
 		}
 		for k, v := range p.params {
 			oc.AuthParams[k] = v
@@ -144,7 +157,9 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 		}
 		for _, u := range []struct{ n, v string }{{"auth_url", oc.AuthURL}, {"token_url", oc.TokenURL}} {
 			if u.v == "" {
-				bad("%s: %s is required for provider %s", where, u.n, prov)
+				if !mcp {
+					bad("%s: %s is required for provider %s", where, u.n, prov)
+				}
 			} else if !endpointOK(u.v) {
 				bad("%s: %s %q must be https (http only for localhost)", where, u.n, u.v)
 			}
@@ -171,7 +186,7 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 			if oc.ClientID == "" {
 				bad("%s: environment variable %s is not set", where, o.ClientIDEnv)
 			}
-		default:
+		case !mcp:
 			bad("%s: client_id is required", where)
 		}
 		if o.ClientSecretEnv != "" {
@@ -199,6 +214,11 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 		hosts := o.ResourceHosts
 		if len(hosts) == 0 {
 			hosts = p.resources
+		}
+		if len(hosts) == 0 && mcp {
+			if u, err := url.Parse(o.Resource); err == nil && u.Host != "" {
+				hosts = []string{u.Host}
+			}
 		}
 		if len(hosts) == 0 {
 			bad("%s: resource_hosts is required: where may its access tokens be sent?", where)

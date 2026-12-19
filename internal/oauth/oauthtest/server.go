@@ -38,6 +38,14 @@ type Server struct {
 	// APIHost is the host name the API expects in htu (the proxy sends it).
 	APIHost string
 
+	// MCP: when Resource is set, every authorize and token request must
+	// carry it, /register hands out client ids, and metadata is served.
+	Resource    string
+	PRMResource string // resource named in the metadata (default Resource)
+	Issuer      string // issuer named in the metadata (default the server URL)
+	NoChallenge bool   // /mcp answers 404 instead of 401 with resource_metadata
+	Registered  []string
+
 	mu         sync.Mutex
 	codes      map[string]codeInfo
 	refresh    map[string]rtInfo
@@ -78,6 +86,10 @@ func New(cfg *tls.Config) *Server {
 	mux.HandleFunc("/token", s.token)
 	mux.HandleFunc("/revoke", s.revoke)
 	mux.HandleFunc("/api/", s.api)
+	mux.HandleFunc("/mcp", s.mcp)
+	mux.HandleFunc("/register", s.register)
+	mux.HandleFunc("/.well-known/oauth-protected-resource/mcp", s.prm)
+	mux.HandleFunc("/.well-known/oauth-authorization-server", s.asMeta)
 	s.Server = httptest.NewUnstartedServer(mux)
 	s.TLS = cfg
 	s.StartTLS()
@@ -132,6 +144,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("client_id") != s.ClientID || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" {
 		http.Error(w, "bad authorize request", http.StatusBadRequest)
+		return
+	}
+	if s.Resource != "" && q.Get("resource") != s.Resource {
+		http.Error(w, "bad resource", http.StatusBadRequest)
 		return
 	}
 	ru, err := url.Parse(q.Get("redirect_uri"))
@@ -203,6 +219,10 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	}
 	if id != s.ClientID || (s.ClientSecret != "" && secret != s.ClientSecret) {
 		oerr(w, 401, "invalid_client")
+		return
+	}
+	if s.Resource != "" && r.PostForm.Get("resource") != s.Resource {
+		oerr(w, 400, "invalid_target")
 		return
 	}
 	jkt := ""
@@ -360,4 +380,59 @@ func (s *Server) AllTokens() []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// MCPURL is the MCP endpoint (the resource).
+func (s *Server) MCPURL() string { return s.URL + "/mcp" }
+
+func (s *Server) mcp(w http.ResponseWriter, _ *http.Request) {
+	if s.NoChallenge {
+		http.NotFound(w, nil)
+		return
+	}
+	w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", resource_metadata="`+s.URL+`/.well-known/oauth-protected-resource/mcp"`)
+	w.WriteHeader(http.StatusUnauthorized)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) prm(w http.ResponseWriter, _ *http.Request) {
+	res := s.PRMResource
+	if res == "" {
+		res = s.Resource
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"resource": res, "authorization_servers": []string{s.URL}, "scopes_supported": []string{"mcp:read", "mcp:write"}})
+}
+
+func (s *Server) asMeta(w http.ResponseWriter, _ *http.Request) {
+	iss := s.Issuer
+	if iss == "" {
+		iss = s.URL
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"issuer": iss, "authorization_endpoint": s.AuthURL(), "token_endpoint": s.TokenURL(),
+		"revocation_endpoint": s.RevokeURL(), "registration_endpoint": s.URL + "/register",
+		"code_challenge_methods_supported": []string{"S256"},
+	})
+}
+
+func (s *Server) register(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RedirectURIs []string `json:"redirect_uris"`
+		AuthMethod   string   `json:"token_endpoint_auth_method"`
+	}
+	if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil || len(req.RedirectURIs) != 1 || req.AuthMethod != "none" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_client_metadata"})
+		return
+	}
+	s.mu.Lock()
+	s.ClientID = rnd("dyn_")
+	s.Registered = append(s.Registered, req.RedirectURIs[0])
+	id := s.ClientID
+	s.mu.Unlock()
+	writeJSON(w, http.StatusCreated, map[string]any{"client_id": id, "redirect_uris": req.RedirectURIs, "token_endpoint_auth_method": "none"})
 }

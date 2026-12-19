@@ -40,6 +40,26 @@ mcp:
 - **Audit.** Each request records the MCP server and the tools called (`mcp_server`, `mcp_tools`), and how many tools were hidden.
 - **Secrets.** The tool check runs on the body exactly as the agent sent it, before placeholders are swapped. All the usual placeholder rules still apply afterwards.
 
+## Signing in to an MCP server
+
+Remote MCP servers that use OAuth publish where to sign in. Add the server as an OAuth connection with `provider: mcp`:
+
+```yaml
+oauth:
+  - name: notion
+    provider: mcp
+    resource: https://mcp.notion.com/mcp
+```
+
+```sh
+tollgate login notion
+claude mcp add --transport http notion https://mcp.notion.com/mcp --header "Authorization: Bearer tgp_oauth_notion"
+```
+
+`tollgate login` reads the server's protected resource metadata (RFC 9728; from the server's 401 reply, or the well-known path), then the authorization server's metadata (RFC 8414 or OpenID), registers Tollgate as a client (RFC 7591) unless you set `client_id`, and signs you in with PKCE. Every token request names the server as its resource (RFC 8707), so tokens are only good for that server. The refresh token and the registered client stay in Tollgate; the agent only ever sends the placeholder, and Tollgate puts a short-lived access token in its place on the way to that host.
+
+Discovery refuses metadata that names a different resource or issuer than the one it was fetched for, endpoints that are not https, and an authorization server that does not offer PKCE with S256.
+
 ## Strict reading
 
 A policy check is only as good as its agreement with the server about what a message says. So on an MCP server's host and port, every request with a body must be a JSON-RPC message that Tollgate reads without doubt. Otherwise it is refused with `mcp_bad_message`:
@@ -58,4 +78,3 @@ Every path on the server's host and port is checked, not only the path in `url`.
 - Local MCP servers that run as a subprocess over stdin and stdout. Tollgate only sees network traffic.
 - Methods other than `tools/call` (resources, prompts) are not governed by tool rules; use host and path rules.
 - Requests the server sends to the client (sampling, elicitation) pass through.
-- Signing in to remote MCP servers that use OAuth discovery and dynamic client registration is next. Today, set up the server as an `oauth:` connection with known endpoints.

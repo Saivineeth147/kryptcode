@@ -16,7 +16,7 @@ Goal: an agent can call OAuth-protected APIs (GitHub, Google, Slack, any OAuth 2
 ```yaml
 oauth:
   - name: github
-    provider: github                  # preset URLs; or provider: generic with auth_url, token_url, revoke_url
+    provider: github                  # preset URLs; or provider: generic with auth_url, token_url, revoke_url; or provider: mcp with resource (see MCP.md)
     client_id: Iv23li...              # an OAuth or GitHub App you own
     client_secret_env: GH_APP_SECRET  # optional; without it Tollgate is a public PKCE client
     scopes: [offline_access]

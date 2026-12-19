@@ -109,7 +109,6 @@ Tollgate keeps secrets out of what the agent reads and sends through its normal 
 
 ## Roadmap
 
-- **MCP sign-in:** remote MCP servers that use OAuth discovery and dynamic client registration.
 - **Leak test suite:** a public set of exfiltration tests (prompt injection, echoed secrets, redirects, refresh-token leaks) that any credential gateway can run.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how requests flow.

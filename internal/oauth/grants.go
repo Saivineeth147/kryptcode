@@ -17,12 +17,15 @@ import (
 // Grant is what Tollgate keeps for one connection after you sign in.
 // It never leaves this machine and never reaches an agent.
 type Grant struct {
-	Connection   string    `json:"connection"`
-	RefreshToken string    `json:"refresh_token"`
-	Scopes       []string  `json:"scopes,omitempty"`
-	DPoPKey      string    `json:"dpop_key,omitempty"` // PEM; refresh tokens of public clients are bound to it
-	ObtainedAt   time.Time `json:"obtained_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	Connection   string   `json:"connection"`
+	RefreshToken string   `json:"refresh_token"`
+	Scopes       []string `json:"scopes,omitempty"`
+	DPoPKey      string   `json:"dpop_key,omitempty"` // PEM; refresh tokens of public clients are bound to it
+	// Client is set for MCP servers, whose client and endpoints are found
+	// at sign-in rather than written in the config.
+	Client     *Registration `json:"client,omitempty"`
+	ObtainedAt time.Time     `json:"obtained_at"`
+	UpdatedAt  time.Time     `json:"updated_at"`
 }
 
 // ErrNoGrant means nobody has signed in for this connection yet.

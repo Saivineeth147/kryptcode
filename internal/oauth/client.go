@@ -29,7 +29,8 @@ type Client struct {
 	ClientSecret string
 	AuthStyle    string // "post" (client_id and secret in the body) or "basic"
 	Endpoints    Endpoints
-	DPoP         *Key // nil: no DPoP
+	Resource     string // RFC 8707 resource indicator, sent with every token request
+	DPoP         *Key   // nil: no DPoP
 	Now          func() time.Time
 }
 
@@ -79,6 +80,9 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string, scopes []stri
 }
 
 func (c *Client) token(ctx context.Context, form url.Values) (*TokenResponse, error) {
+	if c.Resource != "" {
+		form.Set("resource", c.Resource)
+	}
 	resp, err := c.post(ctx, form, "")
 	if err != nil {
 		return nil, err

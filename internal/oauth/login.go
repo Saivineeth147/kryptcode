@@ -25,7 +25,10 @@ type LoginParams struct {
 	AuthParams   map[string]string
 	DPoP         string // off, auto, required
 	RedirectPort int    // 0: any free port
-	Timeout      time.Duration
+	// Register, if set, picks the client once the redirect URI is known
+	// (dynamic registration for MCP servers). It is saved with the grant.
+	Register func(ctx context.Context, redirectURI string) (*Registration, error)
+	Timeout  time.Duration
 }
 
 // Login runs the authorization code flow with PKCE (S256) and a loopback
@@ -46,6 +49,14 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 	}
 	defer ln.Close()
 	redirect := fmt.Sprintf("http://127.0.0.1:%d/callback", ln.Addr().(*net.TCPAddr).Port)
+	cl := *p.Client
+	var reg *Registration
+	if p.Register != nil {
+		if reg, err = p.Register(ctx, redirect); err != nil {
+			return nil, err
+		}
+		reg.Apply(&cl)
+	}
 
 	var key *Key
 	if p.DPoP != DPoPOff {
@@ -55,7 +66,7 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 	}
 	q := url.Values{
 		"response_type":         {"code"},
-		"client_id":             {p.Client.ClientID},
+		"client_id":             {cl.ClientID},
 		"redirect_uri":          {redirect},
 		"state":                 {state},
 		"code_challenge":        {challenge},
@@ -67,14 +78,17 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 	if key != nil && p.DPoP == DPoPRequired {
 		q.Set("dpop_jkt", key.Thumbprint)
 	}
+	if cl.Resource != "" {
+		q.Set("resource", cl.Resource)
+	}
 	for k, v := range p.AuthParams {
 		q.Set(k, v)
 	}
 	sep := "?"
-	if strings.Contains(p.Client.Endpoints.AuthURL, "?") {
+	if strings.Contains(cl.Endpoints.AuthURL, "?") {
 		sep = "&"
 	}
-	authURL := p.Client.Endpoints.AuthURL + sep + q.Encode()
+	authURL := cl.Endpoints.AuthURL + sep + q.Encode()
 
 	type result struct {
 		code string
@@ -129,7 +143,6 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 	if res.err != nil {
 		return nil, res.err
 	}
-	cl := *p.Client
 	cl.DPoP = key
 	tr, err := cl.Exchange(ctx, res.code, verifier, redirect)
 	if err != nil {
@@ -142,7 +155,7 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 		return nil, fmt.Errorf("dpop is required but the provider returned token_type %q", tr.TokenType)
 	}
 	now := time.Now().UTC()
-	g := &Grant{Connection: p.Connection, RefreshToken: tr.RefreshToken, Scopes: strings.Fields(tr.Scope), ObtainedAt: now, UpdatedAt: now}
+	g := &Grant{Connection: p.Connection, RefreshToken: tr.RefreshToken, Scopes: strings.Fields(tr.Scope), ObtainedAt: now, UpdatedAt: now, Client: reg}
 	if len(g.Scopes) == 0 {
 		g.Scopes = p.Scopes
 	}

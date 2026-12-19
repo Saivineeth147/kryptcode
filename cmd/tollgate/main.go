@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -531,10 +532,16 @@ func cmdLogin(args []string) error {
 	conn := oauth.FromConfig([]config.OAuthConn{*oc}, nil)[0]
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	g, err := oauth.Login(ctx, oauth.LoginParams{
+	lp := oauth.LoginParams{
 		Connection: oc.Name, Client: conn.Client, Scopes: oc.Scopes, AuthParams: oc.AuthParams,
 		DPoP: oc.DPoP, RedirectPort: oc.RedirectPort,
-	}, func(u string) error {
+	}
+	if oc.Provider == "mcp" {
+		if err := mcpLogin(ctx, oc, &lp); err != nil {
+			return err
+		}
+	}
+	g, err := oauth.Login(ctx, lp, func(u string) error {
 		fmt.Printf("Open this link to sign in to %s:\n\n  %s\n\nWaiting for the browser...\n", oc.Name, u)
 		openBrowser(u)
 		return nil
@@ -546,6 +553,29 @@ func cmdLogin(args []string) error {
 		return err
 	}
 	fmt.Printf("Signed in. Tollgate keeps the refresh token in %s; agents use %s.\n", grantsDir(c), oc.Placeholder)
+	return nil
+}
+
+// mcpLogin finds the MCP server's authorization server and arranges for
+// a client to be registered once the redirect URI is known.
+func mcpLogin(ctx context.Context, oc *config.OAuthConn, lp *oauth.LoginParams) error {
+	hc := &http.Client{Timeout: 30 * time.Second}
+	d, err := oauth.Discover(ctx, hc, oc.Resource)
+	if err != nil {
+		return fmt.Errorf("%s: %w", oc.Name, err)
+	}
+	fmt.Printf("%s signs in at %s\n", oc.Resource, d.Issuer)
+	if len(lp.Scopes) == 0 {
+		lp.Scopes = d.Scopes
+	}
+	lp.Register = func(ctx context.Context, redirect string) (*oauth.Registration, error) {
+		if oc.ClientID != "" {
+			r := d.Registration
+			r.ClientID, r.ClientSecret, r.AuthStyle = oc.ClientID, oc.ClientSecret, oc.AuthStyle
+			return &r, nil
+		}
+		return oauth.Register(ctx, hc, d, redirect)
+	}
 	return nil
 }
 
@@ -574,6 +604,9 @@ func cmdLogout(args []string) error {
 		return err
 	}
 	conn := oauth.FromConfig([]config.OAuthConn{*oc}, nil)[0]
+	if g.Client != nil {
+		g.Client.Apply(conn.Client)
+	}
 	revoked := "The provider has no revocation endpoint in the config, so also remove the app's access in the provider's settings."
 	switch err := conn.Client.Revoke(context.Background(), g.RefreshToken); {
 	case err == nil:

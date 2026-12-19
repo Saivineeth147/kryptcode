@@ -159,6 +159,12 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 		return "", "", nil, err
 	}
 	cl := *c.cfg.Client
+	if c.grant.Client != nil {
+		c.grant.Client.Apply(&cl)
+	}
+	if cl.Endpoints.TokenURL == "" {
+		return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("the saved sign-in has no token endpoint; run: tollgate login %s", c.cfg.Name)}
+	}
 	cl.DPoP = c.key // proofs use real time (Client.Now unset), not the broker's clock
 	var scopes []string
 	if s, ok := c.cfg.AgentScopes[agent]; ok && c.cfg.ScopeOnRefresh {
