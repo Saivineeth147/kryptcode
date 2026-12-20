@@ -66,6 +66,7 @@ var commands = []struct{ name, args, summary, example string }{
 	{"login", "NAME", "sign in to an OAuth connection in your browser", "kryptcode login github"},
 	{"logout", "NAME", "forget an OAuth sign-in", "kryptcode logout github"},
 	{"ca", "", "show the CA file and fingerprint", "kryptcode ca"},
+	{"completion", "bash|zsh|fish", "print a shell completion script", "eval \"$(kryptcode completion bash)\""},
 	{"version", "", "print the version", "kryptcode version"},
 }
 
@@ -141,6 +142,8 @@ func runMain(cmd string, args []string) int {
 		err = cmdLogin(args)
 	case "logout":
 		err = cmdLogout(args)
+	case "completion":
+		err = cmdCompletion(args)
 	case "version", "--version", "-v":
 		fmt.Println("kryptcode", versionString())
 	case "help", "--help", "-h":

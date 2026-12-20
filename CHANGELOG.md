@@ -21,7 +21,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 ### Added
 
 - `kryptcode doctor`: checks the config, the CA, that the gateway runs, and, through the running gateway, that each agent's token and the CA work and each secret is loaded or signed in. Exits 1 on a failed check; `--json` for scripts.
-- `kryptcode check --json`.
+- `kryptcode check --json`, and `kryptcode completion bash|zsh|fish`.
 - `kryptcode help COMMAND`, and a suggestion when a command name is mistyped.
 - Config errors for two secrets exporting the same variable and for `require_agent_auth` with no agents; a warning when `require_agent_auth` is off.
 - Docs: CLI and config reference, troubleshooting, upgrade and uninstall, hardening.

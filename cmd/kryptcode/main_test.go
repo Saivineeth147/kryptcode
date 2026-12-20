@@ -130,3 +130,14 @@ func TestDetect(t *testing.T) {
 		}
 	}
 }
+
+func TestCompletionCoversEveryCommand(t *testing.T) {
+	for _, c := range commands {
+		if _, ok := commandFlags[c.name]; !ok {
+			t.Errorf("no completion flags for command %q", c.name)
+		}
+	}
+	if code := runMain("completion", []string{"tcsh"}); code != 1 {
+		t.Fatalf("unknown shell exit %d", code)
+	}
+}
