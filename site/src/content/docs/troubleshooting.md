@@ -34,6 +34,7 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 |---|---|---|
 | `certificate signed by unknown authority`, `self-signed certificate in certificate chain`, `unable to get local issuer certificate` | The agent does not trust the KryptCode CA. | `kryptcode exec` sets `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO`. A tool that reads none of these needs the CA file from `kryptcode ca` in its own setting. |
 | `kryptcode run` logs `TLS handshake failed (does the agent trust the KryptCode CA?)` | Same as above, seen from the gateway. | Same as above. |
+| Windows curl: `SEC_E_UNTRUSTED_ROOT`, or `revocation status is unknown` | Windows curl (Windows' own and the one in Git Bash) uses Schannel. It ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE`, and refuses a certificate whose revocation it cannot check; the KryptCode CA publishes no revocation list. | Start the agent with `kryptcode exec` or `kryptcode env`, which set `CURL_HOME` to a curl config for this. For a curl started some other way, pass `--cacert DIR/ca-bundle.pem --ssl-revoke-best-effort`. |
 | A tool pins certificates | Some clients accept only the real server's certificate and will not work through any intercepting proxy. | Leave that host out of the rules, or run that tool outside KryptCode. |
 
 ## Requests are refused

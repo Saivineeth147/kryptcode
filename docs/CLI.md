@@ -312,5 +312,6 @@ Read because the config names them (see [CONFIG.md](CONFIG.md)):
 | `NODE_EXTRA_CA_CERTS` | `DIR/ca.pem` |
 | `NODE_USE_ENV_PROXY` | `1` |
 | `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `CODEX_CA_CERTIFICATE` | `DIR/ca-bundle.pem` |
+| `CURL_HOME` | Windows only: `DIR/curl`, a curl config that names `DIR/ca-bundle.pem` and checks revocation only where it can. Windows curl ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE`. Inside `exec`, curl reads this config instead of your own `.curlrc`. |
 | `KRYPTCODE_AGENT` | the agent name |
 | each name in a secret's or OAuth connection's `export_as` | that secret's placeholder |

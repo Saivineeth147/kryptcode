@@ -612,6 +612,13 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 		"GIT_SSL_CAINFO":       bundle,
 		"KRYPTCODE_AGENT":      agent,
 	}
+	if needCurlHome {
+		home, err := writeCurlHome(dir, bundle)
+		if err != nil {
+			return nil, err
+		}
+		env["CURL_HOME"] = home
+	}
 	for _, s := range c.Secrets.List() {
 		for _, e := range s.ExportAs {
 			env[e] = s.Placeholder
