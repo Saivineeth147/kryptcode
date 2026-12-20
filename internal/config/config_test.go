@@ -18,6 +18,7 @@ func env(m map[string]string) func(string) string { return func(k string) string
 var goodEnv = env(map[string]string{"GH": "ghp_1234567890", "TOK": "t0ken-value", "HOME": "/home/x"})
 
 func TestValidConfigDefaults(t *testing.T) {
+	home := t.TempDir()
 	c, err := Parse([]byte(`
 secrets:
   - name: github
@@ -26,11 +27,12 @@ secrets:
 rules:
   - hosts: [api.github.com]
     action: allow
-`), "/etc/tg", goodEnv)
+`), "/etc/tg", env(map[string]string{"GH": "ghp_1234567890", "HOME": home}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != "127.0.0.1:8787" || c.Home != "/home/x/.kryptcode" || c.AuditLog != "/home/x/.kryptcode/audit.jsonl" || c.DenyUnbound || c.MaxBufferedBody != 16<<20 {
+	kc := filepath.Join(home, ".kryptcode")
+	if c.Listen != "127.0.0.1:8787" || c.Home != kc || c.AuditLog != filepath.Join(kc, "audit.jsonl") || c.DenyUnbound || c.MaxBufferedBody != 16<<20 {
 		t.Fatalf("defaults: %+v", c)
 	}
 	if c.Policy.Default.String() != "deny" || c.Secrets.Len() != 1 || c.Policy.Rules[0].Name != "rule-1" {

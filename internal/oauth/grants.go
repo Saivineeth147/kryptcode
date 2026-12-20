@@ -49,6 +49,9 @@ func LoadGrant(dir, name string) (*Grant, error) {
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) { // CheckPrivate does not look on Windows
+			return nil, ErrNoGrant
+		}
 		return nil, err
 	}
 	var g Grant
