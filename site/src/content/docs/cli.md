@@ -247,6 +247,20 @@ Prints the CA certificate path, the CA bundle path (system roots plus the KryptC
 kryptcode ca
 ```
 
+## completion
+
+Print a shell completion script for commands and flags.
+
+```
+kryptcode completion bash|zsh|fish
+```
+
+```sh
+eval "$(kryptcode completion bash)"                          # in ~/.bashrc
+eval "$(kryptcode completion zsh)"                           # in ~/.zshrc, after compinit
+kryptcode completion fish > ~/.config/fish/completions/kryptcode.fish
+```
+
 ## version
 
 Print the version.
