@@ -506,6 +506,9 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 				}
 				return nil
 			}
+			// A body whose length the server gave is not a stream, so it
+			// can wait for its end before going out.
+			sized := resp.ContentLength >= 0
 			enc := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
 			switch enc {
 			case "", "identity":
@@ -530,7 +533,11 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 				hidden = n
 			}
 			if !redact.Empty() {
-				resp.Body = readCloser{&trailerRedactor{r: secrets.NewReader(resp.Body, redact, countHit), resp: resp, red: redact, hit: countHit}, resp.Body}
+				sr := secrets.NewReader(resp.Body, redact, countHit)
+				if sized {
+					sr.Whole()
+				}
+				resp.Body = readCloser{&trailerRedactor{r: sr, resp: resp, red: redact, hit: countHit}, resp.Body}
 				if r.Method != http.MethodHead {
 					resp.Header.Del("Content-Length")
 					resp.ContentLength = -1

@@ -9,10 +9,13 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
 const wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -101,24 +104,20 @@ func TestWebSocketMessagesAreScrubbed(t *testing.T) {
 	h.setUpstream(mux)
 
 	frames, _ := wsDial(t, h, "/ws")
-	if len(frames) != 8 {
+	// The fragmented message comes out whole, after the ping that arrived
+	// in its middle.
+	if len(frames) != 6 {
 		t.Fatalf("got %d frames: %+v", len(frames), frames)
-	}
-	var msg strings.Builder
-	for _, f := range frames[1:5] {
-		if f.op != 9 {
-			msg.WriteString(f.payload)
-		}
 	}
 	all := ""
 	for _, f := range frames {
 		all += f.payload + "\n"
 	}
 	noSecret(t, "frames", all)
-	if !strings.Contains(frames[0].payload, "kcp_github") || msg.String() != "part one kcp_github end" || frames[2].payload != "ping kcp_github" {
-		t.Errorf("frames: %+v / message %q", frames[:5], msg.String())
+	if !strings.Contains(frames[0].payload, "kcp_github") || frames[1].payload != "ping kcp_github" || frames[2].payload != "part one kcp_github end" {
+		t.Errorf("frames: %+v", frames[:3])
 	}
-	if frames[1].fin || frames[2].op != 9 || !frames[4].fin || frames[5].op != 2 || frames[7].op != 8 || frames[7].payload != "\x03\xe8bye" {
+	if frames[1].op != 9 || !frames[2].fin || frames[2].op != 1 || frames[3].op != 2 || frames[5].op != 8 || frames[5].payload != "\x03\xe8bye" {
 		t.Errorf("frame structure changed: %+v", frames)
 	}
 	seen := h.seenAt("api.example.test")
@@ -181,5 +180,48 @@ func TestEncodedEchoesAreScrubbed(t *testing.T) {
 			t.Fatalf("%q: %d %s", q, resp.StatusCode, body)
 		}
 		noSecret(t, "body"+q, body)
+	}
+}
+
+type memConn struct{ io.Reader }
+
+func (memConn) Write(p []byte) (int, error) { return len(p), nil }
+func (memConn) Close() error                { return nil }
+
+// wsShape returns the header and length of each frame the scrubber sends
+// for the given server frames.
+func wsShape(t *testing.T, red *secrets.Replacer, limit int64, in ...string) []string {
+	t.Helper()
+	w := newWSScrubber(memConn{strings.NewReader(strings.Join(in, ""))}, red, nil, limit)
+	b, _ := io.ReadAll(w)
+	var shape []string
+	for len(b) >= 2 {
+		n, hl := int(b[1]&0x7f), 2
+		if n == 126 {
+			n, hl = int(b[2])<<8|int(b[3]), 4
+		}
+		shape = append(shape, fmt.Sprintf("%02x:%d", b[0], n))
+		b = b[hl+n:]
+	}
+	return shape
+}
+
+// How a message is split into frames must not show whether an echoed guess
+// at the end of a fragment starts a secret.
+func TestWebSocketFramesGiveNoGuessingOracle(t *testing.T) {
+	secret := "sk-0123456789abcdefghij"
+	red := secrets.NewReplacer([]secrets.Pair{{Name: "k", From: []byte(secret), To: []byte("kcp_k")}})
+	for n := 1; n < len(secret); n++ {
+		right := wsShape(t, red, 1<<20, frame(0x01, "echo="+secret[:n]), frame(0x80, "Z"))
+		wrong := wsShape(t, red, 1<<20, frame(0x01, "echo="+secret[:n-1]+"!"), frame(0x80, "Z"))
+		if fmt.Sprint(right) != fmt.Sprint(wrong) || len(right) != 1 {
+			t.Fatalf("guess of %d chars: right %v, wrong %v", n, right, wrong)
+		}
+	}
+	// A message over the frame limit still goes out in pieces, the first
+	// with the message's opcode and the rest as continuations.
+	got := wsShape(t, red, 8, frame(0x02, "aaaaaaaa"), frame(0x00, "bbbbbbbb"), frame(0x80, "cc"))
+	if fmt.Sprint(got) != "[02:8 00:8 80:2]" {
+		t.Fatalf("large message: %v", got)
 	}
 }

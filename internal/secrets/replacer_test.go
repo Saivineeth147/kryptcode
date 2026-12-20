@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"math/rand"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 type chunkReader struct {
@@ -92,16 +94,22 @@ func TestReaderDoesNotHoldUnrelatedBytes(t *testing.T) {
 	if err != nil || string(buf[:n]) != "data: hello\n\n" {
 		t.Fatalf("got %q err %v", buf[:n], err)
 	}
-	// "SECR" could start the secret, so it waits; the rest goes out.
-	go func() { pw.Write([]byte("data: ok SECR")) }()
-	n, _ = sr.Read(buf)
-	if string(buf[:n]) != "data: ok " {
-		t.Fatalf("got %q", buf[:n])
+	// "SECR" could start the secret, so it waits, and so does the rest of
+	// its batch: sending "data: ok " alone would show that "SECR" was held.
+	got := make(chan string, 1)
+	go func() {
+		n, _ := sr.Read(buf)
+		got <- string(buf[:n])
+	}()
+	pw.Write([]byte("data: ok SECR"))
+	select {
+	case g := <-got:
+		t.Fatalf("batch with a held tail went out early: %q", g)
+	case <-time.After(50 * time.Millisecond):
 	}
 	go func() { pw.Write([]byte("ETVALUE end")); pw.Close() }()
-	rest, _ := io.ReadAll(sr)
-	if string(rest) != "kcp_x end" {
-		t.Fatalf("got %q", rest)
+	if g := <-got; g != "data: ok kcp_x end" {
+		t.Fatalf("got %q", g)
 	}
 }
 
@@ -135,7 +143,11 @@ func TestReaderMatchesOneShotRandom(t *testing.T) {
 		for i := 0; i < len(in); i++ {
 			sizes = append(sizes, 1+rng.Intn(8))
 		}
-		got, err := io.ReadAll(NewReader(&chunkReader{data: append([]byte(nil), in...), sizes: sizes}, r, nil))
+		sr := NewReader(&chunkReader{data: append([]byte(nil), in...), sizes: sizes}, r, nil)
+		if iter%2 == 1 {
+			sr.Whole()
+		}
+		got, err := io.ReadAll(sr)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -300,5 +312,82 @@ func TestReaderEndGivesNoGuessingOracle(t *testing.T) {
 		if got := read(append([]byte("echo="), secret...), end); got != "echo=kcp_k" {
 			t.Fatalf("%v: whole secret: %q", end, got)
 		}
+	}
+}
+
+// endReader gives its data and then err, in the same call if together.
+type endReader struct {
+	data     []byte
+	err      error
+	together bool
+}
+
+func (e *endReader) Read(p []byte) (int, error) {
+	if len(e.data) == 0 {
+		return 0, e.err
+	}
+	n := copy(p, e.data)
+	e.data = e.data[n:]
+	if len(e.data) == 0 && e.together {
+		return n, e.err
+	}
+	return n, nil
+}
+
+// pieces returns the sizes of the reads an agent's proxy would flush.
+func pieces(sr *Reader) []int {
+	var sizes []int
+	p := make([]byte, 64<<10)
+	for {
+		n, err := sr.Read(p)
+		if n > 0 {
+			sizes = append(sizes, n)
+		}
+		if err != nil {
+			return sizes
+		}
+	}
+}
+
+// The pieces a response goes out in must not depend on whether an echoed
+// guess starts a secret either, or the sizes of the HTTP chunks or
+// WebSocket frames would give the same answer the bytes no longer give.
+func TestReaderPiecesGiveNoGuessingOracle(t *testing.T) {
+	secret := []byte("sk-0123456789abcdefghij")
+	r := NewReplacer([]Pair{{Name: "k", From: secret, To: []byte("kcp_k")}})
+	for n := 1; n < len(secret); n++ {
+		right := "echo=" + string(secret[:n])
+		wrong := "echo=" + string(secret[:n-1]) + "!"
+		for _, together := range []bool{false, true} {
+			for _, tail := range []string{"", " and more"} {
+				a := pieces(NewReader(&endReader{data: []byte(right + tail), err: io.EOF, together: together}, r, nil))
+				b := pieces(NewReader(&endReader{data: []byte(wrong + tail), err: io.EOF, together: together}, r, nil))
+				if fmt.Sprint(a) != fmt.Sprint(b) {
+					t.Fatalf("guess of %d chars (together=%v, tail %q): right %v, wrong %v", n, together, tail, a, b)
+				}
+			}
+		}
+		// A body that is not a stream waits for its end, so even a server
+		// that writes the guess on its own shows nothing.
+		split := func(s string) []int {
+			return pieces(NewReader(&chunkReader{data: []byte(s + " and more"), sizes: []int{len(s)}}, r, nil).Whole())
+		}
+		if a, b := split(right), split(wrong); fmt.Sprint(a) != fmt.Sprint(b) || len(a) != 1 {
+			t.Fatalf("whole body, guess of %d chars: right %v, wrong %v", n, a, b)
+		}
+	}
+}
+
+// Whole still lets large bodies go out in bounded batches.
+func TestReaderWholeIsBounded(t *testing.T) {
+	r := NewReplacer(pairs("SECRETVALUE", "kcp_x"))
+	data := bytes.Repeat([]byte("abcdefgh"), maxBatch/4)
+	got := pieces(NewReader(bytes.NewReader(data), r, nil).Whole())
+	sum := 0
+	for _, n := range got {
+		sum += n
+	}
+	if sum != len(data) || len(got) < 2 {
+		t.Fatalf("pieces %v for %d bytes", got, len(data))
 	}
 }

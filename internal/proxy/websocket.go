@@ -33,6 +33,9 @@ type wsScrubber struct {
 	hit   func(string)
 	limit int64
 	msg   *secrets.Stream // the data message being received, across fragments
+	msgOp byte            // its opcode, text or binary
+	sent  bool            // part of it already went out as a fragment
+	held  []byte          // its rewritten bytes not yet sent
 	out   []byte
 	err   error
 }
@@ -107,14 +110,31 @@ func (w *wsScrubber) frame() error {
 			payload = payload[:125]
 		}
 	default: // text, binary or continuation
+		// A fragmented message goes out as one frame at its end. Passing
+		// fragments on as they come would put bytes that could start a
+		// secret into a later frame than the rest, so an agent could tell
+		// from the frame sizes whether an echoed guess starts a secret.
+		// Only a message larger than the frame limit is split, by size.
 		if op != 0 {
-			w.msg = secrets.NewStream(w.red, w.hit)
+			w.msg, w.msgOp, w.sent, w.held = secrets.NewStream(w.red, w.hit), op, false, nil
 		}
-		payload = w.msg.Push(payload)
+		w.held = append(w.held, w.msg.Push(payload)...)
 		if fin {
-			payload = append(payload, w.msg.Flush()...)
+			w.held = append(w.held, w.msg.Flush()...)
+		} else if int64(len(w.held)) < w.limit {
+			return nil
+		}
+		b0 := w.msgOp
+		if w.sent {
+			b0 = 0
+		}
+		if fin {
+			b0 |= 0x80
 			w.msg = nil
 		}
+		w.out = appendFrame(w.out, b0, w.held)
+		w.sent, w.held = true, nil
+		return nil
 	}
 	w.out = appendFrame(w.out, h[0], payload)
 	return nil

@@ -128,37 +128,63 @@ func (r *Replacer) heldTail(b []byte) int {
 // matches split across reads. It holds back only the few bytes that could
 // begin a match, so streamed responses such as server-sent events still
 // arrive promptly.
+//
+// Output goes out in batches, and a batch is let go only once nothing is
+// held back. Otherwise the bytes before a held tail would go out at once
+// and the tail later, and since the proxy flushes every read, the size of
+// the pieces an agent receives would tell it how many of an echoed guess's
+// last bytes start a secret.
 type Reader struct {
-	src Stream
-	in  io.Reader
-	out []byte // output ready to hand out
-	buf []byte
-	err error // sticky error from src
+	src      Stream
+	in       io.Reader
+	out      []byte // output ready to hand out
+	buf      []byte
+	err      error // sticky error from src
+	whole    bool  // collect up to maxBatch before handing anything out
+	draining bool  // a batch is being handed out
 }
+
+// maxBatch bounds how much output a Reader collects before it lets a batch
+// go regardless of what is held back.
+const maxBatch = 256 << 10
 
 // NewReader returns a streaming replacer over src.
 func NewReader(src io.Reader, r *Replacer, hit func(name string)) *Reader {
 	return &Reader{src: Stream{r: r, hit: hit}, in: src, buf: make([]byte, 32*1024)}
 }
 
+// Whole makes the reader collect the source until its end, or until
+// maxBatch bytes of output, before handing anything out. Use it for bodies
+// that are not streams (their length was known), so that how the server
+// split its writes cannot show either.
+func (sr *Reader) Whole() *Reader {
+	sr.whole = true
+	return sr
+}
+
 func (sr *Reader) Read(p []byte) (int, error) {
 	for {
-		if len(sr.out) > 0 {
+		if sr.err != nil && len(sr.src.pending) > 0 {
+			// Source ended, cleanly or not: nothing more can complete a
+			// match, so the held bytes join the batch.
+			sr.out = append(sr.out, sr.src.Flush()...)
+		}
+		if len(sr.out) > 0 && (sr.draining || sr.err != nil || len(sr.out) >= maxBatch ||
+			!sr.whole && len(sr.src.pending) == 0) {
+			sr.draining = true
 			n := copy(p, sr.out)
 			sr.out = sr.out[n:]
+			if len(sr.out) == 0 {
+				sr.out, sr.draining = nil, false
+			}
 			return n, nil
 		}
 		if sr.err != nil {
-			// Source ended, cleanly or not: nothing more can complete a match.
-			if out := sr.src.Flush(); len(out) > 0 {
-				sr.out = out
-				continue
-			}
 			return 0, sr.err
 		}
 		n, err := sr.in.Read(sr.buf)
 		if n > 0 {
-			sr.out = sr.src.Push(sr.buf[:n])
+			sr.out = append(sr.out, sr.src.Push(sr.buf[:n])...)
 		}
 		if err != nil {
 			sr.err = err

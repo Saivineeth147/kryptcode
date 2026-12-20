@@ -33,6 +33,7 @@ The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with 
 | 64 concurrent requests under the race detector | `TestConcurrentAgents` |
 | Upstream failure logged as an upstream error, not a KryptCode denial | `TestUpstreamFailureIsNotAKryptCodeDenial` |
 | Streaming replacer equals one-shot replace for any chunking (20,000 random cases and a fuzz target) | `internal/secrets` |
+| An echoed guess gets the same bytes back, in the same pieces, whether or not it starts a secret (response end, cut-off, HTTP chunks, WebSocket fragments) | `internal/secrets` `TestReader*Oracle`, `internal/proxy` `TestWebSocketFramesGiveNoGuessingOracle` |
 | Config errors: 20 kinds, all reported at once; secret file permissions | `internal/config` |
 | CA key mode, leaf certificates for names and IPs, cache | `internal/ca` |
 | OAuth: code exchange with PKCE, refresh, refresh token rotation, one refresh at a time per connection, access tokens per agent, scope narrowing, DPoP proofs and nonce retry at the token endpoint and the API, dead refresh token not retried, revocation, login state check | `internal/oauth` (against a strict fake authorization server in `oauthtest`) |
@@ -42,7 +43,7 @@ The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with 
 | Terminal approvals: yes, no, always (per agent and tool, or per agent, method and host), unknown answers re-asked, timeout, agent gives up, closed input, input typed before the question ignored, one question at a time, agent text cannot send control characters to the terminal | `internal/approve`; also run end to end in a pseudo-terminal with curl |
 | MCP sign-in: discovery from the 401 hint and from the well-known path, client registration, sign-in, refresh and revocation with the saved client, resource sent on every token request; metadata for another resource or issuer refused, non-https resources refused | `internal/oauth` `TestMCP*`, `internal/config` |
 | Echoed secrets in base64 (standard, URL-safe, padded or not, every offset) and hex, plain and gzip; 2,000 random secrets at every alignment; no false matches in 4 MB of random base64 and hex | `internal/secrets` `TestEncoded*`, `internal/proxy` `TestEncodedEchoesAreScrubbed` |
-| WebSocket: server messages scrubbed (text, binary, a secret split across fragments with a ping between them, 64-bit lengths, close frame kept); compression offer removed; compressed, reserved, or out-of-order frames close the connection | `internal/proxy` `TestWebSocket*` |
+| WebSocket: server messages scrubbed (text, binary, a secret split across fragments with a ping between them, sent on as one frame, 64-bit lengths, close frame kept); compression offer removed; compressed, reserved, or out-of-order frames close the connection | `internal/proxy` `TestWebSocket*` |
 | Starter config parses; `exec` removes real secrets from the agent's environment | `cmd/kryptcode` |
 
 Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort`, `FuzzCleanPath` and `FuzzParse` (MCP messages: whatever KryptCode accepts, a case-insensitive reader that keeps the last duplicate must read the same method and tool). Fuzzing found two bugs, both fixed with regression tests: IPv6 addresses ending in `::` were rejected, and a double-encoded path (`%252e%252e`) got past the `..` check.
