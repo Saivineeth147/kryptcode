@@ -3,18 +3,22 @@ interface Props { size?: number; label?: boolean }
 const { size = 28, label = true } = Astro.props;
 ---
 <span class="logo">
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-    <rect width="32" height="32" rx="8.5" fill="var(--accent)" />
-    <g fill="none" stroke="var(--accent-ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M10.5 8v16" />
-      <path d="M11.5 16.5 20.5 24" />
-      <path d="M11.5 15.5 18.2 9.4" />
+  <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+    <g class="logo-b" fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 19 8.5 32 21 45" />
+      <path d="M43 19 55.5 32 43 45" />
     </g>
-    <circle cx="21.4" cy="8.6" r="2.6" fill="none" stroke="var(--accent-ink)" stroke-width="2.4" />
+    <g class="logo-k">
+      <circle cx="32" cy="26.5" r="7" />
+      <path d="M28.6 29h6.8l2.4 15.2a1.6 1.6 0 0 1-1.6 1.8h-8.4a1.6 1.6 0 0 1-1.6-1.8z" />
+    </g>
   </svg>
-  {label && <span class="logo-text">KryptCode</span>}
+  {label && <span class="logo-text">kryptcode</span>}
 </span>
 <style>
-  .logo { display: inline-flex; align-items: center; gap: 10px; }
-  .logo-text { font-weight: 680; font-size: 18px; letter-spacing: -0.02em; }
+  .logo { display: inline-flex; align-items: center; gap: 8px; color: var(--text); }
+  .logo svg { flex: none; }
+  .logo-b { stroke: var(--mark-b); }
+  .logo-k { fill: var(--mark-k); }
+  .logo-text { font-weight: 650; font-size: 19px; letter-spacing: -0.035em; line-height: 1; }
 </style>

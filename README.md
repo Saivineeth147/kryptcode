@@ -1,3 +1,12 @@
+<p align="center">
+  <a href="https://kryptcode.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="site/public/brand/mark-dark.svg">
+      <img src="site/public/brand/mark-light.svg" alt="KryptCode logo" width="88" height="88">
+    </picture>
+  </a>
+</p>
+
 # KryptCode
 
 The secrets and permissions gateway for AI coding agents: one local gateway for everything your agents do on the network.
