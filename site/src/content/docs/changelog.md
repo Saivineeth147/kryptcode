@@ -34,7 +34,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - A response cut off midway (by the server, the agent, or shutdown) is now written to the audit log, noted `response_cut_off`; at the end of the shutdown grace time open tunnels are closed and the requests in them audited.
 - `kryptcode login` no longer crashes on a malformed `WWW-Authenticate` header from an MCP server, and reads its parameters per RFC 9110.
 - Echoed secrets with punctuation are also caught as HTML entities and in fully percent-encoded forms, including `encodeURIComponent`.
-- A response that ends partway through a secret has that start replaced; a response cut off by an error drops the held-back bytes; `Range` is removed from requests that carry a secret.
+- `Range` is removed from requests that carry a secret, so an echoing server cannot hand a secret out a few bytes at a time.
 - `examples/docker`: the agent container now gets `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO`, so curl and git in it trust the KryptCode CA.
 - An empty method override is ignored instead of refused; a request cut off before any reply at shutdown is audited as `cut_off_at_shutdown`.
 
