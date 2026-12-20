@@ -1,0 +1,21 @@
+# Config for the recorded demo (docs/demo/record.sh). The key is a demo key.
+listen: 127.0.0.1:8787
+require_agent_auth: true
+audit_log: audit.jsonl
+agents:
+  - name: claude-code
+    token_file: agents/claude-code.token
+secrets:
+  - name: demo
+    from_env: DEMO_API_KEY
+    placeholder: kcp_demo
+    hosts: [api.demo.test]
+    export_as: [DEMO_API_KEY]
+rules:
+  - name: deletes-need-a-yes
+    hosts: [api.demo.test]
+    methods: [DELETE]
+    action: ask
+  - name: demo-api
+    hosts: [api.demo.test]
+    action: allow

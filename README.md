@@ -15,6 +15,10 @@ Coding agents like Claude Code, Codex, OpenCode and OpenClaw run with your API k
 
 KryptCode sits between your agents and the internet. Agents only ever hold placeholders such as `kcp_github`. KryptCode swaps in the real secret on the way out, but only for the hosts you list and only in the places you allow (an `Authorization` header by default). Every request is checked against your rules and written to an audit log.
 
+<p align="center"><img src="docs/demo/kryptcode-demo.svg" alt="Terminal demo: the agent holds only a placeholder, the API receives the real key, an exfiltration attempt is refused, a delete waits for a yes, and the audit log records it all" width="900"></p>
+
+<sub>Recorded against a local test API with a made-up key. How it was made: [docs/demo](docs/demo/).</sub>
+
 - **One binary, one env var.** Agents set `HTTPS_PROXY` and trust a local CA. No code changes, no SDK.
 - **Secrets stay out of the agent.** Not in its environment, not in its context, not in responses: if a server echoes a key back, KryptCode turns it back into the placeholder before the agent sees it.
 - **Allow, ask or deny per host, path, method and agent.** Default deny. `ask` holds the request until you answer in the terminal running KryptCode.

@@ -3,3 +3,4 @@
 *.test
 *.out
 /bin/
+__pycache__/
