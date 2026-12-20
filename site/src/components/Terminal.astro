@@ -28,7 +28,7 @@ const lines: Line[] = [
     <span class="term-title">agent shell, through KryptCode</span>
     <button class="replay" type="button" data-replay aria-label="Replay the terminal demo">Replay</button>
   </div>
-  <pre class="term-body" tabindex="0" aria-label="Terminal demo with real KryptCode output"><code>{lines.map((l) => (
+  <pre class="term-body" tabindex="0" role="region" aria-label="Terminal demo with real KryptCode output"><code>{lines.map((l) => (
     <span class={`tl tl-${l.k} ${l.c ? 'tl-' + l.c : ''}`} data-k={l.k}>{l.k === 'cmd' && <span class="ps" aria-hidden="true">$ </span>}<span class="tx">{l.t}</span>{'\n'}</span>
   ))}<span class="cursor" aria-hidden="true"></span></code></pre>
   <figcaption>
