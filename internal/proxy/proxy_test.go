@@ -693,6 +693,70 @@ func TestShutdownFinishesOpenRequests(t *testing.T) {
 	}
 }
 
+// The refusal of an ask that waits when shutdown starts is fully written
+// before ListenAndServe returns: the process exits right after, which cuts
+// every tunnel.
+func TestShutdownAnswersBeforeReturning(t *testing.T) {
+	for i := 0; i < 30; i++ {
+		asked := make(chan struct{}, 1)
+		h := newHarnessWith(t, func(*harness) string { return baseConfig }, func(*harness, *config.Config) Hooks {
+			return Hooks{Approver: approverFunc(func(ctx context.Context, _ *RequestContext) (bool, error) {
+				asked <- struct{}{}
+				<-ctx.Done()
+				return false, ctx.Err()
+			})}
+		})
+		type result struct {
+			code int
+			body string
+			err  error
+		}
+		out := make(chan result, 1)
+		go func() {
+			req := mustReq(t, "GET", "https://ask.example.test/x", nil)
+			req.Header.Set("Authorization", "Bearer kcp_github")
+			resp, err := h.client.Do(req)
+			if err != nil {
+				out <- result{err: err}
+				return
+			}
+			b, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			out <- result{code: resp.StatusCode, body: string(b), err: err}
+		}()
+		<-asked
+		h.stop()
+		if err := <-h.stopped; err != nil {
+			t.Fatal(err)
+		}
+		h.srv.closeTunnels() // as the process exiting would
+		r := <-out
+		if r.err != nil || r.code != http.StatusForbidden || !strings.Contains(r.body, "shutting_down") {
+			t.Fatalf("round %d: %+v", i, r)
+		}
+	}
+}
+
+func TestBusyWait(t *testing.T) {
+	var b busy
+	if !b.wait(0) {
+		t.Fatal("zero counter should not wait")
+	}
+	b.add(2)
+	if b.wait(20 * time.Millisecond) {
+		t.Fatal("busy counter reported zero")
+	}
+	go func() { time.Sleep(10 * time.Millisecond); b.add(-1); b.add(-1) }()
+	if !b.wait(2 * time.Second) {
+		t.Fatal("counter reached zero but wait did not see it")
+	}
+	b.add(1)
+	b.add(-1) // no waiter: nothing to close
+	if !b.wait(0) {
+		t.Fatal("zero again")
+	}
+}
+
 // A request still running when the grace time ends is cut off, and its
 // audit line is still written.
 func TestShutdownCutsAndAuditsAfterGrace(t *testing.T) {

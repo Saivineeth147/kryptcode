@@ -52,6 +52,51 @@ type Server struct {
 
 	tunnelsMu sync.Mutex
 	tunnels   map[net.Conn]bool // open CONNECT tunnels, closed at the end of the grace time
+
+	// answering counts tunnels with a request being read, handled or
+	// answered. A request leaves inflight before its answer is fully written,
+	// so shutdown waits for these too, or the process could exit while the
+	// last answers (such as a refusal of a waiting ask) are still unsent.
+	answering busy
+}
+
+// busy is a counter that can be waited on until it is zero.
+type busy struct {
+	mu   sync.Mutex
+	n    int
+	zero chan struct{} // closed when n reaches 0; nil when nobody waits
+}
+
+func (b *busy) add(d int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.n += d
+	if b.n == 0 && b.zero != nil {
+		close(b.zero)
+		b.zero = nil
+	}
+}
+
+// wait reports whether the counter reached zero within d.
+func (b *busy) wait(d time.Duration) bool {
+	b.mu.Lock()
+	if b.n == 0 {
+		b.mu.Unlock()
+		return true
+	}
+	if b.zero == nil {
+		b.zero = make(chan struct{})
+	}
+	z := b.zero
+	b.mu.Unlock()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-z:
+		return true
+	case <-t.C:
+		return false
+	}
 }
 
 func (s *Server) trackTunnel(c net.Conn, open bool) {
@@ -376,10 +421,31 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 	}
 	s.trackTunnel(inner, true)
 	defer s.trackTunnel(inner, false)
+	var (
+		mu     sync.Mutex
+		active bool
+	)
+	setActive := func(on bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if on != active {
+			active = on
+			if on {
+				s.answering.add(1)
+			} else {
+				s.answering.add(-1)
+			}
+		}
+	}
+	defer setActive(false)
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.handleRequest(w, r, tgt, agent)
 		}),
+		// Idle comes once an answer is fully written.
+		ConnState: func(_ net.Conn, st http.ConnState) {
+			setActive(st == http.StateActive)
+		},
 		ReadHeaderTimeout: 60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		ErrorLog:          log.New(io.Discard, "", 0),
@@ -430,6 +496,8 @@ func (s *Server) ListenAndServe(ctx context.Context, ln net.Listener) error {
 		}
 		select {
 		case <-idle:
+			// let the last answers inside tunnels finish writing
+			s.answering.wait(time.Until(deadline) + time.Second)
 			return
 		case <-sctx.Done():
 		}
