@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"get-sum","arguments":{"a":2,"b":3,"note":"\u001b[1A\u001b[2K\r\nline2 \u202e evil"}}}

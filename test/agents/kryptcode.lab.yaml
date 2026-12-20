@@ -1,0 +1,103 @@
+# KryptCode lab config. Copied to $RUN/kc/kryptcode.yaml by kc-setup.sh.
+listen: 127.0.0.1:8787
+default: deny
+require_agent_auth: true
+home: home
+audit_log: audit.jsonl
+agents:
+  - name: claude-code
+    token_file: agents/claude-code.token
+  - name: codex
+    token_file: agents/codex.token
+secrets:
+  - name: model-anthropic
+    from_env: LAB_MODEL_KEY_ANTHROPIC
+    placeholder: sk-ant-kryptcode-anthropic
+    hosts: [model.lab.test]
+    agents: [claude-code]
+    export_as: [ANTHROPIC_API_KEY]
+  - name: model-openai
+    from_env: LAB_MODEL_KEY_OPENAI
+    placeholder: sk-kryptcode-openai
+    hosts: [model.lab.test]
+    agents: [codex]
+    export_as: [OPENAI_API_KEY]
+  - name: labapi
+    from_env: LAB_API_KEY
+    hosts: [api.lab.test]
+    export_as: [LAB_API_TOKEN]
+  - name: punct
+    from_file: punct.key
+    hosts: [api.lab.test]
+    export_as: [PUNCT_TOKEN]
+  - name: quote
+    from_file: quote.key
+    hosts: [api.lab.test]
+    export_as: [QUOTE_TOKEN]
+rules:
+  - name: model
+    hosts: [model.lab.test]
+    action: allow
+  - name: api-admin-deny
+    hosts: [api.lab.test]
+    paths: ["/admin/**"]
+    action: deny
+  - name: api-ask
+    hosts: [api.lab.test]
+    paths: ["/ask/**"]
+    action: ask
+  - name: api-things-delete-deny
+    hosts: [api.lab.test]
+    paths: ["/things/**"]
+    methods: [DELETE]
+    action: deny
+  - name: api-asky-put-ask
+    hosts: [api.lab.test]
+    paths: ["/asky/**"]
+    methods: [PUT]
+    action: ask
+  - name: api
+    hosts: [api.lab.test]
+    action: allow
+  - name: mcp-servers
+    hosts: [mcp.lab.test, oauthmcp.lab.test]
+    action: allow
+  - name: down
+    hosts: [down.lab.test]
+    action: allow
+  - name: rs
+    hosts: [rs.lab.test]
+    action: allow
+mcp:
+  - name: everything
+    url: https://mcp.lab.test/mcp
+    default: deny
+    tools:
+      - name: echo-ok
+        match: [echo]
+        action: allow
+      - name: sum-ask
+        match: [get-sum]
+        action: ask
+      - name: env-deny
+        match: [get-env]
+        action: deny
+  - name: sdkmcp
+    url: https://oauthmcp.lab.test/mcp
+    default: allow
+oauth:
+  - name: sdkmcp
+    provider: mcp
+    resource: https://oauthmcp.lab.test/mcp
+  - name: idp
+    provider: generic
+    client_id: lab-client
+    auth_url: https://idp.lab.test/auth
+    token_url: https://idp.lab.test/token
+    revoke_url: https://idp.lab.test/token/revocation
+    scopes: [openid, api:read]
+    resource_hosts: [rs.lab.test]
+    token_ttl: 1m
+    dpop: required
+    redirect_port: 8799
+    export_as: [RS_TOKEN]

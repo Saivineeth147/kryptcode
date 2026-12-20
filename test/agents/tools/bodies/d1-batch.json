@@ -1,0 +1,1 @@
+[{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"echo","arguments":{"message":"a"}}},{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"get-env","arguments":{}}}]

@@ -1,0 +1,14 @@
+# Codex lab config (copied to $RUN/codex-home/config.toml)
+model = "lab-model"
+model_provider = "lab"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+
+[model_providers.lab]
+name = "lab"
+base_url = "https://model.lab.test/v1"
+env_key = "OPENAI_API_KEY"
+wire_api = "responses"
+
+[mcp_servers.everything]
+url = "https://mcp.lab.test/mcp"
