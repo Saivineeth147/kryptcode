@@ -36,7 +36,7 @@ KryptCode sits between your agents and the internet. Agents only ever hold place
 
 ## Quick start
 
-About five minutes. You need Go 1.26 or newer (it fetches Go 1.27.5 to build KryptCode if yours is older) and a GitHub token to try it with.
+About five minutes. You need Go 1.21 or newer (the go command fetches Go 1.27.5, the minimum KryptCode builds with, if yours is older) and a GitHub token to try it with.
 
 ```sh
 go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
@@ -141,7 +141,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how requests flow.
 
 ## Build and test
 
-Go 1.26 or newer; the go command fetches the Go 1.27.5 toolchain that go.mod names.
+Go 1.27.5 or newer (older go commands from 1.21 on fetch it themselves). Earlier Go releases have known flaws in the HTTP, TLS and certificate code KryptCode relies on.
 
 ```sh
 make build

@@ -16,7 +16,7 @@ The script downloads the archive for your OS and CPU from the GitHub release, ch
 
 ## With go install
 
-You need Go 1.26 or newer ([go.dev/dl](https://go.dev/dl/)).
+You need Go 1.21 or newer (the go command fetches Go 1.27.5, the minimum KryptCode builds with, if yours is older). If `GOTOOLCHAIN` is set to `local` (the official Go Docker images do this), install Go 1.27.5 or newer yourself ([go.dev/dl](https://go.dev/dl/)).
 
 ```sh
 go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest

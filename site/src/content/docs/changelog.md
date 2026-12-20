@@ -30,7 +30,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Security
 
-- Minimum Go raised to 1.26 with the Go 1.27.5 toolchain; the Docker image builds on Go 1.27.5 and both base images are pinned by digest.
+- Minimum Go raised to 1.27.5 (older go commands fetch it), since earlier releases have known flaws in the HTTP, TLS and certificate code KryptCode uses; the Docker image builds on Go 1.27.5 and both base images are pinned by digest.
 
 ### Added
 

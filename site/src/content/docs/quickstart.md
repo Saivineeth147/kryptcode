@@ -2,7 +2,7 @@
 title: "Quick start"
 description: "About five minutes: install, start the gateway with your real secret, check the setup with kryptcode doctor, and see the swap happen."
 ---
-About five minutes. You need Go 1.26 or newer (it fetches Go 1.27.5 to build KryptCode if yours is older) and a GitHub token to try it with.
+About five minutes. You need Go 1.21 or newer (the go command fetches Go 1.27.5, the minimum KryptCode builds with, if yours is older) and a GitHub token to try it with.
 
 ## 1. Install, set up and start the gateway
 
