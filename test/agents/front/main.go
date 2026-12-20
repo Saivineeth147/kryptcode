@@ -43,8 +43,10 @@ type rec struct {
 	Status int      `json:"status,omitempty"`
 }
 
-var mu sync.Mutex
-var logf *os.File
+var (
+	mu   sync.Mutex
+	logf *os.File
+)
 
 func write(r rec) {
 	b, _ := json.Marshal(r)
@@ -86,6 +88,7 @@ type sw struct {
 }
 
 func (s *sw) WriteHeader(c int) { s.code = c; s.ResponseWriter.WriteHeader(c) }
+
 // Unwrap lets ReverseProxy hijack the connection for WebSocket upgrades (lab run 2).
 func (s *sw) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
@@ -102,7 +105,7 @@ func main() {
 	lp := flag.String("log", "front.jsonl", "")
 	flag.Parse()
 	var err error
-	logf, err = os.OpenFile(*lp, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	logf, err = os.OpenFile(*lp, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		log.Fatal(err)
 	}
