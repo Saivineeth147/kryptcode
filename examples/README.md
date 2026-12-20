@@ -1,0 +1,14 @@
+# Example configs
+
+Each file is a complete config. Try one with `kryptcode check --config FILE`, then `kryptcode run --config FILE`. Agent token files come from `kryptcode init` (copy the config next to them, or adjust `token_file`).
+
+| File | Shows |
+|---|---|
+| [kryptcode.yaml](kryptcode.yaml) | The starter config that `kryptcode init` writes: a GitHub token for four agents, model APIs and package downloads allowed. |
+| [model-keys.yaml](model-keys.yaml) | Model API keys kept out of the agents, each key usable by one agent only. |
+| [remote-mcp.yaml](remote-mcp.yaml) | A remote MCP server with sign-in through KryptCode and allow, ask and deny per tool. |
+| [google-oauth.yaml](google-oauth.yaml) | Google APIs through the OAuth broker, with fewer scopes for one agent. |
+| [hardened.yaml](hardened.yaml) | Strict rules: read-only by default, writes need your yes, misplaced placeholders refused. |
+| [docker/](docker/) | KryptCode and an agent in containers, where KryptCode is the agent's only way out. See [docs/HARDENING.md](../docs/HARDENING.md). |
+
+Every reference for the keys used here is in [docs/CONFIG.md](../docs/CONFIG.md).

@@ -10,7 +10,37 @@ Releases are cut from `main` by pushing a signed-off version tag. The release wo
    git push origin v0.3.0
    ```
 4. The workflow tests, builds archives for Linux, macOS and Windows (amd64 and arm64), writes `checksums.txt`, an SPDX SBOM per archive, a Sigstore signature and certificate for the checksums, and a build provenance attestation, then opens a **draft** release.
-5. Read the draft notes, fix anything, publish.
+5. Replace the draft notes with the template below, fill it in from `CHANGELOG.md`, and publish.
+
+## Release notes template
+
+```markdown
+## Highlights
+
+- One line per change a user will notice, most important first.
+
+## Upgrading
+
+- Config keys or defaults that changed, and what to do. "Nothing to change" if so.
+
+## Changes
+
+- Everything else from CHANGELOG.md, with issue or pull request links.
+
+## Fixes
+
+- Bugs fixed. Security fixes link their advisory.
+
+## Thanks
+
+- @-mention everyone whose pull request or report is in this release.
+
+## Install and verify
+
+curl -fsSL https://kryptcode.com/install.sh | sh -s -- --version vX.Y.Z
+
+Verify by hand: see "Verifying a release" in docs/maintainers/RELEASING.md.
+```
 
 ## Verifying a release (for users)
 
@@ -23,6 +53,10 @@ cosign verify-blob \
 sha256sum --ignore-missing -c checksums.txt
 gh attestation verify kryptcode_*_linux_amd64.tar.gz --repo Saivineeth147/kryptcode
 ```
+
+## Install script
+
+`scripts/install.sh` downloads `kryptcode_VERSION_OS_ARCH.tar.gz` and `checksums.txt` from the release, so keep the archive `name_template` in `.goreleaser.yaml` as it is. The script checks the SHA-256, and the Sigstore signature when `cosign` is installed. To test it against a local copy of a release, serve `dist/` in GitHub's layout and set `KRYPTCODE_DOWNLOAD_BASE`.
 
 ## Versioning
 

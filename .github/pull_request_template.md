@@ -10,6 +10,7 @@
 
 ## Checklist
 
+- [ ] Linked to an issue (`Fixes #123`), or this is a small fix that needs none
 - [ ] `make check` passes locally
 - [ ] Tests cover the change, including failure paths
 - [ ] Docs and `CHANGELOG.md` updated if behavior changed

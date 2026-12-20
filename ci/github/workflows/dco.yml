@@ -25,7 +25,7 @@ jobs:
             email="$(git log -1 --format='%ae' "$c")"
             case "$email" in *"[bot]@users.noreply.github.com") continue ;; esac
             author="$(git log -1 --format='%an <%ae>' "$c")"
-            if ! git log -1 --format='%B' "$c" | grep -qiF "Signed-off-by: $author"; then
+            if ! grep -qiF "Signed-off-by: $author" <<< "$(git log -1 --format='%B' "$c")"; then
               echo "::error::Commit $c is not signed off by $author. Fix with: git commit --amend -s (or git rebase --signoff)"
               fail=1
             fi

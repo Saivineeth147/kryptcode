@@ -24,7 +24,10 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - `kryptcode check --json`.
 - `kryptcode help COMMAND`, and a suggestion when a command name is mistyped.
 - Config errors for two secrets exporting the same variable and for `require_agent_auth` with no agents; a warning when `require_agent_auth` is off.
-- Docs: CLI and config reference, troubleshooting, upgrade and uninstall.
+- Docs: CLI and config reference, troubleshooting, upgrade and uninstall, hardening.
+- `scripts/install.sh`: installs a release binary on Linux and macOS after checking its SHA-256 (and the Sigstore signature when `cosign` is installed).
+- `Dockerfile` (distroless, non-root) and `examples/docker/`, where KryptCode is an agent container's only way out.
+- More example configs: model API keys, a remote MCP server, Google OAuth, a strict setup.
 
 - Local HTTPS gateway: agents set `HTTPS_PROXY` and trust a local CA; one binary, no services.
 - Placeholder secrets: agents hold placeholders; real values are swapped in only for bound hosts, agents and request locations (auth headers by default).

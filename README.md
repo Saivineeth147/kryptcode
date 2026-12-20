@@ -126,7 +126,7 @@ KryptCode never follows redirects itself, so a `302` to another site goes back t
 
 ## Know the limits
 
-KryptCode keeps secrets out of what the agent reads and sends through its normal tools. It is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read KryptCode's files and process environment. For hard isolation, run KryptCode as a different OS user or in a container, and run the agent in a sandbox whose only way out is KryptCode. Echoed keys are caught as plain text, escaped, hex or base64, but not when a server splits one across fields or hashes it. Traffic to `localhost` does not go through KryptCode, so local services and local (stdin and stdout) MCP servers are not covered. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+KryptCode keeps secrets out of what the agent reads and sends through its normal tools. It is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read KryptCode's files and process environment. For hard isolation, run KryptCode as a different OS user or in a container, and run the agent in a sandbox whose only way out is KryptCode; [docs/HARDENING.md](docs/HARDENING.md) has a ready Docker setup. Echoed keys are caught as plain text, escaped, hex or base64, but not when a server splits one across fields or hashes it. Traffic to `localhost` does not go through KryptCode, so local services and local (stdin and stdout) MCP servers are not covered. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ## Roadmap
 

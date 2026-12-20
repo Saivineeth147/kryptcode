@@ -1,0 +1,31 @@
+# A remote MCP server with per-tool rules, signed in through KryptCode.
+#   kryptcode login notion      # once; the refresh token stays in KryptCode
+#   kryptcode run --config remote-mcp.yaml
+
+listen: 127.0.0.1:8787
+require_agent_auth: true
+
+agents:
+  - name: claude-code
+    token_file: agents/claude-code.token
+
+oauth:
+  - name: notion
+    provider: mcp                       # finds the server's sign-in and registers a client
+    resource: https://mcp.notion.com/mcp
+    export_as: [NOTION_TOKEN]           # the agent gets kcp_oauth_notion
+
+mcp:
+  - name: notion
+    url: https://mcp.notion.com/mcp
+    default: deny                       # tools no rule matches are refused and hidden
+    tools:
+      - match: ["notion-search", "notion-fetch"]
+        action: allow
+      - match: ["notion-create-*", "notion-update-*"]
+        action: ask                     # answer y or n in the kryptcode run terminal
+
+rules:
+  - name: notion-mcp
+    hosts: [mcp.notion.com]
+    action: allow

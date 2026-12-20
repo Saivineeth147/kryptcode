@@ -1,0 +1,16 @@
+# Config for the container setup in compose.yaml.
+listen: 0.0.0.0:8787
+allow_non_loopback_listen: true # reachable only on the internal "agents" network
+require_agent_auth: true
+agents:
+  - name: agent
+    token_env: KRYPTCODE_AGENT_TOKEN
+secrets:
+  - name: github
+    from_env: GITHUB_TOKEN
+    placeholder: kcp_github
+    hosts: [api.github.com, uploads.github.com]
+rules:
+  - name: github
+    hosts: [api.github.com, uploads.github.com]
+    action: allow

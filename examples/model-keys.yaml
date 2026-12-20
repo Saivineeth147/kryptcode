@@ -1,0 +1,32 @@
+# Keep model API keys out of the agents. Each agent holds a placeholder such
+# as sk-ant-kryptcode-anthropic; KryptCode sends the real key only to the
+# model provider.
+#   ANTHROPIC_API_KEY=... OPENAI_API_KEY=... kryptcode run --config model-keys.yaml
+
+listen: 127.0.0.1:8787
+require_agent_auth: true
+
+agents:
+  - name: claude-code
+    token_file: agents/claude-code.token
+  - name: codex
+    token_file: agents/codex.token
+
+secrets:
+  - name: anthropic
+    from_env: ANTHROPIC_API_KEY
+    placeholder: sk-ant-kryptcode-anthropic
+    hosts: [api.anthropic.com]
+    agents: [claude-code]          # only this agent may use it
+    export_as: [ANTHROPIC_API_KEY]
+  - name: openai
+    from_env: OPENAI_API_KEY
+    placeholder: sk-kryptcode-openai
+    hosts: [api.openai.com]
+    agents: [codex]
+    export_as: [OPENAI_API_KEY]
+
+rules:
+  - name: models
+    hosts: [api.anthropic.com, api.openai.com]
+    action: allow

@@ -50,3 +50,21 @@ What each one does once on:
 ## 5. Release
 
 Follow `RELEASING.md` for v0.3.0.
+
+## 6. After the first release
+
+- [ ] **Install script:** serve `scripts/install.sh` at `https://kryptcode.com/install.sh` (copy it into the site's public folder), then try `curl -fsSL https://kryptcode.com/install.sh | sh` on Linux and macOS.
+- [ ] **README:** make the install script the first install line, and keep `go install` as the second.
+- [ ] **Homebrew:** create the public repo `homebrew-tap`, add a token that can push to it as the release workflow secret `HOMEBREW_TAP_TOKEN`, then add to `.goreleaser.yaml`:
+  ```yaml
+  homebrew_casks:
+    - repository:
+        owner: Saivineeth147
+        name: homebrew-tap
+        token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+      homepage: https://kryptcode.com
+      description: Local gateway that keeps secrets and OAuth tokens out of AI agents
+      license: Apache-2.0
+  ```
+  Check with `goreleaser check`, cut a patch release, then try `brew install --cask saivineeth147/tap/kryptcode`.
+- [ ] **Container image:** publish the `Dockerfile` image to `ghcr.io/saivineeth147/kryptcode` from the release workflow, and point `examples/docker/compose.yaml` at it.

@@ -4,9 +4,15 @@ Thanks for helping. KryptCode guards credentials, so we hold changes to a high b
 
 ## Before you start
 
-- **Security issues:** do not open a public issue. Follow [SECURITY.md](SECURITY.md).
-- **Bugs and ideas:** open an issue first for anything bigger than a small fix, so we can agree on the approach before you write code.
-- **Good first issues** carry the `good first issue` label.
+| You have | Go to |
+|---|---|
+| A security problem | Not a public issue: follow [SECURITY.md](SECURITY.md). |
+| A setup question | [Discussions](https://github.com/Saivineeth147/kryptcode/discussions), after [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) and `kryptcode doctor`. |
+| A bug | A bug report issue, with `kryptcode version` and `kryptcode doctor` output. |
+| A docs mistake | A docs issue, or a pull request straight away. |
+| An idea | A feature request issue. For anything bigger than a small fix, agree on the approach there before writing code. |
+
+Issues marked `good first issue` are a good place to start.
 
 ## Set up
 
@@ -14,7 +20,7 @@ You need Go (the version in `go.mod` or newer) and `make`.
 
 ```sh
 git clone https://github.com/Saivineeth147/kryptcode.git
-cd KryptCode
+cd kryptcode
 make tools   # installs the pinned lint and security tools into ./bin
 make check   # everything CI runs: format, vet, lint, staticcheck, vulnerabilities, tests with the race detector, short fuzzing
 ```

@@ -1,0 +1,34 @@
+# Google APIs through the OAuth broker. You create the OAuth client in Google
+# Cloud; KryptCode keeps the refresh token and gives each agent short-lived
+# access tokens with only the scopes it is allowed.
+#   GOOGLE_CLIENT_SECRET=... kryptcode login google
+
+listen: 127.0.0.1:8787
+require_agent_auth: true
+
+agents:
+  - name: claude-code
+    token_file: agents/claude-code.token
+  - name: codex
+    token_file: agents/codex.token
+
+oauth:
+  - name: google
+    provider: google
+    client_id: 1234567890-example.apps.googleusercontent.com
+    client_secret_env: GOOGLE_CLIENT_SECRET
+    scopes:
+      - https://www.googleapis.com/auth/gmail.readonly
+      - https://www.googleapis.com/auth/calendar.readonly
+    token_ttl: 10m
+    export_as: [GOOGLE_ACCESS_TOKEN]
+    agents:
+      - name: claude-code               # both scopes
+      - name: codex
+        scopes: [https://www.googleapis.com/auth/calendar.readonly]
+
+rules:
+  - name: google-read
+    hosts: [gmail.googleapis.com, www.googleapis.com]
+    methods: [GET]
+    action: allow

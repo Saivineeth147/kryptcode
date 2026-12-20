@@ -1,0 +1,38 @@
+# A strict setup: one agent, read-mostly GitHub access, writes need your yes,
+# and a placeholder sent anywhere it does not belong is refused.
+# Pair it with the container setup in docker/ (see docs/HARDENING.md).
+
+listen: 127.0.0.1:8787
+require_agent_auth: true
+unbound_placeholder: deny
+
+agents:
+  - name: claude-code
+    token_file: agents/claude-code.token
+
+secrets:
+  - name: github
+    from_env: GITHUB_TOKEN
+    hosts: [api.github.com]
+    headers: [Authorization]           # only in this header
+    export_as: [GITHUB_TOKEN, GH_TOKEN]
+
+rules:
+  - name: model
+    hosts: [api.anthropic.com]
+    methods: [POST]
+    paths: ["/v1/messages", "/v1/messages/count_tokens"]
+    action: allow
+  - name: github-read
+    hosts: [api.github.com]
+    methods: [GET, HEAD]
+    action: allow
+  - name: github-pulls-and-comments
+    hosts: [api.github.com]
+    methods: [POST, PATCH]
+    paths: ["/repos/*/*/pulls", "/repos/*/*/pulls/*", "/repos/*/*/issues/*/comments"]
+    action: ask
+  - name: clone
+    hosts: [github.com, codeload.github.com]
+    methods: [GET, POST]
+    action: allow
