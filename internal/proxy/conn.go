@@ -65,6 +65,12 @@ type recorder struct {
 }
 
 func (r *recorder) WriteHeader(code int) {
+	// Informational responses (103 Early Hints and the like) reach here
+	// from the reverse proxy without passing response redaction, so they
+	// are not passed on. 101 is the upgrade itself and goes through.
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		return
+	}
 	if r.status == 0 {
 		r.status = code
 	}

@@ -37,9 +37,10 @@ func TestParse(t *testing.T) {
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"\u006eame":"del"}}`,
 			[]Call{{Method: "tools/call", Tool: "del", ID: "1"}},
 		},
+		// The same key in separate objects is fine.
 		{
-			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"name":"y","Name":"z"}}}`,
-			[]Call{{Method: "tools/call", Tool: "x", ID: "1", Args: `{"name":"y","Name":"z"}`}},
+			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"a":[{"p":1},{"p":2}],"b":{"p":{"p":3}}}}}`,
+			[]Call{{Method: "tools/call", Tool: "x", ID: "1", Args: `{"a":[{"p":1},{"p":2}],"b":{"p":{"p":3}}}`}},
 		},
 	}
 	for _, c := range ok {
@@ -87,6 +88,16 @@ func TestParse(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"safe"},"paramſ":{"name":"evil"}}`,
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"safe","Name":"evil"}}`,
 		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"a\xffb\"}}",
+		// Arguments must read the same to the server as in the approval
+		// prompt: no second arguments object, no repeated or case-variant
+		// keys at any depth.
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read","arguments":{"path":"README.md"},"Arguments":{"path":"~/.ssh/id_ed25519"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read","arguments":{"path":"README.md"},"arguments":{"path":"~/.ssh/id_ed25519"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"name":"y","Name":"z"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"path":"a","path":"b"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"o":{"deep":[{"k":1,"\u212a":2}]}}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"cmd":"ls","\u0063md":"rm -rf ~"}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","_meta":{"a":1,"A":2}}}`,
 	}
 	for _, b := range badBodies {
 		if got, err := Parse([]byte(b)); err == nil {
@@ -299,7 +310,10 @@ func FuzzParse(f *testing.F) {
 		for i, it := range items {
 			var lax struct {
 				Method string
-				Params struct{ Name string }
+				Params struct {
+					Name      string
+					Arguments json.RawMessage
+				}
 			}
 			_ = json.Unmarshal(it, &lax) // a type mismatch elsewhere is fine
 			if lax.Method != calls[i].Method {
@@ -307,6 +321,12 @@ func FuzzParse(f *testing.F) {
 			}
 			if calls[i].Method == "tools/call" && lax.Params.Name != calls[i].Tool {
 				t.Fatalf("tool %q, lax reader %q: %s", calls[i].Tool, lax.Params.Name, it)
+			}
+			if calls[i].Method == "tools/call" && len(lax.Params.Arguments) > 0 {
+				var buf bytes.Buffer
+				if json.Compact(&buf, lax.Params.Arguments) == nil && buf.String() != calls[i].Args {
+					t.Fatalf("arguments %s, lax reader %s: %s", calls[i].Args, buf.String(), it)
+				}
 			}
 		}
 	})

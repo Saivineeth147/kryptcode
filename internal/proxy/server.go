@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Saivineeth147/kryptcode/internal/audit"
@@ -41,6 +42,54 @@ type Server struct {
 	hooks     Hooks
 	logger    *log.Logger
 	selfAddrs map[string]bool // host:port forms of our own listener
+
+	// stop ends when shutdown starts: pending approvals give up, and new
+	// requests (also inside open tunnels) are refused.
+	stop     context.Context
+	stopNow  context.CancelFunc
+	inflight inflight
+}
+
+// inflight counts requests being handled, including those inside CONNECT
+// tunnels, which http.Server.Shutdown does not wait for.
+type inflight struct {
+	mu      sync.Mutex
+	n       int
+	closing bool
+	idle    chan struct{} // closed once closing and n == 0
+}
+
+func (f *inflight) begin() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closing {
+		return false
+	}
+	f.n++
+	return true
+}
+
+func (f *inflight) end() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.n--
+	if f.closing && f.n == 0 {
+		close(f.idle)
+	}
+}
+
+// close stops new requests and returns a channel closed when none is left.
+func (f *inflight) close() <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.closing {
+		f.closing = true
+		f.idle = make(chan struct{})
+		if f.n == 0 {
+			close(f.idle)
+		}
+	}
+	return f.idle
 }
 
 // Options configure a Server.
@@ -65,8 +114,21 @@ func New(o Options) *Server {
 		s.logger = log.New(io.Discard, "", 0)
 	}
 	s.selfAddrs = map[string]bool{}
+	s.stop, s.stopNow = context.WithCancel(context.Background())
 	return s
 }
+
+// approvalContext is r's context, also ended when shutdown starts, so an
+// approval still waiting then is refused (and audited) rather than cut.
+func (s *Server) approvalContext(r *http.Request) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(r.Context())
+	stopWatch := context.AfterFunc(s.stop, func() { cancel(ErrShuttingDown) })
+	return ctx, func() { stopWatch(); cancel(nil) }
+}
+
+// ErrShuttingDown is the cause of an approval context that ended because
+// KryptCode is stopping.
+var ErrShuttingDown = errors.New("kryptcode is stopping")
 
 // DefaultTransport is the outbound transport: system roots, optional
 // upstream proxy, HTTP/2 where the server offers it.
@@ -317,21 +379,36 @@ func (s *Server) deny(w http.ResponseWriter, ev *audit.Event, code int, reason, 
 	_, _ = w.Write(b) // the agent may be gone; nothing else to do
 }
 
-// ListenAndServe runs the proxy until ctx ends.
+// ShutdownGrace is how long open requests get to finish once shutdown starts.
+const ShutdownGrace = 5 * time.Second
+
+// ListenAndServe runs the proxy until ctx ends. Then it stops taking
+// requests, refuses approvals still waiting, and gives open requests (also
+// those inside tunnels) up to ShutdownGrace to finish and be audited.
 func (s *Server) ListenAndServe(ctx context.Context, ln net.Listener) error {
 	s.NoteListenAddr(ln.Addr().String())
 	srv := &http.Server{Handler: s, ReadHeaderTimeout: 60 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		<-ctx.Done()
-		// Give open requests a few seconds to finish, then cut them off.
-		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		deadline := time.Now().Add(ShutdownGrace)
+		s.stopNow()
+		idle := s.inflight.close()
+		sctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 		defer cancel()
 		if srv.Shutdown(sctx) != nil {
 			_ = srv.Close()
 		}
+		select {
+		case <-idle:
+		case <-sctx.Done():
+			s.logf("shutting down with requests still open")
+		}
 	}()
 	err := srv.Serve(ln)
 	if errors.Is(err, http.ErrServerClosed) {
+		<-done
 		return nil
 	}
 	return err

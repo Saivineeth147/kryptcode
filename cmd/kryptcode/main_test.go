@@ -47,7 +47,8 @@ func TestChildEnvDropsRealSecrets(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "ghp_real_value_123")
 	t.Setenv("SOME_COPY", "ghp_real_value_123") // same value under another name
 	t.Setenv("KEEP_ME", "fine")
-	out := strings.Join(childEnv(c, map[string]string{"GITHUB_TOKEN": "kcp_gh", "GH_TOKEN": "kcp_gh"}), "\n")
+	envl, _ := childEnv(c, map[string]string{"GITHUB_TOKEN": "kcp_gh", "GH_TOKEN": "kcp_gh"}, "a", os.Environ(), os.Getenv)
+	out := strings.Join(envl, "\n")
 	if strings.Contains(out, "ghp_real_value_123") {
 		t.Fatalf("real secret reached the agent environment:\n%s", out)
 	}
@@ -70,11 +71,76 @@ func TestChildEnvDropsTokensAndClientSecrets(t *testing.T) {
 	for k, v := range map[string]string{"A_TOK": "tok-a-value", "B_TOK": "tok-b-value", "ACME_SECRET": "client-secret-value"} {
 		t.Setenv(k, v)
 	}
-	out := strings.Join(childEnv(c, map[string]string{"KRYPTCODE_AGENT": "a"}), "\n")
+	envl, _ := childEnv(c, map[string]string{"KRYPTCODE_AGENT": "a"}, "a", os.Environ(), os.Getenv)
+	out := strings.Join(envl, "\n")
 	for _, leak := range []string{"tok-a-value", "tok-b-value", "client-secret-value"} {
 		if strings.Contains(out, leak) {
 			t.Fatalf("%s reached the agent environment:\n%s", leak, out)
 		}
+	}
+}
+
+// The agent side reads no secret values, but exec must still find copies
+// of from_env and from_file secrets under other names, as kryptcode run
+// would read them.
+func TestChildEnvFindsCopiesOnAgentSide(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "openai.key")
+	if err := os.WriteFile(keyFile, []byte("sk-real-openai-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgText := "agents:\n  - name: a\nsecrets:\n" +
+		"  - name: github\n    from_env: GITHUB_TOKEN\n    hosts: [api.github.com]\n    export_as: [GITHUB_TOKEN]\n" +
+		"  - name: openai\n    from_file: openai.key\n    hosts: [api.openai.com]\n    export_as: [OPENAI_API_KEY]\n"
+	p := filepath.Join(dir, "kryptcode.yaml")
+	if err := os.WriteFile(p, []byte(cfgText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	realEnv := map[string]string{"GITHUB_TOKEN": "ghp_real_github_value"}
+	c, err := config.LoadAgentSide(p, func(k string) string { return realEnv[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	environ := []string{
+		"GITHUB_TOKEN=ghp_real_github_value",
+		"GH_TOKEN=ghp_real_github_value",
+		"GIT_ASKPASS_TOKEN=x-access-token:ghp_real_github_value@github.com", // a copy inside a longer value
+		"OPENAI_KEY_BACKUP=sk-real-openai-value",
+		"npm_config_https_proxy=http://elsewhere:3128",
+		"GLOBAL_AGENT_HTTPS_PROXY=http://elsewhere:3128",
+		"ALL_PROXY=socks5://elsewhere:1080",
+		"SHORT=ghp_", // shorter than any secret: kept
+		"KEEP_ME=fine",
+	}
+	set := map[string]string{"GITHUB_TOKEN": "kcp_github", "OPENAI_API_KEY": "kcp_openai", "ALL_PROXY": "http://a@127.0.0.1:8787"}
+	envl, drop := childEnv(c, set, "a", environ, func(k string) string { return realEnv[k] })
+	out := strings.Join(envl, "\n")
+	for _, leak := range []string{"ghp_real_github_value", "sk-real-openai-value", "elsewhere"} {
+		if strings.Contains(out, leak) {
+			t.Fatalf("%s reached the agent environment:\n%s", leak, out)
+		}
+	}
+	for _, want := range []string{"GITHUB_TOKEN=kcp_github", "OPENAI_API_KEY=kcp_openai", "KEEP_ME=fine", "SHORT=ghp_", "ALL_PROXY=http://a@127.0.0.1:8787"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %s:\n%s", want, out)
+		}
+	}
+	var names []string
+	for _, d := range drop {
+		names = append(names, d.name)
+		if strings.Contains(d.why, "real_") || strings.Contains(d.why, "sk-") {
+			t.Fatalf("warning shows a value: %q", d.why)
+		}
+	}
+	if got := strings.Join(names, ","); got != "GH_TOKEN,GIT_ASKPASS_TOKEN,GLOBAL_AGENT_HTTPS_PROXY,OPENAI_KEY_BACKUP,npm_config_https_proxy" {
+		t.Fatalf("dropped %s", got)
+	}
+	// An unreadable key file is skipped, not fatal.
+	if err := os.Remove(keyFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, drop := childEnv(c, set, "a", environ, func(k string) string { return realEnv[k] }); len(drop) != 4 {
+		t.Fatalf("without the key file: %+v", drop)
 	}
 }
 

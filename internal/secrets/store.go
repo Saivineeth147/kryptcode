@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -123,11 +124,19 @@ func Variants(v []byte) [][]byte {
 	}
 	raw := string(v)
 	add(raw)
-	add(url.QueryEscape(raw))
-	add(url.PathEscape(raw))
-	if j, err := json.Marshal(raw); err == nil {
-		add(strings.Trim(string(j), `"`))
+	for _, u := range []string{url.QueryEscape(raw), url.PathEscape(raw)} {
+		add(u)
+		add(lowerPercent(u)) // some encoders write %2f, not %2F
 	}
+	// JSON: with and without HTML escaping of <, > and &, each also with
+	// '/' written as '\/' (PHP, some Java writers), and with every ASCII
+	// punctuation character written as a \u00XX escape.
+	for _, j := range jsonForms(raw) {
+		add(j)
+		add(strings.ReplaceAll(j, "/", `\/`))
+	}
+	add(uEscapePunct(raw, false))
+	add(uEscapePunct(raw, true))
 	add(hex.EncodeToString(v))
 	add(strings.ToUpper(hex.EncodeToString(v)))
 	for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
@@ -138,6 +147,63 @@ func Variants(v []byte) [][]byte {
 		}
 	}
 	return out
+}
+
+// jsonForms returns the secret as the inside of a JSON string, with and
+// without HTML escaping.
+func jsonForms(raw string) []string {
+	var out []string
+	if j, err := json.Marshal(raw); err == nil {
+		out = append(out, strings.Trim(string(j), `"`))
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(raw) == nil {
+		out = append(out, strings.Trim(strings.TrimSpace(b.String()), `"`))
+	}
+	return out
+}
+
+// lowerPercent writes the hex digits of %XX escapes in lower case.
+func lowerPercent(s string) string {
+	b := []byte(s)
+	for i := 0; i+2 < len(b); i++ {
+		if b[i] == '%' {
+			for _, k := range []int{i + 1, i + 2} {
+				if b[k] >= 'A' && b[k] <= 'F' {
+					b[k] += 'a' - 'A'
+				}
+			}
+			i += 2
+		}
+	}
+	return string(b)
+}
+
+// uEscapePunct writes every ASCII punctuation character of s as a JSON
+// \u00XX escape (upper-case hex digits if upper), and escapes '"' and '\'
+// that way too. It returns "" when s has no punctuation.
+func uEscapePunct(s string, upper bool) string {
+	var b strings.Builder
+	n := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x80 && (c >= 0x21 && c <= 0x2f || c >= 0x3a && c <= 0x40 || c >= 0x5b && c <= 0x60 || c >= 0x7b && c <= 0x7e) {
+			f := `\u%04x`
+			if upper {
+				f = `\u%04X`
+			}
+			fmt.Fprintf(&b, f, c)
+			n++
+			continue
+		}
+		b.WriteByte(c)
+	}
+	if n == 0 {
+		return ""
+	}
+	return b.String()
 }
 
 // base64Cores returns, for each of the three byte offsets the secret can

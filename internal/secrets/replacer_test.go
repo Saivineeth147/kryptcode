@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"io"
 	"math/rand"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -218,5 +219,36 @@ func TestEncodedFormsNoFalsePositives(t *testing.T) {
 		if len(v) < 8 {
 			t.Errorf("variant %q is too short to be safe", v)
 		}
+	}
+}
+
+// Escaped forms that JSON and URL writers other than Go's produce.
+func TestEscapedSecretFormsAreScrubbed(t *testing.T) {
+	secret := []byte(`s3cr3t/with+chars&=?<x>"q\`)
+	var pairs []Pair
+	for _, v := range Variants(secret) {
+		pairs = append(pairs, Pair{Name: "s", From: v, To: []byte("kcp_s")})
+	}
+	r := NewReplacer(pairs)
+	for name, text := range map[string]string{
+		"json \\/":                `{"k":"s3cr3t\/with+chars\u0026=?\u003cx\u003e\"q\\"}`,
+		"json no html, \\/":       `{"k":"s3cr3t\/with+chars&=?<x>\"q\\"}`,
+		"json no html":            `{"k":"s3cr3t/with+chars&=?<x>\"q\\"}`,
+		"query lower %xx":         "k=s3cr3t%2fwith%2bchars%26%3d%3f%3cx%3e%22q%5c",
+		"path lower %xx":          strings.ToLower(url.PathEscape(string(secret))),
+		"json all \\u00xx":        `"s3cr3t\u002fwith\u002bchars\u0026\u003d\u003f\u003cx\u003e\u0022q\u005c"`,
+		"json all \\u00XX":        `"s3cr3t\u002Fwith\u002Bchars\u0026\u003D\u003F\u003Cx\u003E\u0022q\u005C"`,
+		"plain still":             string(secret),
+		"query upper still works": url.QueryEscape(string(secret)),
+	} {
+		if len(r.Contains([]byte(text))) == 0 {
+			t.Errorf("%s: not found in %s", name, text)
+		}
+	}
+	if got := lowerPercent("a%2Fb%ZZ%3"); got != "a%2fb%ZZ%3" {
+		t.Errorf("lowerPercent: %q", got)
+	}
+	if uEscapePunct("abcdefgh", false) != "" {
+		t.Error("uEscapePunct of a word without punctuation should be empty")
 	}
 }

@@ -83,14 +83,22 @@ func (s *Server) mcpCheck(w http.ResponseWriter, r *http.Request, rc *RequestCon
 			continue
 		case policy.Ask:
 			reason = "needs_approval"
-			if s.hooks.Approver != nil {
+			if s.hooks.Approver != nil && len(c.Args) > maxShownArgs {
+				// A cut prompt would ask for a yes to arguments nobody saw.
+				reason = "arguments_too_long_to_show"
+			} else if s.hooks.Approver != nil {
 				rc.MCPServer, rc.MCPTool = srv.Name, c.Tool
-				rc.MCPArgs = s.cfg.Secrets.RedactString(clip(c.Args, 500))
-				okd, err := s.hooks.Approver.Approve(r.Context(), rc)
+				rc.MCPArgs = s.cfg.Secrets.RedactString(c.Args)
+				actx, done := s.approvalContext(r)
+				okd, err := s.hooks.Approver.Approve(actx, rc)
+				done()
 				if err == nil && okd {
 					continue
 				}
 				reason = "not_approved"
+				if s.stop.Err() != nil {
+					reason = "shutting_down"
+				}
 			}
 		}
 		s.mcpDeny(w, ev, len(calls) == 1, c, reason, srv.Name+"/"+d.Rule)
@@ -108,9 +116,10 @@ func (s *Server) mcpDeny(w http.ResponseWriter, ev *audit.Event, single bool, c 
 		return
 	}
 	why := map[string]string{
-		"mcp_tool_denied": "is not allowed by the KryptCode policy",
-		"needs_approval":  "needs approval, and no approver is running",
-		"not_approved":    "was not approved",
+		"mcp_tool_denied":            "is not allowed by the KryptCode policy",
+		"needs_approval":             "needs approval, and no approver is running",
+		"not_approved":               "was not approved",
+		"arguments_too_long_to_show": "has arguments too long to show for approval",
 	}[reason]
 	text := fmt.Sprintf("KryptCode blocked this call: tool %q %s. Ask the user to change the policy if this tool is needed.", clip(c.Tool, 128), why)
 	body, _ := json.Marshal(map[string]any{ // plain values; cannot fail
@@ -164,6 +173,10 @@ func mcpHide(resp *http.Response, srv *mcp.Server, agent string, ids map[string]
 	}
 	return hidden, nil
 }
+
+// maxShownArgs is the most argument text an approval prompt shows. Calls
+// with more are refused rather than approved on a part of what they do.
+const maxShownArgs = 16 << 10
 
 func clip(s string, n int) string {
 	if len(s) <= n {

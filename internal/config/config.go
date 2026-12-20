@@ -104,6 +104,10 @@ type Config struct {
 	PrivateEnv []string
 	Warnings   []string
 
+	// secretFiles are the from_file secrets, by name, so that an agent-side
+	// load can still find copies of their values (see PrivateValues).
+	secretFiles map[string]string
+
 	// agentSide: loaded for an agent's environment, without real secrets.
 	agentSide bool
 }
@@ -340,6 +344,12 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 		switch {
 		case agentSide && s.Value == "":
 			// Placeholders only; the values stay with kryptcode run.
+			if s.FromFile != "" {
+				if c.secretFiles == nil {
+					c.secretFiles = map[string]string{}
+				}
+				c.secretFiles[s.Name] = expand(s.FromFile, baseDir, getenv)
+			}
 		case s.FromEnv != "":
 			sec.Value = []byte(getenv(s.FromEnv))
 			if len(sec.Value) == 0 {
@@ -468,6 +478,51 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 		return nil, errors.Join(errs...)
 	}
 	return c, nil
+}
+
+// PrivateValue is a real credential an agent must not inherit, with a
+// label that names it without showing it.
+type PrivateValue struct {
+	Label string
+	Value string
+}
+
+// PrivateValues returns the real values behind this config's credentials,
+// read the way kryptcode run reads them: from_env and from_file secrets,
+// OAuth client secrets, and the tokens of every agent except the given one.
+// Values that cannot be read, or are too short to match safely, are left
+// out. Used by env and exec to find copies of secrets under other names.
+func (c *Config) PrivateValues(getenv func(string) string, except string) []PrivateValue {
+	var out []PrivateValue
+	add := func(label, v string) {
+		if len(v) >= MinSecretLen {
+			out = append(out, PrivateValue{label, v})
+		}
+	}
+	if c.Secrets != nil {
+		for _, s := range c.Secrets.List() {
+			switch {
+			case len(s.Value) > 0:
+				add("secret "+s.Name, string(s.Value))
+			case s.FromEnv != "":
+				add("secret "+s.Name, getenv(s.FromEnv))
+			}
+		}
+	}
+	for name, path := range c.secretFiles {
+		if b, err := os.ReadFile(path); err == nil {
+			add("secret "+name, strings.TrimRight(string(b), "\r\n"))
+		}
+	}
+	for _, o := range c.OAuth {
+		add("OAuth client secret "+o.Name, o.ClientSecret)
+	}
+	for name, a := range c.Agents {
+		if name != except {
+			add("token of agent "+name, a.Token)
+		}
+	}
+	return out
 }
 
 func readSecretFile(path string) (string, error) {

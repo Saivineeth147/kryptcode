@@ -59,6 +59,8 @@ type harness struct {
 	auditBuf *syncBuf
 	logBuf   *syncBuf
 	srv      *Server
+	stop     context.CancelFunc // starts the proxy's shutdown
+	stopped  chan error         // ListenAndServe's result
 
 	mu     sync.Mutex
 	up     http.Handler      // what the fake upstream serves
@@ -205,7 +207,8 @@ func newHarnessWith(t *testing.T, cfgFn func(h *harness) string, hooksFn func(h 
 	})
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	ctx, cancel := context.WithCancel(context.Background())
-	go h.srv.ListenAndServe(ctx, ln)
+	h.stop, h.stopped = cancel, make(chan error, 1)
+	go func() { h.stopped <- h.srv.ListenAndServe(ctx, ln) }()
 	t.Cleanup(cancel)
 	h.proxyURL, _ = url.Parse("http://claude-code:" + agentToken + "@" + ln.Addr().String())
 	h.client = h.newClient(h.proxyURL, tg)
@@ -362,6 +365,18 @@ func (h *harness) upstreamMux() http.Handler {
 			time.Sleep(2 * time.Millisecond)
 		}
 		io.WriteString(w, "\n\ndata: done\n\n")
+	})
+	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
+		h.record(r, nil)
+		time.Sleep(time.Second)
+		io.WriteString(w, "slow done")
+	})
+	mux.HandleFunc("/early-hints", func(w http.ResponseWriter, r *http.Request) {
+		h.record(r, nil)
+		w.Header().Set("Link", "</x?k="+r.Header.Get("Authorization")+">; rel=preload")
+		w.WriteHeader(http.StatusEarlyHints)
+		w.Header().Del("Link")
+		io.WriteString(w, "body")
 	})
 	mux.HandleFunc("/trailer", func(w http.ResponseWriter, r *http.Request) {
 		h.record(r, nil)

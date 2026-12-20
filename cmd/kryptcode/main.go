@@ -545,8 +545,21 @@ func cmdRun(args []string) error {
 		return err
 	}
 	defer al.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigs)
+	go func() {
+		select {
+		case <-sigs:
+		case <-ctx.Done():
+			return
+		}
+		signal.Stop(sigs) // a second Ctrl-C quits at once
+		fmt.Fprintf(os.Stderr, "\nkryptcode: stopping; open requests get up to %s to finish (Ctrl-C again to quit now)\n", proxy.ShutdownGrace)
+		cancel()
+	}()
 	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", c.Listen)
 	if err != nil {
 		return err
@@ -588,7 +601,7 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 	}
 	p := u.String()
 	env := map[string]string{
-		"HTTPS_PROXY": p, "https_proxy": p, "HTTP_PROXY": p, "http_proxy": p,
+		"HTTPS_PROXY": p, "https_proxy": p, "HTTP_PROXY": p, "http_proxy": p, "ALL_PROXY": p, "all_proxy": p,
 		"NO_PROXY": "localhost,127.0.0.1,::1", "no_proxy": "localhost,127.0.0.1,::1",
 		"NODE_EXTRA_CA_CERTS":  ca.CertPath(dir),
 		"NODE_USE_ENV_PROXY":   "1",
@@ -672,6 +685,13 @@ func cmdEnv(args []string) error {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	_, drop := childEnv(c, env, *agent, os.Environ(), os.Getenv)
+	for _, d := range drop {
+		fmt.Printf("unset %s\n", d.name)
+		if d.why != "KryptCode reads a credential from it" {
+			fmt.Fprintf(os.Stderr, "kryptcode: unsetting %s: %s\n", d.name, d.why)
+		}
+	}
 	for _, k := range keys {
 		fmt.Printf("export %s=%s\n", k, shellQuote(env[k]))
 	}
@@ -680,32 +700,59 @@ func cmdEnv(args []string) error {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+// bypassVars are proxy settings some tools read before (or instead of)
+// HTTPS_PROXY. They could send traffic around KryptCode, so exec removes
+// them and env unsets them. Compared in lower case.
+var bypassVars = map[string]bool{
+	"npm_config_proxy": true, "npm_config_https_proxy": true, "npm_config_http_proxy": true, "npm_config_noproxy": true,
+	"yarn_proxy": true, "yarn_https_proxy": true, "yarn_http_proxy": true,
+	"global_agent_http_proxy": true, "global_agent_https_proxy": true, "global_agent_no_proxy": true,
+	"socks_proxy": true, "socks5_proxy": true,
+}
+
+// dropped is a variable kept from the agent, and why (never its value).
+type dropped struct{ name, why string }
+
 // childEnv is the current environment with the agent settings applied and
-// KryptCode's own credentials removed: every from_env secret, agent token and
-// OAuth client secret variable, and any variable holding a secret value that
-// was loaded. (env and exec do not read from_file values, so a copy of one in
-// an unrelated variable is not found.)
-func childEnv(c *config.Config, set map[string]string) []string {
-	secretVals := map[string]bool{}
-	fromEnv := map[string]bool{}
+// KryptCode's own credentials removed: every from_env secret, agent token
+// and OAuth client secret variable, any other variable whose value contains
+// a real secret (read from the environment and from_file files the way
+// kryptcode run reads them), and proxy settings that could route around
+// KryptCode. It also returns what was removed, by name, for a warning.
+func childEnv(c *config.Config, set map[string]string, agent string, environ []string, getenv func(string) string) ([]string, []dropped) {
+	private := map[string]bool{}
 	for _, k := range c.PrivateEnv {
-		fromEnv[k] = true
+		private[k] = true
 	}
 	for _, s := range c.Secrets.List() {
-		if len(s.Value) > 0 {
-			secretVals[string(s.Value)] = true
-		}
 		if s.FromEnv != "" {
-			fromEnv[s.FromEnv] = true
+			private[s.FromEnv] = true
 		}
 	}
+	vals := c.PrivateValues(getenv, agent)
 	var out []string
-	for _, kv := range os.Environ() {
+	var drop []dropped
+	for _, kv := range environ {
 		k, v, _ := strings.Cut(kv, "=")
 		if _, override := set[k]; override {
 			continue
 		}
-		if fromEnv[k] || secretVals[v] {
+		why := ""
+		switch {
+		case private[k]:
+			why = "KryptCode reads a credential from it"
+		case bypassVars[strings.ToLower(k)]:
+			why = "proxy setting that could bypass KryptCode"
+		default:
+			for _, pv := range vals {
+				if strings.Contains(v, pv.Value) {
+					why = "it holds the real value of the " + pv.Label
+					break
+				}
+			}
+		}
+		if why != "" {
+			drop = append(drop, dropped{k, why})
 			continue
 		}
 		out = append(out, kv)
@@ -714,7 +761,8 @@ func childEnv(c *config.Config, set map[string]string) []string {
 		out = append(out, k+"="+v)
 	}
 	sort.Strings(out)
-	return out
+	sort.Slice(drop, func(i, j int) bool { return drop[i].name < drop[j].name })
+	return out, drop
 }
 
 func cmdExec(args []string) error {
@@ -736,7 +784,13 @@ func cmdExec(args []string) error {
 		return err
 	}
 	cmd := exec.CommandContext(context.Background(), rest[0], rest[1:]...) //nolint:gosec // running the user's chosen agent is what exec is for
-	cmd.Env = childEnv(c, env)
+	var drop []dropped
+	cmd.Env, drop = childEnv(c, env, *agent, os.Environ(), os.Getenv)
+	for _, d := range drop {
+		if d.why != "KryptCode reads a credential from it" {
+			fmt.Fprintf(os.Stderr, "kryptcode: not passing %s to the agent: %s\n", d.name, d.why)
+		}
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	signal.Ignore(os.Interrupt) // the child gets Ctrl-C from the terminal
 	if err := cmd.Run(); err != nil {

@@ -15,10 +15,15 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
+	"net/textproto"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/Saivineeth147/kryptcode/internal/config"
 
 	"github.com/Saivineeth147/kryptcode/internal/oauth"
 )
@@ -613,6 +618,109 @@ func TestResponseTrailersRedacted(t *testing.T) {
 	}
 }
 
+// On shutdown, a request already sent upstream (inside a tunnel, which
+// http.Server.Shutdown does not track) finishes and is audited, and an
+// approval still waiting is refused and audited.
+func TestShutdownFinishesOpenRequests(t *testing.T) {
+	asked := make(chan struct{}, 1)
+	h := newHarnessWith(t, func(*harness) string { return baseConfig }, func(*harness, *config.Config) Hooks {
+		return Hooks{Approver: approverFunc(func(ctx context.Context, _ *RequestContext) (bool, error) {
+			asked <- struct{}{}
+			<-ctx.Done() // nobody answers
+			return false, ctx.Err()
+		})}
+	})
+	type result struct {
+		code   int
+		body   string
+		reason string
+		err    error
+	}
+	send := func(u string) chan result {
+		out := make(chan result, 1)
+		go func() {
+			req := mustReq(t, "GET", u, nil)
+			req.Header.Set("Authorization", "Bearer kcp_github")
+			resp, err := h.client.Do(req)
+			if err != nil {
+				out <- result{err: err}
+				return
+			}
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			out <- result{code: resp.StatusCode, body: string(b), reason: resp.Header.Get("X-KryptCode-Reason")}
+		}()
+		return out
+	}
+	slow := send("https://api.example.test/slow")
+	ask := send("https://ask.example.test/x")
+	<-asked
+	for len(h.seenAt("api.example.test")) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	start := time.Now()
+	h.stop()
+	r := <-slow
+	if r.err != nil || r.code != http.StatusOK || r.body != "slow done" {
+		t.Fatalf("open request: %+v", r)
+	}
+	r = <-ask
+	if r.err != nil || r.code != http.StatusForbidden || r.reason != "shutting_down" {
+		t.Fatalf("waiting approval: %+v", r)
+	}
+	select {
+	case err := <-h.stopped:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(ShutdownGrace + time.Second):
+		t.Fatal("ListenAndServe did not return")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("shutdown took %s", took)
+	}
+	var sawSlow, sawAsk bool
+	for _, ev := range h.events() {
+		sawSlow = sawSlow || (ev.Path == "/slow" && ev.Decision == "allow" && ev.Status == http.StatusOK)
+		sawAsk = sawAsk || (ev.Host == "ask.example.test" && ev.Reason == "shutting_down")
+	}
+	if !sawSlow || !sawAsk {
+		t.Fatalf("audit: slow %v, ask %v: %+v", sawSlow, sawAsk, h.events())
+	}
+	if len(h.seenAt("ask.example.test")) != 0 {
+		t.Fatal("refused request reached upstream")
+	}
+}
+
+// Informational responses skip response redaction in the reverse proxy, so
+// they are not passed on at all.
+func TestEarlyHintsAreNotPassedOn(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	var hints []string
+	trace := &httptrace.ClientTrace{Got1xxResponse: func(code int, hdr textproto.MIMEHeader) error {
+		hints = append(hints, fmt.Sprint(code, hdr))
+		return nil
+	}}
+	req := mustReq(t, "GET", "https://api.example.test/early-hints", nil)
+	req.Header.Set("Authorization", "Bearer kcp_github")
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+	resp, err := h.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(b) != "body" {
+		t.Fatalf("%d %q", resp.StatusCode, b)
+	}
+	if len(hints) != 0 {
+		t.Fatalf("1xx passed on: %v", hints)
+	}
+	if ev := h.lastEvent(); ev.Status != http.StatusOK {
+		t.Fatalf("audit status %d", ev.Status)
+	}
+}
+
 // By default a placeholder where it may not be swapped goes on unchanged:
 // agents carry placeholders in their conversation, which reaches the model
 // API in request bodies.
@@ -642,4 +750,27 @@ func TestPlaceholdersPassUnchangedByDefault(t *testing.T) {
 		}
 		return out
 	}(), "\n"))
+}
+
+func TestDenyRulesHoldForOtherSpellings(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	for _, m := range []string{"delete", "Delete", "get"} {
+		resp, _ := h.do(mustReq(t, m, "https://api.example.test/repos/x", nil))
+		if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("X-KryptCode-Reason") != "bad_method" {
+			t.Fatalf("method %q: %d %q", m, resp.StatusCode, resp.Header.Get("X-KryptCode-Reason"))
+		}
+	}
+	for _, p := range []string{"/Admin/users", "/ADMIN", "/admin/", "/admin;x/users", "/adm%69n/users"} {
+		resp, _ := h.do(mustReq(t, "GET", "https://api.example.test"+p, nil))
+		if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-KryptCode-Reason") != "policy" {
+			t.Fatalf("%s: %d %q", p, resp.StatusCode, resp.Header.Get("X-KryptCode-Reason"))
+		}
+	}
+	if len(h.seenAt("api.example.test")) != 0 {
+		t.Fatal("a refused request reached upstream")
+	}
+	resp, _ := h.do(mustReq(t, "GET", "https://api.example.test/adminx", nil))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/adminx: %d", resp.StatusCode)
+	}
 }

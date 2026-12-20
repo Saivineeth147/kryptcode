@@ -351,6 +351,12 @@ func (b *Broker) forget(name, agent, tok string) {
 	if t := c.tokens[agent]; t != nil && t.value == tok {
 		delete(c.tokens, agent)
 	}
+	// A saved token from a server that issues no refresh tokens cannot be
+	// renewed here. Read the grant file again on the next request, so a new
+	// kryptcode login is used without a restart.
+	if c.grant != nil && c.grant.RefreshToken == "" && c.grant.AccessToken == tok {
+		c.grant = nil
+	}
 }
 
 // NonceRetry wraps a transport: when a DPoP-protected request gets

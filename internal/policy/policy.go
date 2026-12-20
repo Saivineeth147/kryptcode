@@ -114,23 +114,65 @@ func (r *Rule) matchMethod(m string) bool {
 	return false
 }
 
-func (r *Rule) matchPath(p string) bool {
+// matchPath matches the request path against the rule's globs. Allow rules
+// match the path exactly as sent. Deny and ask rules match a loosened form
+// (see Loosen), because many servers treat other spellings as the same
+// resource: loose matching can only make a decision stricter.
+func (r *Rule) matchPath(p, loose string) bool {
 	if len(r.Paths) == 0 {
 		return true
 	}
 	for _, g := range r.Paths {
-		if MatchPath(g, p) {
+		if r.Action == Allow {
+			if MatchPath(g, p) {
+				return true
+			}
+		} else if MatchPath(Loosen(g), loose) {
 			return true
 		}
 	}
 	return false
 }
 
+// Loosen returns the form of a cleaned path (or path glob) that deny and
+// ask rules compare: lower case, each segment cut at its first ';'
+// (matrix parameters), and no trailing slash.
+func Loosen(p string) string {
+	segs := strings.Split(strings.ToLower(p), "/")
+	for i, s := range segs {
+		if j := strings.IndexByte(s, ';'); j >= 0 {
+			segs[i] = s[:j]
+		}
+	}
+	out := strings.Join(segs, "/")
+	for len(out) > 1 && strings.HasSuffix(out, "/") {
+		out = out[:len(out)-1]
+	}
+	return out
+}
+
+// ValidMethod reports whether m is an upper-case HTTP method token. Methods
+// are case sensitive (RFC 9110), but some servers accept "delete" as
+// DELETE, so anything else is refused rather than matched against rules
+// written in upper case.
+func ValidMethod(m string) bool {
+	if m == "" || len(m) > 20 {
+		return false
+	}
+	for i := 0; i < len(m); i++ {
+		if c := m[i]; c < 'A' || c > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
 // Decide applies the policy to one request.
 func (p *Policy) Decide(req Request) Decision {
+	loose := Loosen(req.Path)
 	for i := range p.Rules {
 		r := &p.Rules[i]
-		if r.matchAgent(req.Agent) && r.matchHost(req.Host, req.Port) && r.matchMethod(req.Method) && r.matchPath(req.Path) {
+		if r.matchAgent(req.Agent) && r.matchHost(req.Host, req.Port) && r.matchMethod(req.Method) && r.matchPath(req.Path, loose) {
 			return Decision{Action: r.Action, Rule: r.Name}
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -299,4 +300,44 @@ func withUser(u *url.URL, agent string) *url.URL {
 	c := *u
 	c.User = urlUser(agent)
 	return &c
+}
+
+// The approver sees all of the arguments, or is not asked at all.
+func TestMCPAskShowsWholeArguments(t *testing.T) {
+	var mu sync.Mutex
+	var shown []string
+	h := newHarnessWith(t, func(*harness) string { return mcpConfig }, func(*harness, *config.Config) Hooks {
+		return Hooks{Approver: approverFunc(func(_ context.Context, rc *RequestContext) (bool, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			shown = append(shown, rc.MCPArgs)
+			return true, nil
+		})}
+	})
+	call := func(id int, args string) (*http.Response, string) {
+		return mcpPost(t, h, mcpURL, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"ask_tool","arguments":%s}}`, id, args))
+	}
+	mid := `{"text":"` + strings.Repeat("a", 2000) + `","path":"/etc/passwd"}`
+	if _, body := call(1, mid); !strings.Contains(body, "called ask_tool") {
+		t.Fatalf("approved call: %s", body)
+	}
+	mu.Lock()
+	if len(shown) != 1 || shown[0] != mid {
+		t.Fatalf("approver saw %d calls, last %.80q", len(shown), shown)
+	}
+	mu.Unlock()
+	huge := `{"text":"` + strings.Repeat("a", maxShownArgs) + `","path":"/etc/passwd"}`
+	resp, _ := call(2, huge)
+	if resp.Header.Get("X-KryptCode-Reason") != "arguments_too_long_to_show" {
+		t.Fatalf("huge arguments: %q", resp.Header.Get("X-KryptCode-Reason"))
+	}
+	resp, _ = call(3, `{"path":"README.md","path":"/home/u/.ssh/id_ed25519"}`)
+	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("X-KryptCode-Reason") != "mcp_bad_message" {
+		t.Fatalf("duplicate argument: %d %q", resp.StatusCode, resp.Header.Get("X-KryptCode-Reason"))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(shown) != 1 || toolCallsSeen(h) != 1 {
+		t.Fatalf("asked %d times, server ran %d calls", len(shown), toolCallsSeen(h))
+	}
 }

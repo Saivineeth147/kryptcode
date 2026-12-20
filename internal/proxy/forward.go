@@ -219,6 +219,11 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	if len(ev.Path) > 512 {
 		ev.Path = ev.Path[:512] + "..."
 	}
+	if !s.inflight.begin() {
+		s.deny(w, ev, http.StatusServiceUnavailable, "shutting_down", "")
+		return
+	}
+	defer s.inflight.end()
 	store := s.cfg.Secrets
 	redact := store.Redactor()
 
@@ -233,6 +238,10 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	}
 	if tgt.host == DoctorHost {
 		s.serveDoctor(w, tgt, agent, ev)
+		return
+	}
+	if !policy.ValidMethod(r.Method) {
+		s.deny(w, ev, http.StatusBadRequest, "bad_method", "")
 		return
 	}
 	cleaned, ok := policy.CleanPath(r.URL.Path, r.URL.EscapedPath())
@@ -253,9 +262,15 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			s.deny(w, ev, http.StatusForbidden, "needs_approval", d.Rule)
 			return
 		}
-		okd, err := s.hooks.Approver.Approve(r.Context(), rc)
+		actx, done := s.approvalContext(r)
+		okd, err := s.hooks.Approver.Approve(actx, rc)
+		done()
 		if err != nil || !okd {
-			s.deny(w, ev, http.StatusForbidden, "not_approved", d.Rule)
+			reason := "not_approved"
+			if s.stop.Err() != nil {
+				reason = "shutting_down"
+			}
+			s.deny(w, ev, http.StatusForbidden, reason, d.Rule)
 			return
 		}
 	}

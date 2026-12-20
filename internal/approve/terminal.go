@@ -7,6 +7,7 @@ package approve
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -97,7 +98,11 @@ func (t *Terminal) Approve(ctx context.Context, rc *proxy.RequestContext) (bool,
 			fmt.Fprintln(t.Out, "\n  no answer; refused")
 			return false, nil
 		case <-ctx.Done():
-			fmt.Fprintln(t.Out, "\n  the agent gave up; refused")
+			if errors.Is(context.Cause(ctx), proxy.ErrShuttingDown) {
+				fmt.Fprintln(t.Out, "\n  KryptCode is stopping; refused")
+			} else {
+				fmt.Fprintln(t.Out, "\n  the agent gave up; refused")
+			}
 			return false, ctx.Err()
 		}
 	}

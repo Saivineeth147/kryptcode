@@ -164,3 +164,80 @@ func TestDecideFirstMatchAndDefault(t *testing.T) {
 		t.Error("HostReachable wrong")
 	}
 }
+
+func TestDenyAndAskMatchOtherSpellings(t *testing.T) {
+	gh, _ := ParseHostPattern("api.github.com")
+	p := Policy{Default: Deny, Rules: []Rule{
+		{Name: "no-prod-delete", Hosts: []HostPattern{gh}, Methods: []string{"DELETE"}, Paths: []string{"/repos/acme/prod"}, Action: Deny},
+		{Name: "no-prod-settings", Hosts: []HostPattern{gh}, Paths: []string{"/repos/acme/prod/**"}, Methods: []string{"PATCH"}, Action: Deny},
+		{Name: "ask-hooks", Hosts: []HostPattern{gh}, Paths: []string{"/repos/*/*/hooks/"}, Action: Ask},
+		{Name: "exact-allow", Hosts: []HostPattern{gh}, Paths: []string{"/repos/acme/Readme"}, Action: Allow},
+		{Name: "gh", Hosts: []HostPattern{gh}, Paths: []string{"/repos/**"}, Action: Allow},
+	}}
+	req := func(m, path string) Request {
+		return Request{Agent: "a", Method: m, Host: "api.github.com", Port: 443, Path: path}
+	}
+	cases := []struct {
+		req  Request
+		want Action
+		rule string
+	}{
+		{req("DELETE", "/repos/acme/prod"), Deny, "no-prod-delete"},
+		{req("DELETE", "/repos/acme/prod/"), Deny, "no-prod-delete"},
+		{req("DELETE", "/repos/acme/Prod"), Deny, "no-prod-delete"},
+		{req("DELETE", "/REPOS/ACME/PROD/"), Deny, "no-prod-delete"},
+		{req("DELETE", "/repos/acme/prod;x"), Deny, "no-prod-delete"},
+		{req("DELETE", "/repos/acme;v=1/prod;x/"), Deny, "no-prod-delete"},
+		{req("PATCH", "/repos/acme/prod;x/settings"), Deny, "no-prod-settings"},
+		{req("PATCH", "/repos/Acme/PROD"), Deny, "no-prod-settings"},
+		{req("GET", "/repos/a/b/Hooks"), Ask, "ask-hooks"},
+		{req("GET", "/repos/a/b/hooks"), Ask, "ask-hooks"},
+		{req("DELETE", "/repos/acme/prod2"), Allow, "gh"},
+		{req("DELETE", "/repos/acme/staging"), Allow, "gh"},
+		// Allow rules stay exact: another spelling falls through to later rules.
+		{req("GET", "/repos/acme/Readme"), Allow, "exact-allow"},
+		{req("GET", "/repos/acme/readme"), Allow, "gh"},
+	}
+	for _, c := range cases {
+		d := p.Decide(c.req)
+		if d.Action != c.want || d.Rule != c.rule {
+			t.Errorf("%s %s: got %v/%s, want %v/%s", c.req.Method, c.req.Path, d.Action, d.Rule, c.want, c.rule)
+		}
+	}
+	strict := Policy{Default: Deny, Rules: []Rule{{Name: "only-readme", Hosts: []HostPattern{gh}, Paths: []string{"/repos/acme/Readme"}, Action: Allow}}}
+	for _, pth := range []string{"/repos/acme/readme", "/repos/acme/Readme/", "/repos/acme/Readme;x"} {
+		if d := strict.Decide(req("GET", pth)); d.Action != Deny {
+			t.Errorf("%s: an allow rule matched another spelling", pth)
+		}
+	}
+}
+
+func TestLoosen(t *testing.T) {
+	for in, want := range map[string]string{
+		"/":              "/",
+		"/A/B/":          "/a/b",
+		"/a;x/b;y=1;z/":  "/a/b",
+		"/a/**":          "/a/**",
+		"/a/b;":          "/a/b",
+		"/\u212a":        "/k", // Kelvin sign lowers to k: stricter, never looser
+		"/repos/acme//":  "/repos/acme",
+		"/repos/[A-Z]*/": "/repos/[a-z]*",
+	} {
+		if got := Loosen(in); got != want {
+			t.Errorf("Loosen(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestValidMethod(t *testing.T) {
+	for _, m := range []string{"GET", "DELETE", "PROPFIND", "MKCOL"} {
+		if !ValidMethod(m) {
+			t.Errorf("%s refused", m)
+		}
+	}
+	for _, m := range []string{"", "delete", "Delete", "GET ", "M-SEARCH", "DELETE\x00", "ABCDEFGHIJKLMNOPQRSTU"} {
+		if ValidMethod(m) {
+			t.Errorf("%q accepted", m)
+		}
+	}
+}

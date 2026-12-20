@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Saivineeth147/kryptcode/internal/policy"
@@ -187,6 +189,11 @@ func parseOne(raw []byte) (Call, error) {
 	if err != nil {
 		return Call{}, err
 	}
+	// The person approving an ask sees the arguments as KryptCode reads
+	// them, so nothing in them may read differently to the server.
+	if err := uniqueKeys(praw); err != nil {
+		return Call{}, err
+	}
 	nraw, ok := p["name"]
 	if !ok {
 		return Call{}, bad("tools/call without a tool name")
@@ -208,7 +215,7 @@ func parseOne(raw []byte) (Call, error) {
 // them only in case is refused, because some servers (Go's encoding/json
 // among them) match keys without regard to case, including the Unicode
 // folds of 's' and 'k'.
-var keyNames = []string{"jsonrpc", "id", "method", "params", "name", "result", "error"}
+var keyNames = []string{"jsonrpc", "id", "method", "params", "name", "arguments", "result", "error"}
 
 // object decodes a JSON object with unique keys. Servers differ on which
 // duplicate wins, so duplicates are refused. raw must already be valid
@@ -244,6 +251,73 @@ func object(raw []byte) (map[string]json.RawMessage, error) {
 		m[k] = v
 	}
 	return m, nil
+}
+
+// uniqueKeys refuses any object, at any depth of raw, with two keys that
+// are equal or differ only in case: JSON readers disagree on which one wins
+// (Go's encoding/json also matches keys without regard to case), so the
+// server could run a different value from the one checked and shown.
+// raw must already be valid JSON.
+func uniqueKeys(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	type frame struct {
+		obj    bool
+		folded map[string]bool
+		key    bool // next string token in an object is a key
+	}
+	var stack []*frame
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return bad("%v", err)
+		}
+		var top *frame
+		if len(stack) > 0 {
+			top = stack[len(stack)-1]
+		}
+		if top != nil && top.obj && top.key {
+			k, _ := tok.(string) // keys are strings
+			f := foldKey(k)
+			if top.folded[f] {
+				return bad("arguments repeat key %q (or a key that differs only in case)", k)
+			}
+			top.folded[f] = true
+			top.key = false
+			continue
+		}
+		switch tok {
+		case json.Delim('{'):
+			stack = append(stack, &frame{obj: true, folded: map[string]bool{}, key: true})
+			continue
+		case json.Delim('['):
+			stack = append(stack, &frame{})
+			continue
+		case json.Delim('}'), json.Delim(']'):
+			stack = stack[:len(stack)-1]
+		}
+		if len(stack) > 0 && stack[len(stack)-1].obj {
+			stack[len(stack)-1].key = true // a value ended; a key comes next
+		}
+	}
+}
+
+// foldKey maps every rune to the smallest rune of its Unicode simple
+// folding orbit, so keys that encoding/json would match (including the
+// Kelvin sign and long s) map to the same string.
+func foldKey(k string) string {
+	var b strings.Builder
+	for _, r := range k {
+		m := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			m = min(m, f)
+		}
+		b.WriteRune(m)
+	}
+	return b.String()
 }
 
 // FilterToolsList removes tools that keep rejects from every response in
