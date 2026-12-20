@@ -6,7 +6,7 @@ KryptCode handles credentials, so we take reports seriously and answer quickly.
 
 **Please do not report security issues in public issues, discussions or pull requests.**
 
-Report privately through GitHub: go to the repository's **Security** tab and choose **Report a vulnerability**. Include:
+Report privately through GitHub: go to the repository's **Security** tab and choose **Report a vulnerability**. If you can't use GitHub, email security@kryptcode.com. Include:
 
 - what an attacker can do, and under which assumptions (for example: a prompt-injected agent with network access only);
 - steps or a small proof of concept, with fake secrets;

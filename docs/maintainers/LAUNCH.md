@@ -4,7 +4,8 @@ Everything here changes the public repository or turns on automation, so each st
 
 ## 1. Fill in the last placeholders
 
-- [ ] Mail for conduct@kryptcode.com reaches a maintainer (the address in `CODE_OF_CONDUCT.md`).
+- [x] Mail for conduct@ and security@kryptcode.com reaches a maintainer (`CODE_OF_CONDUCT.md`, `SECURITY.md`).
+- [ ] Private vulnerability reporting is on (Settings, Code security).
 - [ ] README badges: CI, Scorecard, Go Reference, license (links work once the repo is public).
 
 ## 2. Turn on CI and bots
