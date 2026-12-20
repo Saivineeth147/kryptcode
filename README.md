@@ -97,6 +97,10 @@ rules:                               # first match wins
     hosts: [api.github.com]
     methods: [DELETE]
     action: deny
+  - name: github-graphql               # deletes in GraphQL are POSTs to /graphql,
+    hosts: [api.github.com]            # which method rules do not see
+    paths: ["/graphql"]
+    action: ask
   - name: github
     hosts: [api.github.com]
     action: allow

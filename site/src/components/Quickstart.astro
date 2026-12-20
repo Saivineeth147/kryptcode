@@ -109,6 +109,10 @@ const agents = [
     <span class="c-key">hosts</span>: [api.github.com]
     <span class="c-key">methods</span>: [DELETE]
     <span class="c-key">action</span>: <span class="c-deny">deny</span>
+  - <span class="c-key">name</span>: github-graphql        <span class="c-com"># GraphQL deletes are POSTs</span>
+    <span class="c-key">hosts</span>: [api.github.com]
+    <span class="c-key">paths</span>: ["/graphql"]
+    <span class="c-key">action</span>: ask
   - <span class="c-key">name</span>: github
     <span class="c-key">hosts</span>: [api.github.com, github.com]
     <span class="c-key">action</span>: allow

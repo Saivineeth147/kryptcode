@@ -17,7 +17,7 @@ const features = [
     icon: icons.sliders,
     title: 'Allow, ask or deny',
     body: 'Rules per host, path, method and agent. Default deny. An ask rule holds the request until you answer in the terminal running KryptCode: allow once, always for this run, or no.',
-    code: 'rules:\n  - name: github-no-delete\n    hosts: [api.github.com]\n    methods: [DELETE]\n    action: deny',
+    code: 'rules:\n  - name: github-no-delete\n    hosts: [api.github.com]\n    methods: [DELETE]\n    action: deny\n  - name: github-graphql\n    hosts: [api.github.com]\n    paths: [/graphql]\n    action: ask',
   },
   {
     icon: icons.token,

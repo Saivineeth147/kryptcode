@@ -43,7 +43,9 @@ A rule without `hosts` matches every host. `kryptcode check` warns about it.
 
 Paths with `..`, `//`, or encoded (also double-encoded) slashes and dots are refused before any rule runs, with `400` and reason `ambiguous_path`. That stops a path from matching one rule here and meaning something else at the server. A method that is not all upper case (`delete`) is refused with `400` and reason `bad_method`.
 
-Many servers treat other spellings of a path as the same resource (GitHub ignores case in owner and repository names). So `deny` and `ask` rules match paths without regard to case, with or without a trailing slash, and with `;parameters` in a segment ignored: `deny DELETE /repos/acme/prod` also catches `/repos/acme/Prod/`. `allow` rules match exactly as written, so this can only make a decision stricter.
+Many servers treat other spellings of a path as the same resource (GitHub ignores case in owner and repository names). So `deny` and `ask` rules match paths without regard to case, with or without a trailing slash, and with `;parameters` in a segment ignored: `deny DELETE /repos/acme/prod` also catches `/repos/acme/Prod/`. `allow` rules match exactly as written, so this can only make a decision stricter. A method named in `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` or `?_method=` must pass the rules too.
+
+Method rules only see HTTP methods. GraphQL APIs do everything with `POST` to one path (GitHub's `/graphql` can delete branches, issues and projects), so cover that path with its own rule, for example `ask` on `/graphql`.
 
 ## Hosts no rule allows
 

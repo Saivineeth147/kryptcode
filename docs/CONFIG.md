@@ -128,7 +128,9 @@ rules:
 
 For HTTPS, KryptCode refuses the connection to a host straight away when no rule could allow or ask for it. Paths and methods are checked on each request inside.
 
-Many servers treat other spellings of a path as the same resource (GitHub ignores case in owner and repository names, for example). So `deny` and `ask` rules match paths loosely: without regard to case, with or without a trailing slash, and with any `;parameters` in a segment ignored. `deny DELETE /repos/acme/prod` also catches `/repos/acme/Prod/` and `/repos/acme/prod;x`. `allow` rules match the path exactly as written, so loose matching can only make a decision stricter. A request whose method is not all upper case (`delete`) is refused with `bad_method`, since some servers accept it as `DELETE`.
+Many servers treat other spellings of a path as the same resource (GitHub ignores case in owner and repository names, for example). So `deny` and `ask` rules match paths loosely: without regard to case, with or without a trailing slash, and with any `;parameters` in a segment ignored. `deny DELETE /repos/acme/prod` also catches `/repos/acme/Prod/` and `/repos/acme/prod;x`. `allow` rules match the path exactly as written, so loose matching can only make a decision stricter. A request whose method is not all upper case (`delete`) is refused with `bad_method`, since some servers accept it as `DELETE`. A request that names another method in `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` or a `_method` query parameter (Google APIs and many web frameworks run that method instead) must pass the rules as that method too; the stricter result wins.
+
+Method rules only see HTTP methods. APIs that do everything through one endpoint, such as GraphQL (GitHub's `POST /graphql` can delete branches, issues and projects), need a path rule for that endpoint, for example `ask` on `/graphql`.
 
 ### Host patterns
 

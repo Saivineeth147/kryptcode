@@ -48,6 +48,13 @@ rules:                         # first match wins
     hosts: [api.github.com]
     methods: [DELETE]
     action: deny
+  # Method rules do not cover GitHub's GraphQL API, where deletes are POSTs
+  # to /graphql. To have those asked (or refused), uncomment this; the gh
+  # CLI uses GraphQL for many ordinary commands, so expect more questions.
+  # - name: github-graphql
+  #   hosts: [api.github.com]
+  #   paths: ["/graphql"]
+  #   action: ask
   - name: github
     hosts: [api.github.com, uploads.github.com, github.com, codeload.github.com, raw.githubusercontent.com, objects.githubusercontent.com]
     action: allow

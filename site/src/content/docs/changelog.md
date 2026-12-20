@@ -28,6 +28,13 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - A sign-in to an MCP server that issues no refresh token is picked up without a restart once the server refuses the old token.
 - On Ctrl-C or SIGTERM, open requests (also inside HTTPS tunnels) get up to 5 seconds to finish and are audited; an `ask` still waiting is refused and audited.
 
+- MCP tool calls with nested objects followed by more keys (as Claude Code and Codex send) were refused by the duplicate-key check added above; fixed.
+- `exec` passes Ctrl-C handling to the agent unchanged (an ignored SIGINT was inherited by shell and Python agents) and passes SIGTERM and SIGHUP on to it.
+- Requests that name another method in `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` or `?_method=` are checked against the rules as that method too.
+- A response cut off midway (by the server, the agent, or shutdown) is now written to the audit log, noted `response_cut_off`; at the end of the shutdown grace time open tunnels are closed and the requests in them audited.
+- `kryptcode login` no longer crashes on a malformed `WWW-Authenticate` header from an MCP server, and reads its parameters per RFC 9110.
+- Echoed secrets with punctuation are also caught as HTML entities and in fully percent-encoded forms.
+
 ### Security
 
 - Minimum Go raised to 1.27.5 (older go commands fetch it), since earlier releases have known flaws in the HTTP, TLS and certificate code KryptCode uses; the Docker image builds on Go 1.27.5 and both base images are pinned by digest.
