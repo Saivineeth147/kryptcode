@@ -35,7 +35,7 @@ oauth:
 | GitHub App user tokens | yes, 8-hour access tokens, 6-month refresh tokens | yes | no (GitHub Apps use app permissions, not scopes) | no |
 | Google | yes | no | yes (RFC 6749 section 6) | refresh-token binding at the token endpoint |
 | Slack (token rotation on) | yes, 12-hour access tokens | yes | no | no (no preset yet; `provider: generic` may work, untested) |
-| Keycloak, Okta, Auth0, Ory, atproto | yes | varies | yes | yes |
+| Other standards-based servers | usually | varies | usually | varies; check the server's documentation |
 
 Where a provider cannot narrow scopes, KryptCode's own rules (hosts, paths, methods per agent) are the down-scoping, and `kryptcode check` says so.
 

@@ -87,9 +87,8 @@ Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP address
 |---|---|
 | Host with no allow rule | Tunnel refused before any TLS |
 | Path or method a rule denies | `403`, reason `policy` |
-| Placeholder sent to a host its secret is not bound to | passed on unchanged (it is worthless) and noted in the audit log; with `unbound_placeholder: deny`, `403`, reason `placeholder_for_other_host` |
-| Placeholder in a body, query, path or header the secret is not allowed in | `403`, reason `placeholder_not_allowed_here` |
-| Placeholder over plain HTTP | `403`, reason `secret_over_plain_http` |
+| Placeholder sent to a host its secret is not bound to, in a part of the request the secret is not allowed in, or over plain HTTP | never swapped: passed on unchanged (a placeholder is worthless) and noted in the audit log. With `unbound_placeholder: deny`, `403` with reason `placeholder_for_other_host`, `placeholder_not_allowed_here` or `secret_over_plain_http` |
+| MCP tool call that the tool rules deny | never reaches the server; the agent gets a tool error it can read |
 | Paths with `..`, `//`, or encoded (or double-encoded) slashes and dots | `400`, reason `ambiguous_path` |
 | `Host` header or TLS name that differs from the tunnel's host | refused |
 | A response KryptCode cannot read (unknown compression) on a request that carried a secret | `502`, fails closed |
@@ -105,7 +104,7 @@ KryptCode never follows redirects itself, so a `302` to another site goes back t
 
 ## Know the limits
 
-KryptCode keeps secrets out of what the agent reads and sends through its normal tools. It is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read KryptCode's files and process environment. For hard isolation, run KryptCode as a different OS user or in a container, and run the agent in a sandbox whose only way out is KryptCode. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+KryptCode keeps secrets out of what the agent reads and sends through its normal tools. It is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read KryptCode's files and process environment. For hard isolation, run KryptCode as a different OS user or in a container, and run the agent in a sandbox whose only way out is KryptCode. Traffic to `localhost` does not go through KryptCode, so local services and local (stdin and stdout) MCP servers are not covered. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ## Roadmap
 

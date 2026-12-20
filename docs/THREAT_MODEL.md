@@ -18,6 +18,7 @@ An AI agent reads untrusted text all day: issues, READMEs, web pages, tool outpu
 - **Data exfiltration through allowed hosts.** If you allow a host where the agent can write content (a GitHub repo, a paste site), the agent can still send your code or other data there. Narrow rules with paths and methods.
 - **Secrets in forms KryptCode does not recognize.** Responses are scanned for the raw value and its URL- and JSON-escaped forms. A server that returns the secret base64-encoded, hashed, split across fields, or compressed inside the body (for example a zip) gets past redaction.
 - **Local MCP servers** (subprocess over stdin and stdout) are not seen by KryptCode. MCP methods other than `tools/call`, and requests the server sends to the client, are not covered by tool rules.
+- **Localhost traffic.** Agents are told not to use the proxy for `localhost`, `127.0.0.1` and `::1`, so local services, including MCP servers listening on localhost, are reached directly.
 - **WebSocket frames** are passed through unread after the upgrade request is checked.
 - **Request trailers** are not scanned.
 - **DNS.** Rules match host names, not the addresses they resolve to. An allowed name that resolves to a private address will be reached.
