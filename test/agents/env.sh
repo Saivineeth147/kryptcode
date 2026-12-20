@@ -24,8 +24,15 @@ esac
 # runs CMD with only those variables. Use "${ENV0[@]}" where a function cannot go (nohup).
 ENV0=(env -i)
 if [ "$LAB_OS" = windows ]; then
-  ENV0=(env -i SYSTEMROOT="$SYSTEMROOT" WINDIR="$WINDIR" COMSPEC="$COMSPEC" PATHEXT="$PATHEXT" TEMP="$TEMP" TMP="$TMP"
-        USERPROFILE="$USERPROFILE" APPDATA="$APPDATA" LOCALAPPDATA="$LOCALAPPDATA" PROGRAMDATA="$PROGRAMDATA")
+  # Git Bash keeps Windows' own spelling of some names (ProgramData, SystemRoot), so match any case
+  while IFS= read -r kv; do
+    case "${kv%%=*}" in
+      [Ss][Yy][Ss][Tt][Ee][Mm][Rr][Oo][Oo][Tt]|[Ww][Ii][Nn][Dd][Ii][Rr]|[Cc][Oo][Mm][Ss][Pp][Ee][Cc]|[Pp][Aa][Tt][Hh][Ee][Xx][Tt]|\
+      [Tt][Ee][Mm][Pp]|[Tt][Mm][Pp]|[Uu][Ss][Ee][Rr][Pp][Rr][Oo][Ff][Ii][Ll][Ee]|[Aa][Pp][Pp][Dd][Aa][Tt][Aa]|\
+      [Ll][Oo][Cc][Aa][Ll][Aa][Pp][Pp][Dd][Aa][Tt][Aa]|[Pp][Rr][Oo][Gg][Rr][Aa][Mm][Dd][Aa][Tt][Aa]|CURL_HOME) ENV0+=("$kv") ;;
+    esac
+  done < <(env | grep -E '^[A-Za-z_][A-Za-z0-9_]*=')
+  ENV0+=(MSYS2_ARG_CONV_EXCL="path=")  # Git Bash rewrites "path=/x" arguments to native programs into C:/...
 fi
 clean_env() { "${ENV0[@]}" "$@"; }
 calc() { python3 -c 'import sys; v = eval(sys.argv[1], {}); print(int(v) if isinstance(v, bool) else round(v, 3))' "$1"; }  # no bc in Git Bash

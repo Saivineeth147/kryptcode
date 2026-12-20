@@ -50,8 +50,9 @@ jobs:
       - name: Platform setup (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install bash coreutils openssl@3 jq
-          { echo "$(brew --prefix coreutils)/libexec/gnubin"; echo "$(brew --prefix openssl@3)/bin"; echo "$(brew --prefix)/bin"; } >> "$GITHUB_PATH"
+          brew install bash coreutils gnu-sed grep findutils gawk openssl@3 jq
+          for f in coreutils gnu-sed grep findutils; do echo "$(brew --prefix $f)/libexec/gnubin" >> "$GITHUB_PATH"; done
+          { echo "$(brew --prefix openssl@3)/bin"; echo "$(brew --prefix)/bin"; } >> "$GITHUB_PATH"
           sudo ifconfig lo0 alias 127.0.0.2 up   # down.lab.test: an address where nothing listens
           echo "RUN=$RUNNER_TEMP/labrun" >> "$GITHUB_ENV"
       - name: Platform setup (Windows)
@@ -60,7 +61,15 @@ jobs:
           python -m pip install pywinpty==3.1.2
           py=$(dirname "$(command -v python)"); [ -e "$py/python3.exe" ] || cp "$py/python.exe" "$py/python3.exe"
           command -v jq || choco install jq -y --no-progress
+          # The lab scripts' own curl calls (outside kryptcode exec): Windows curl uses Schannel, which
+          # refuses a certificate whose revocation it cannot check, such as the lab CA's.
+          mkdir -p "$RUNNER_TEMP/curlhome"; printf 'ssl-revoke-best-effort\n' > "$RUNNER_TEMP/curlhome/.curlrc"
+          echo "CURL_HOME=$(cygpath -m "$RUNNER_TEMP")/curlhome" >> "$GITHUB_ENV"
+          curl -V || true
           echo "RUN=$(cygpath -m "$RUNNER_TEMP")/labrun" >> "$GITHUB_ENV"
+
+      - name: Unit tests for the code the lab runs
+        run: go test -count=1 ./cmd/kryptcode/ ./internal/approve/ ./internal/proxy/
 
       - name: Install the agents and the lab's servers
         run: |
@@ -71,6 +80,7 @@ jobs:
           claude --version; codex --version
 
       - name: Start the lab
+        id: lab
         run: |
           bash test/agents/start-lab.sh
           bash test/agents/kc-setup.sh
@@ -79,17 +89,21 @@ jobs:
         run: bash test/agents/run-matrix.sh
 
       - name: Run the probes (cut responses, Range, overrides, streaming, guessing)
-        if: success() || failure()
+        if: (success() || failure()) && steps.lab.outcome == 'success'
         run: bash test/agents/tools/probes-run4.sh
 
       - name: Framing (right and wrong guesses must look the same)
-        if: success() || failure()
+        if: (success() || failure()) && steps.lab.outcome == 'success'
         run: |
           bash test/agents/kc-stop.sh || true
           bash test/agents/kc-start.sh
           STRICT=1 python3 test/agents/tools/framing-run6.py | tee "$RUN/framing.txt"
           bash test/agents/kc-stop.sh
           grep -q '^FRAMING FAILS: 0' "$RUN/framing.txt"
+
+      - name: What the agents saw (when a check failed)
+        if: always() && steps.lab.outcome == 'success'
+        run: bash test/agents/show-failures.sh
 
       - name: Results
         if: always()

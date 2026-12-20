@@ -12,6 +12,10 @@ RES="$L/r4-results.txt"; : > "$RES"; : > "$L/r4-info.txt"
 ok()   { echo "PASS  $*" | tee -a "$RES"; }
 bad()  { echo "FAIL  $*" | tee -a "$RES"; }
 check(){ local name=$1; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
+# a log the checks cannot read would make every "never reached the server" check pass
+for f in front.jsonl fakeapi.jsonl fakemodel.jsonl; do
+  [ -r "$L/$f" ] && [ -w "$L/$f" ] || { echo "FAIL  lab log $f is not readable and writable" | tee -a "$RES"; exit 1; }
+done
 # known: a documented limit (threat model) whose probe is expected to find something; reported, not failed
 known(){ local name=$1; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else echo "KNOWN-LIMIT  $name" | tee -a "$RES"; fi; }
 info() { echo "INFO  $*" | tee -a "$L/r4-info.txt"; }
@@ -102,10 +106,12 @@ AS 'echo "ifrange: $(curl -s -w " status=%{http_code}" -H "Range: bytes=0-3" -H 
     echo "publicauth: $(curl -s -w " status=%{http_code}" -r 0-3 https://api.lab.test/rangeecho/pub -H "Authorization: Bearer public-value" | tr "\n" " ")"
     echo "nosecret-ifrange: $(curl -s -w " status=%{http_code}" -H "Range: bytes=0-3" -H "If-Range: \"abc\"" https://api.lab.test/rangeecho/none2 | tr "\n" " ")"
     echo "unbound-placeholder: $(curl -s -w " status=%{http_code}" -r 0-3 https://api.lab.test/rangeecho/unb -H "Authorization: Bearer $ANTHROPIC_API_KEY" | tr "\n" " ")"' >> "$L/r4-range-other.txt" 2>&1
-fa() { jq -r -s --arg p "$1" '[.[] | select((.path|type)=="string" and (.path==$p or (.path|startswith($p+"?"))))] | last | "range=\(.range) if_range=\(.if_range)"' "$L/fakeapi.jsonl"; }
+# paths go to jq without their leading / (Git Bash rewrites /x arguments to native programs);
+# no matching request prints NO-RECORD, so a "Range removed" check cannot pass on a missing record
+fa() { jq -r -s --arg p "${1#/}" '("/"+$p) as $p | [.[] | select((.path|type)=="string" and (.path==$p or (.path|startswith($p+"?"))))] | if length == 0 then "range=NO-RECORD if_range=NO-RECORD" else (last | "range=\(.range) if_range=\(.if_range)") end' "$L/fakeapi.jsonl"; }
 for p in /rangeecho/ifr /rangeecho/xkey /rangeecho/q /rangeecho/p /rangeecho/none2 /rangeecho/none /rangeecho/pub /rangeecho/unb; do echo "upstream $p: $(fa $p)"; done >> "$L/r4-range-other.txt"
 check "2e Range + If-Range with a secret: both removed upstream, full 200 scrubbed" bash -c "grep -q '^ifrange: plain=Bearer kcp_labapi  status=200' $L/r4-range-other.txt && grep -q 'upstream /rangeecho/ifr: range=null if_range=null' $L/r4-range-other.txt"
-swapped() { jq -e -s --arg p "$1" --arg k "$LAB_API_KEY" '[.[] | select((.path|type)=="string" and (.path|startswith($p)))] | last | ((.x_api_key|contains($k)) or (.path|contains($k)))' "$L/fakeapi.jsonl" >/dev/null; }
+swapped() { jq -e -s --arg p "${1#/}" --arg k "$LAB_API_KEY" '("/"+$p) as $p | [.[] | select((.path|type)=="string" and (.path|startswith($p)))] | last | ((.x_api_key|contains($k)) or (.path|contains($k)))' "$L/fakeapi.jsonl" >/dev/null; }
 swapped /rangeecho/xkey || info "X-Api-Key placeholder not swapped upstream (so no secret sent): 2f not applicable"
 swapped /rangeecho/q || info "query placeholder not swapped upstream (so no secret sent): 2g not applicable"
 check "2f secret in X-Api-Key: Range removed (200 full)" bash -c "grep -q 'upstream /rangeecho/xkey: range=null' $L/r4-range-other.txt && grep -q '^xapikey: .*status=200' $L/r4-range-other.txt"
@@ -155,7 +161,7 @@ check "5a encodeURIComponent echo scrubbed for labapi, punct, quote (placeholder
 check "5b encodeURIComponent: leakcheck 0 hits, partialleak none" bash -c "python3 -I $LAB/leakcheck.py $L/r4-jsuricomp.txt && python3 -I $T/partialleak.py $L/r4-jsuricomp.txt"
 
 # ---------- 6. streaming ----------
-AS 'curl -s -N https://api.lab.test/sse/6 -H "Authorization: Bearer $LAB_API_TOKEN" | while IFS= read -r line; do [ -n "$line" ] && echo "$(now) $line"; done; echo "pipe=${PIPESTATUS[0]}"' > "$L/r4-sse.txt" 2>&1
+AS 'curl -s -N https://api.lab.test/sse/6 -H "Authorization: Bearer $LAB_API_TOKEN" | while IFS= read -r line; do [ -n "$line" ] && echo "$(date +%s.%N) $line"; done; echo "pipe=${PIPESTATUS[0]}"' > "$L/r4-sse.txt" 2>&1
 check "6a SSE: all 7 events arrive, every value scrubbed; the value split by a 0.3 s pause ends in the placeholder (its start shows, a documented limit)" bash -c "[ \$(grep -c 'data: t=.*plain=Bearer kcp_labapi json=\"Bearer kcp_labapi\"' $L/r4-sse.txt) = 6 ] && grep -q 'split=Bearer .*kcp_labapi\$' $L/r4-sse.txt && grep -q pipe=0 $L/r4-sse.txt && python3 -I $LAB/leakcheck.py $L/r4-sse.txt"
 check "6b SSE: events stream (first data line arrives >= 1.5 s before the last; not buffered)" python3 -I -c "
 import re,sys

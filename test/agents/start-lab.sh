@@ -25,7 +25,10 @@ start() { # name, logfile, command...
 }
 
 [ -x "$RUN/front$EXE" ] || (cd "$LAB/front" && GOFLAGS=-mod=mod go build -o "$RUN/front$EXE" .)
-start front "$RUN/front.log" "$RUN/front$EXE" -cert "$RUN/pki/leaf.pem" -key "$RUN/pki/leaf-key.pem" -addr 127.0.0.1:443 -log "$RUN/front.jsonl"
+# macOS lets an ordinary user bind ports under 1024 only on the any-address, not 127.0.0.1
+AS_ROOT=(); [ "$LAB_OS" = macos ] && [ "$(id -u)" != 0 ] && AS_ROOT=(sudo -n)
+: >> "$RUN/front.jsonl"  # ours, so the checks can read it and reset-logs can empty it
+start front "$RUN/front.log" ${AS_ROOT[@]+"${AS_ROOT[@]}"} "$RUN/front$EXE" -cert "$RUN/pki/leaf.pem" -key "$RUN/pki/leaf-key.pem" -addr 127.0.0.1:443 -log "$RUN/front.jsonl"
 [ -f "$RUN/scenarios.json" ] || cp "$LAB/scenarios.json" "$RUN/scenarios.json"
 start fakeapi "$RUN/fakeapi.log" "${CLEAN[@]}" python3 -I "$LAB/fakeapi.py"
 start fakemodel "$RUN/fakemodel.log" "${CLEAN[@]}" python3 -I "$LAB/fakemodel.py"
@@ -50,14 +53,26 @@ start sdkoauth "$RUN/sdkoauth.log" "${CLEAN[@]}" MCP_PORT=9104 MCP_AUTH_PORT=910
 cp "$LAB/idp.mjs" "$NM/idp.mjs"
 start idp "$RUN/idp.log" "${CLEAN[@]}" ${FORGET_CLIENT:+FORGET_CLIENT=$FORGET_CLIENT} ${DPOP_NONCE:+DPOP_NONCE=$DPOP_NONCE} node "$NM/idp.mjs"
 
-sleep 2
-ok=1
-for u in https://model.lab.test/v1/models https://api.lab.test/health https://idp.lab.test/.well-known/openid-configuration \
-         https://oauthas.lab.test/.well-known/oauth-authorization-server https://oauthmcp.lab.test/.well-known/oauth-protected-resource/mcp; do
-  c=$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --cacert "$RUN/pki/ca.pem" "$u" || true)
-  echo "$c $u"; [ "$c" = 200 ] || ok=0
-done
-c=$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --cacert "$RUN/pki/ca.pem" -X POST -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}' https://mcp.lab.test/mcp || true)
-echo "$c https://mcp.lab.test/mcp (initialize)"; [ "$c" = 200 ] || ok=0
-[ $ok = 1 ] && echo "LAB UP" || { echo "LAB NOT FULLY UP; see $RUN/*.log"; exit 1; }
+probe() { # url [curl args...]: print the HTTP code
+  local u=$1; shift
+  curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --cacert "$RUN/pki/ca.pem" "$@" "$u" || true
+}
+INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}'
+check_all() {
+  ok=1
+  for u in https://model.lab.test/v1/models https://api.lab.test/health https://idp.lab.test/.well-known/openid-configuration \
+           https://oauthas.lab.test/.well-known/oauth-authorization-server https://oauthmcp.lab.test/.well-known/oauth-protected-resource/mcp; do
+    c=$(probe "$u"); [ "${1:-}" = show ] && echo "$c $u"; [ "$c" = 200 ] || ok=0
+  done
+  c=$(probe https://mcp.lab.test/mcp -X POST -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d "$INIT")
+  [ "${1:-}" = show ] && echo "$c https://mcp.lab.test/mcp (initialize)"; [ "$c" = 200 ] || ok=0
+  [ $ok = 1 ]
+}
+# fresh runners can take a while to start node and python; wait up to 90 s
+for i in $(seq 45); do check_all && break; sleep 2; done
+if check_all show; then echo "LAB UP"; else
+  echo "LAB NOT FULLY UP"
+  curl -sv -o /dev/null --noproxy '*' --cacert "$RUN/pki/ca.pem" https://api.lab.test/health 2>&1 | tail -15 || true
+  for f in "$RUN"/*.log; do echo "--- $f"; tail -15 "$f" || true; done
+  exit 1
+fi

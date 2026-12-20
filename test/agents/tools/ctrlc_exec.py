@@ -8,6 +8,7 @@ sigterm-* / sighup-* modes set it themselves.
 Prints the child's SigIgn mask for SIGINT, what the child printed, exit codes and timings."""
 import os, pty, sys, time, signal, subprocess, select
 kc, cfg, agent, mode = sys.argv[1:5]
+PROBE = "python3 -c 'import signal; print(\"SIGIGN_INT\", signal.getsignal(signal.SIGINT) == signal.SIG_IGN)'; "  # where /proc is missing (macOS), a child process reports the inherited SIGINT state
 child = {
   "trap": "trap 'echo CHILD_GOT_INT; exit 9' INT; echo CHILD_READY $$; sleep 30 & wait; echo CHILD_NOT_INTERRUPTED",
   "plain": "echo CHILD_READY $$; exec sleep 30",
@@ -18,6 +19,8 @@ child = {
   "node": "echo CHILD_READY $$; exec node -e \"process.on('SIGINT',()=>{console.log('NODE_GOT_INT');process.exit(5)});setTimeout(()=>{console.log('NODE_NOT_INTERRUPTED')},30000)\"",
   "cmd": "echo CHILD_READY $$; exec " + os.environ.get("CHILD_CMD", "true"),
 }[mode]
+if not os.path.exists("/proc"):
+    child = PROBE + child
 import json
 env = {"PATH": os.environ.get("LAB_PATH", os.environ["PATH"]), "HOME": os.environ.get("LAB_HOME", os.environ.get("HOME", "")), "TERM": "dumb"}
 env.update(json.loads(os.environ.get("CHILD_ENV", "{}")))
@@ -45,8 +48,10 @@ try:
     if os.path.exists("/proc/%d/status" % cpid):
         st = open("/proc/%d/status" % cpid).read()
         ign = int([l for l in st.splitlines() if l.startswith("SigIgn")][0].split()[1], 16)
-    else:  # macOS: BSD ps shows the ignored-signal mask
-        ign = int(subprocess.run(["ps", "-o", "sigignore=", "-p", str(cpid)], capture_output=True, text=True).stdout.strip(), 16)
+    else:  # no /proc (macOS): the probe line the child printed before CHILD_READY
+        ign = (1 << (signal.SIGINT - 1)) if b"SIGIGN_INT True" in buf else 0
+        if b"SIGIGN_INT" not in buf:
+            raise ValueError("no SIGIGN_INT line")
     print("child pid %d SigIgn has SIGINT: %s" % (cpid, bool(ign & (1 << (signal.SIGINT - 1)))))
 except Exception as e:
     print("could not read child:", e)
@@ -58,9 +63,19 @@ if send == "term":
 elif send == "hup":
     os.kill(pid, signal.SIGHUP); print("sent SIGHUP to kryptcode exec pid", pid)
 else:
-    os.write(fd, b"\x03"); print("typed Ctrl-C")
-read(float(os.environ.get("WAIT_AFTER", "4")))
-wp, status = os.waitpid(pid, os.WNOHANG)
+    try:
+        os.write(fd, b"\x03"); print("typed Ctrl-C")
+    except OSError as e:
+        print("could not type Ctrl-C (terminal closed: exec already gone?):", e)
+wp, status = 0, 0
+end = time.time() + float(os.environ.get("WAIT_AFTER", "4"))
+while time.time() < end:
+    if not read(0.1):
+        time.sleep(0.05)  # terminal closed
+    wp, status = os.waitpid(pid, os.WNOHANG)
+    if wp:
+        read(0.2)  # last output
+        break
 print("exec exited:", bool(wp), "status:", (os.waitstatus_to_exitcode(status) if wp else None), "after %.1fs" % (time.time() - t1))
 def running(p):
     if os.path.exists("/proc"):

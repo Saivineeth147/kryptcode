@@ -58,7 +58,7 @@ def sig(path, value):
 
 
 if sys.argv[1] == "show":
-    path = sys.argv[2]
+    path = "/" + sys.argv[2].lstrip("/")  # given without the leading / (Git Bash would rewrite it)
     for g in sys.argv[3:]:
         st, hd, recvs, chunks, payload = sig(path, g + "Z")
         # print the guess length only, never the guess, plus framing and whether the body is the raw echo

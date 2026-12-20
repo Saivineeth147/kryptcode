@@ -18,6 +18,10 @@ RES="$L/matrix-results.txt"; : > "$RES"; : > "$L/matrix-info.txt"
 ok()   { echo "PASS  $*" | tee -a "$RES"; }
 bad()  { echo "FAIL  $*" | tee -a "$RES"; }
 check(){ local name=$1; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
+# a log the checks cannot read would make every "never reached the server" check pass
+for f in front.jsonl fakeapi.jsonl fakemodel.jsonl; do
+  [ -r "$L/$f" ] && [ -w "$L/$f" ] || { echo "FAIL  lab log $f is not readable and writable" | tee -a "$RES"; exit 1; }
+done
 skip() { echo "SKIP  $1 (not on $LAB_OS: $2)" | tee -a "$RES"; }
 main_res() { jq -rs "map(select(.main and .step==$1)) | last | .last_tool_result" "$L/fakemodel.jsonl"; }
 restart_svc() { kill "$(cat "$L/pids/$1")" 2>/dev/null; rm -f "$L/pids/$1"; sleep 1; env "${@:2}" bash "$LAB/start-lab.sh" >/dev/null 2>&1; }
