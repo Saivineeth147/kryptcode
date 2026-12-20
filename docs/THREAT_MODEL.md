@@ -24,4 +24,5 @@ An AI agent reads untrusted text all day: issues, READMEs, web pages, tool outpu
 - **DNS.** Rules match host names, not the addresses they resolve to. An allowed name that resolves to a private address will be reached.
 - **Bodies larger than the buffer limit with gzip or deflate** are forwarded without a swap (the placeholder stays a placeholder, which is safe but means the request will likely fail).
 - **HTTP/2 and HTTP/3 toward the agent.** The agent side speaks HTTP/1.1 inside the tunnel. Upstream uses HTTP/2 when the server offers it.
+- **What an agent can learn about the setup.** An agent with a valid token can ask the gateway's self-check host (`doctor.kryptcode.invalid`) which secrets it may use, their placeholders and the hosts they go to. It never returns a value. An agent already gets the placeholders in its environment.
 - **The CA.** Anyone who gets `~/.kryptcode/ca-key.pem` can impersonate any site to programs that trust the KryptCode CA. Trust the CA only in the agent's environment (which `kryptcode exec` does), not system-wide.

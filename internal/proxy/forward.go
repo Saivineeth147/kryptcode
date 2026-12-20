@@ -231,6 +231,10 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		s.deny(w, ev, http.StatusForbidden, "loop_to_kryptcode", "")
 		return
 	}
+	if tgt.host == DoctorHost {
+		s.serveDoctor(w, tgt, agent, ev)
+		return
+	}
 	cleaned, ok := policy.CleanPath(r.URL.Path, r.URL.EscapedPath())
 	if !ok {
 		s.deny(w, ev, http.StatusBadRequest, "ambiguous_path", "")

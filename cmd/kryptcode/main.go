@@ -5,10 +5,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -53,29 +55,72 @@ func versionString() string {
 	return version
 }
 
-const usage = `kryptcode: one local gateway for everything your AI agents do
+// commands lists every command for help output, in the order shown.
+var commands = []struct{ name, args, summary, example string }{
+	{"init", "", "create the local CA, agent tokens and a starter config", "kryptcode init"},
+	{"run", "", "start the gateway", "kryptcode run --approval-timeout 2m"},
+	{"check", "", "check the config and show what it allows", "kryptcode check"},
+	{"doctor", "", "check that the gateway is running and swaps secrets as configured", "kryptcode doctor --agent claude-code"},
+	{"env", "--agent NAME", "print shell exports for an agent", "eval \"$(kryptcode env --agent codex)\""},
+	{"exec", "--agent NAME -- CMD", "run an agent with KryptCode set up", "kryptcode exec --agent claude-code -- claude"},
+	{"login", "NAME", "sign in to an OAuth connection in your browser", "kryptcode login github"},
+	{"logout", "NAME", "forget an OAuth sign-in", "kryptcode logout github"},
+	{"ca", "", "show the CA file and fingerprint", "kryptcode ca"},
+	{"version", "", "print the version", "kryptcode version"},
+}
 
-Usage:
-  kryptcode init                       create the local CA, agent tokens and a starter config
-  kryptcode run                        start the gateway
-  kryptcode check                      check the config and show what it allows
-  kryptcode env --agent NAME           print shell exports for an agent
-  kryptcode exec --agent NAME -- CMD   run an agent with KryptCode set up
-  kryptcode login NAME                 sign in to an OAuth connection in your browser
-  kryptcode logout NAME                forget an OAuth sign-in
-  kryptcode ca                         show the CA file and fingerprint
-  kryptcode version
+func usageText() string {
+	var b strings.Builder
+	b.WriteString("kryptcode: one local gateway for everything your AI agents do\n\nUsage:\n")
+	for _, c := range commands {
+		left := strings.TrimSpace("kryptcode " + c.name + " " + c.args)
+		fmt.Fprintf(&b, "  %-38s %s\n", left, c.summary)
+	}
+	b.WriteString("\nFlags for every command:\n  --config PATH   config file (default $KRYPTCODE_CONFIG or ~/.kryptcode/kryptcode.yaml)\n")
+	b.WriteString("\nRun \"kryptcode help COMMAND\" for a command's flags and an example.\nDocs: https://kryptcode.com/docs\n")
+	return b.String()
+}
 
-Flags for every command:
-  --config PATH   config file (default $KRYPTCODE_CONFIG or ~/.kryptcode/kryptcode.yaml)
-`
+// suggest returns the known command closest to name, if it is a likely typo.
+func suggest(name string) string {
+	best, bestD := "", 3
+	for _, c := range commands {
+		if d := editDistance(name, c.name); d < bestD {
+			best, bestD = c.name, d
+		}
+	}
+	return best
+}
+
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, usageText())
 		os.Exit(2)
 	}
-	cmd, args := os.Args[1], os.Args[2:]
+	os.Exit(runMain(os.Args[1], os.Args[2:]))
+}
+
+func runMain(cmd string, args []string) int {
 	var err error
 	switch cmd {
 	case "init":
@@ -84,6 +129,8 @@ func main() {
 		err = cmdRun(args)
 	case "check":
 		err = cmdCheck(args)
+	case "doctor":
+		err = cmdDoctor(args)
 	case "env":
 		err = cmdEnv(args)
 	case "exec":
@@ -97,19 +144,28 @@ func main() {
 	case "version", "--version", "-v":
 		fmt.Println("kryptcode", versionString())
 	case "help", "--help", "-h":
-		fmt.Print(usage)
+		if len(args) > 0 && args[0] != "help" && args[0] != "version" {
+			// Same output as "kryptcode CMD --help".
+			return runMain(args[0], []string{"--help"})
+		}
+		fmt.Print(usageText())
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
-		os.Exit(2)
+		fmt.Fprintf(os.Stderr, "kryptcode: unknown command %q\n", cmd)
+		if s := suggest(cmd); s != "" {
+			fmt.Fprintf(os.Stderr, "Did you mean: kryptcode %s\n", s)
+		}
+		fmt.Fprint(os.Stderr, "Run \"kryptcode help\" for the list of commands.\n")
+		return 2
 	}
 	if err != nil {
 		var ee exitError
 		if errors.As(err, &ee) {
-			os.Exit(int(ee))
+			return int(ee)
 		}
 		fmt.Fprintln(os.Stderr, "kryptcode:", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 type exitError int
@@ -127,7 +183,45 @@ func defaultConfigPath() string {
 func flags(name string) (*flag.FlagSet, *string) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	p := fs.String("config", defaultConfigPath(), "config file")
+	fs.Usage = func() {
+		out := fs.Output()
+		for _, c := range commands {
+			if c.name == name {
+				fmt.Fprintf(out, "Usage: %s\n\n%s.\n\nFlags:\n", strings.TrimSpace("kryptcode "+name+" "+c.args), upperFirst(c.summary))
+				fs.PrintDefaults()
+				fmt.Fprintf(out, "\nExample:\n  %s\n", c.example)
+				return
+			}
+		}
+		fs.PrintDefaults()
+	}
 	return fs, p
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// parse parses a command's flags. --help prints the command's help to
+// stdout and exits 0; a bad flag prints the error and help to stderr and
+// exits 2.
+func parse(fs *flag.FlagSet, args []string) error {
+	var buf bytes.Buffer
+	fs.SetOutput(&buf)
+	err := fs.Parse(args)
+	fs.SetOutput(nil)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		_, _ = os.Stdout.Write(buf.Bytes())
+		return exitError(0)
+	case err != nil:
+		_, _ = os.Stderr.Write(buf.Bytes())
+		return exitError(2)
+	}
+	return nil
 }
 
 func load(path string) (*config.Config, error) {
@@ -156,7 +250,7 @@ func loadWith(path string, loader func(string, func(string) string) (*config.Con
 
 func cmdInit(args []string) error {
 	fs, path := flags("init")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	dir := filepath.Dir(*path)
@@ -204,96 +298,175 @@ Next:
   1. Edit the config: which secrets, which hosts.
   2. Start KryptCode with the real secrets in its own environment:
        GITHUB_TOKEN=... kryptcode run
-  3. In another terminal, start your agent through it:
+  3. In another terminal, check the setup:
+       kryptcode doctor
+  4. Start your agent through it:
        kryptcode exec --agent claude-code -- claude`)
 	return nil
 }
 
+// checkReport is what `kryptcode check` shows, also as JSON.
+type checkReport struct {
+	Config   string        `json:"config"`
+	Listen   string        `json:"listen"`
+	Default  string        `json:"default"`
+	AuditLog string        `json:"audit_log"`
+	Agents   []string      `json:"agents"`
+	Warnings []string      `json:"warnings"`
+	Secrets  []checkSecret `json:"secrets"`
+	OAuth    []checkSecret `json:"oauth"`
+	MCP      []checkMCP    `json:"mcp"`
+	Rules    []checkRule   `json:"rules"`
+}
+
+type checkSecret struct {
+	Name        string   `json:"name"`
+	Placeholder string   `json:"placeholder"`
+	Hosts       []string `json:"hosts"`
+	DPoP        string   `json:"dpop,omitempty"`
+	State       string   `json:"state,omitempty"`
+}
+
+type checkMCP struct {
+	Name       string      `json:"name"`
+	URL        string      `json:"url"`
+	Default    string      `json:"default"`
+	HideDenied bool        `json:"hide_denied"`
+	Tools      []checkRule `json:"tools"`
+}
+
+type checkRule struct {
+	Action  string   `json:"action"`
+	Name    string   `json:"name,omitempty"`
+	Hosts   []string `json:"hosts,omitempty"`
+	Tools   []string `json:"tools,omitempty"`
+	Methods []string `json:"methods,omitempty"`
+	Paths   []string `json:"paths,omitempty"`
+	Agents  []string `json:"agents,omitempty"`
+}
+
+func raws(hs []policy.HostPattern) []string {
+	out := make([]string, 0, len(hs))
+	for _, h := range hs {
+		out = append(out, h.Raw)
+	}
+	return out
+}
+
+func buildCheck(path string, c *config.Config) checkReport {
+	r := checkReport{
+		Config: path, Listen: c.Listen, Default: c.Policy.Default.String(), AuditLog: c.AuditLog,
+		Agents: []string{}, Warnings: append([]string{}, c.Warnings...), Secrets: []checkSecret{}, OAuth: []checkSecret{}, MCP: []checkMCP{}, Rules: []checkRule{},
+	}
+	for n := range c.Agents {
+		r.Agents = append(r.Agents, n)
+	}
+	sort.Strings(r.Agents)
+	for _, s := range c.Secrets.List() {
+		if !s.Dynamic {
+			r.Secrets = append(r.Secrets, checkSecret{Name: s.Name, Placeholder: s.Placeholder, Hosts: raws(s.Hosts)})
+		}
+	}
+	for _, o := range c.OAuth {
+		state := "signed in"
+		if _, err := oauth.LoadGrant(grantsDir(c), o.Name); err != nil {
+			state = "not signed in (kryptcode login " + o.Name + ")"
+			if !errors.Is(err, oauth.ErrNoGrant) {
+				state = err.Error()
+			}
+		}
+		r.OAuth = append(r.OAuth, checkSecret{Name: o.Name, Placeholder: o.Placeholder, Hosts: raws(o.ResourceHosts), DPoP: o.DPoP, State: state})
+	}
+	for _, m := range c.MCP {
+		cm := checkMCP{Name: m.Name, URL: m.URL, Default: m.Default.String(), HideDenied: m.HideDenied, Tools: []checkRule{}}
+		for _, t := range m.Rules {
+			cm.Tools = append(cm.Tools, checkRule{Action: t.Action.String(), Tools: t.Tools, Agents: t.Agents})
+		}
+		r.MCP = append(r.MCP, cm)
+	}
+	for _, p := range c.Policy.Rules {
+		r.Rules = append(r.Rules, checkRule{Action: p.Action.String(), Name: p.Name, Hosts: raws(p.Hosts), Methods: p.Methods, Paths: p.Paths, Agents: p.Agents})
+	}
+	return r
+}
+
 func cmdCheck(args []string) error {
 	fs, path := flags("check")
-	if err := fs.Parse(args); err != nil {
+	asJSON := fs.Bool("json", false, "print the result as JSON")
+	if err := parse(fs, args); err != nil {
 		return err
 	}
-	c, err := load(*path)
+	var c *config.Config
+	var err error
+	if *asJSON {
+		c, err = config.Load(*path, os.Getenv) // warnings go in the JSON, not stderr
+		if errors.Is(err, os.ErrNotExist) {
+			err = fmt.Errorf("no config at %s; run: kryptcode init", *path)
+		}
+	} else {
+		c, err = load(*path)
+	}
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Config OK: %s\n", *path)
-	fmt.Printf("Listen: %s   default: %s   audit log: %s\n", c.Listen, c.Policy.Default, c.AuditLog)
-	if len(c.Agents) > 0 {
-		var names []string
-		for n := range c.Agents {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		fmt.Printf("Agents: %s\n", strings.Join(names, ", "))
+	r := buildCheck(*path, c)
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(r)
+	}
+	fmt.Printf("Config OK: %s\n", r.Config)
+	fmt.Printf("Listen: %s   default: %s   audit log: %s\n", r.Listen, r.Default, r.AuditLog)
+	if len(r.Agents) > 0 {
+		fmt.Printf("Agents: %s\n", strings.Join(r.Agents, ", "))
 	}
 	fmt.Println("Secrets:")
-	for _, s := range c.Secrets.List() {
-		var hosts []string
-		for _, h := range s.Hosts {
-			hosts = append(hosts, h.Raw)
-		}
-		fmt.Printf("  %-14s placeholder %-28s only to %s\n", s.Name, s.Placeholder, strings.Join(hosts, ", "))
+	for _, s := range r.Secrets {
+		fmt.Printf("  %-14s placeholder %-28s only to %s\n", s.Name, s.Placeholder, strings.Join(s.Hosts, ", "))
 	}
-	if len(c.OAuth) > 0 {
+	if len(r.OAuth) > 0 {
 		fmt.Println("OAuth connections:")
-		for _, o := range c.OAuth {
-			var hosts []string
-			for _, h := range o.ResourceHosts {
-				hosts = append(hosts, h.Raw)
-			}
-			state := "signed in"
-			if _, err := oauth.LoadGrant(grantsDir(c), o.Name); err != nil {
-				state = "not signed in (kryptcode login " + o.Name + ")"
-				if !errors.Is(err, oauth.ErrNoGrant) {
-					state = err.Error()
-				}
-			}
-			fmt.Printf("  %-14s placeholder %-28s only to %s; dpop %s; %s\n", o.Name, o.Placeholder, strings.Join(hosts, ", "), o.DPoP, state)
+		for _, o := range r.OAuth {
+			fmt.Printf("  %-14s placeholder %-28s only to %s; dpop %s; %s\n", o.Name, o.Placeholder, strings.Join(o.Hosts, ", "), o.DPoP, o.State)
 		}
 	}
-	if len(c.MCP) > 0 {
+	if len(r.MCP) > 0 {
 		fmt.Println("MCP servers (tool rules, first match wins):")
-		for _, m := range c.MCP {
+		for _, m := range r.MCP {
 			hide := ""
 			if m.HideDenied {
 				hide = "; denied tools hidden from tool lists"
 			}
 			fmt.Printf("  %-14s %s; other tools: %s%s\n", m.Name, m.URL, m.Default, hide)
-			for _, r := range m.Rules {
+			for _, t := range m.Tools {
 				who := ""
-				if len(r.Agents) > 0 {
-					who = " for " + strings.Join(r.Agents, ",")
+				if len(t.Agents) > 0 {
+					who = " for " + strings.Join(t.Agents, ",")
 				}
-				fmt.Printf("    %-5s %s%s\n", r.Action, strings.Join(r.Tools, ", "), who)
+				fmt.Printf("    %-5s %s%s\n", t.Action, strings.Join(t.Tools, ", "), who)
 			}
 		}
 	}
 	fmt.Println("Rules (first match wins):")
-	for _, r := range c.Policy.Rules {
-		var hosts []string
-		for _, h := range r.Hosts {
-			hosts = append(hosts, h.Raw)
-		}
+	for _, p := range r.Rules {
 		extra := ""
-		if len(r.Methods) > 0 {
-			extra += " methods " + strings.Join(r.Methods, ",")
+		if len(p.Methods) > 0 {
+			extra += " methods " + strings.Join(p.Methods, ",")
 		}
-		if len(r.Paths) > 0 {
-			extra += " paths " + strings.Join(r.Paths, ",")
+		if len(p.Paths) > 0 {
+			extra += " paths " + strings.Join(p.Paths, ",")
 		}
-		if len(r.Agents) > 0 {
-			extra += " agents " + strings.Join(r.Agents, ",")
+		if len(p.Agents) > 0 {
+			extra += " agents " + strings.Join(p.Agents, ",")
 		}
-		fmt.Printf("  %-5s %-20s %s%s\n", r.Action, r.Name, strings.Join(hosts, ", "), extra)
+		fmt.Printf("  %-5s %-20s %s%s\n", p.Action, p.Name, strings.Join(p.Hosts, ", "), extra)
 	}
 	return nil
 }
 
 func cmdCA(args []string) error {
 	fs, path := flags("ca")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	dir := filepath.Dir(*path)
@@ -309,7 +482,7 @@ func cmdCA(args []string) error {
 func cmdRun(args []string) error {
 	fs, path := flags("run")
 	wait := fs.Duration("approval-timeout", time.Minute, "how long an ask rule waits for an answer before refusing")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	c, err := load(*path)
@@ -366,7 +539,7 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 		return nil, fmt.Errorf("no CA yet; run: kryptcode init")
 	}
 	bundle := filepath.Join(dir, "ca-bundle.pem")
-	u := &url.URL{Scheme: "http", Host: c.Listen}
+	u := &url.URL{Scheme: "http", Host: dialAddr(c.Listen)}
 	if ag.Token != "" {
 		u.User = url.UserPassword(agent, ag.Token)
 	} else {
@@ -391,6 +564,22 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 		}
 	}
 	return env, nil
+}
+
+// dialAddr turns the listen address into one a local client can connect to:
+// an empty or unspecified host (":8787", "0.0.0.0:8787") becomes loopback.
+func dialAddr(listen string) string {
+	h, p, err := net.SplitHostPort(listen)
+	if err != nil {
+		return listen
+	}
+	switch ip := net.ParseIP(h); {
+	case h == "" || (ip != nil && ip.To4() != nil && ip.IsUnspecified()):
+		h = "127.0.0.1"
+	case ip != nil && ip.IsUnspecified():
+		h = "::1"
+	}
+	return net.JoinHostPort(h, p)
 }
 
 func isTerminal(f *os.File) bool {
@@ -423,7 +612,7 @@ func hasAsk(c *config.Config) bool {
 func cmdEnv(args []string) error {
 	fs, path := flags("env")
 	agent := fs.String("agent", "", "agent name from the config")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	if *agent == "" {
@@ -451,11 +640,16 @@ func cmdEnv(args []string) error {
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // childEnv is the current environment with the agent settings applied and
-// every real secret removed, so the agent cannot read one from its own
-// environment.
+// KryptCode's own credentials removed: every from_env secret, agent token and
+// OAuth client secret variable, and any variable holding a secret value that
+// was loaded. (env and exec do not read from_file values, so a copy of one in
+// an unrelated variable is not found.)
 func childEnv(c *config.Config, set map[string]string) []string {
 	secretVals := map[string]bool{}
 	fromEnv := map[string]bool{}
+	for _, k := range c.PrivateEnv {
+		fromEnv[k] = true
+	}
 	for _, s := range c.Secrets.List() {
 		if len(s.Value) > 0 {
 			secretVals[string(s.Value)] = true
@@ -485,7 +679,7 @@ func childEnv(c *config.Config, set map[string]string) []string {
 func cmdExec(args []string) error {
 	fs, path := flags("exec")
 	agent := fs.String("agent", "", "agent name from the config")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	rest := fs.Args()
@@ -527,7 +721,7 @@ func findConn(c *config.Config, name string) (*config.OAuthConn, error) {
 
 func cmdLogin(args []string) error {
 	fs, path := flags("login")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
@@ -593,7 +787,7 @@ func mcpLogin(ctx context.Context, oc *config.OAuthConn, lp *oauth.LoginParams) 
 
 func cmdLogout(args []string) error {
 	fs, path := flags("logout")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {

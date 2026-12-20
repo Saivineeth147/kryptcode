@@ -98,7 +98,11 @@ type Config struct {
 	Secrets              *secrets.Store
 	OAuth                []OAuthConn
 	MCP                  []mcp.Server
-	Warnings             []string
+	// PrivateEnv names environment variables that hold credentials for
+	// KryptCode itself (secrets, agent tokens, OAuth client secrets), which
+	// agents must not inherit.
+	PrivateEnv []string
+	Warnings   []string
 
 	// agentSide: loaded for an agent's environment, without real secrets.
 	agentSide bool
@@ -238,6 +242,7 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 		case a.TokenEnv != "" && a.TokenFile != "":
 			bad("%s: use token_env or token_file, not both", where)
 		case a.TokenEnv != "":
+			c.PrivateEnv = append(c.PrivateEnv, a.TokenEnv)
 			ag.Token = getenv(a.TokenEnv)
 			if ag.Token == "" {
 				bad("%s: environment variable %s is not set", where, a.TokenEnv)
@@ -393,6 +398,21 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 		if len(list[i].Value) > 0 && bytes.Contains(list[i].Value, []byte(list[i].Placeholder)) {
 			bad("secret %q's value contains its own placeholder", list[i].Name)
 		}
+	}
+	exported := map[string]string{}
+	for _, sec := range list {
+		for _, e := range sec.ExportAs {
+			if other, dup := exported[e]; dup && other != sec.Name {
+				bad("%q and %q both export %s; an agent would get only one of them", other, sec.Name, e)
+			}
+			exported[e] = sec.Name
+		}
+	}
+	if !c.RequireAgentAuth {
+		c.Warnings = append(c.Warnings, "require_agent_auth is off, so any program on this machine that finds the gateway can use the rules and secrets of agent \"unknown\" (and any agent without a token)")
+	}
+	if c.RequireAgentAuth && len(c.Agents) == 0 {
+		bad("require_agent_auth is on but no agents are listed, so every request would be refused")
 	}
 	c.Secrets = secrets.NewStore(list)
 

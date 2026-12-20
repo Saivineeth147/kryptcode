@@ -23,13 +23,30 @@ KryptCode sits between your agents and the internet. Agents only ever hold place
 
 ## Quick start
 
+About five minutes. You need Go 1.22 or newer and a GitHub token to try it with.
+
 ```sh
 go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
 
 kryptcode init                      # local CA, agent tokens, starter config in ~/.kryptcode
 GITHUB_TOKEN=ghp_... kryptcode run  # the real secret lives only in KryptCode's environment
+```
 
-# in another terminal
+In another terminal, check the setup, then see the swap happen:
+
+```sh
+kryptcode doctor                    # gateway up, tokens accepted, CA works, secrets loaded
+
+kryptcode exec --agent claude-code -- sh -c 'echo $GITHUB_TOKEN; curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user'
+# kcp_github    the agent only ever sees the placeholder
+# 200           GitHub got the real token
+
+tail -n 1 ~/.kryptcode/audit.jsonl  # one line per decision; secrets are never written
+```
+
+Now start your agent the same way:
+
+```sh
 kryptcode exec --agent claude-code -- claude
 ```
 
@@ -41,11 +58,7 @@ For OAuth services, add a connection to the config (see [docs/OAUTH.md](docs/OAU
 kryptcode login github   # opens your browser; the refresh token stays in ~/.kryptcode
 ```
 
-Check what your config allows at any time:
-
-```sh
-kryptcode check
-```
+`kryptcode check` shows what your config allows. If something does not work, see [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). To remove KryptCode, see [docs/UNINSTALL.md](docs/UNINSTALL.md).
 
 ## Config
 

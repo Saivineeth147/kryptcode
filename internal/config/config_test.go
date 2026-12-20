@@ -135,6 +135,21 @@ rules:
 		"upstream_proxy": `
 upstream_proxy: "socks5://x:1"`,
 		"config is empty": ``,
+		"both export GITHUB_TOKEN": `
+secrets:
+  - name: a
+    from_env: GH
+    hosts: [api.github.com]
+    export_as: [GITHUB_TOKEN]
+  - name: b
+    from_env: TOK
+    hosts: [example.com]
+    export_as: [GITHUB_TOKEN]`,
+		"no agents are listed": `
+require_agent_auth: true
+rules:
+  - hosts: [example.com]
+    action: allow`,
 	}
 	for want, y := range cases {
 		_, err := Parse([]byte(y), "/tmp", goodEnv)

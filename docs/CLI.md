@@ -1,0 +1,302 @@
+# Command reference
+
+Every `kryptcode` command and flag. For the config file, see [CONFIG.md](CONFIG.md). If something does not work, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+```
+kryptcode COMMAND [FLAGS] [ARGS]
+```
+
+| Command | Purpose |
+|---|---|
+| [`init`](#init) | Create the local CA, agent tokens and a starter config |
+| [`run`](#run) | Start the gateway |
+| [`check`](#check) | Check the config and show what it allows |
+| [`doctor`](#doctor) | Check that the gateway is running and swaps secrets as configured |
+| [`env`](#env) | Print shell exports for an agent |
+| [`exec`](#exec) | Run an agent with KryptCode set up |
+| [`login`](#login) | Sign in to an OAuth connection in your browser |
+| [`logout`](#logout) | Forget an OAuth sign-in |
+| [`ca`](#ca) | Show the CA file and fingerprint |
+| [`version`](#version) | Print the version |
+| [`help`](#help) | Show help |
+
+## Flags in general
+
+- Every command except `version` and `help` takes `--config PATH`. The default is `$KRYPTCODE_CONFIG` if set, otherwise `~/.kryptcode/kryptcode.yaml`.
+- `-flag` and `--flag` are the same. A value can follow a space or `=` (`--agent codex` or `--agent=codex`).
+- Flags go before other arguments. In `kryptcode login github --config x.yaml`, `--config` is read as an argument, and the command fails.
+- `kryptcode COMMAND --help` (or `-h`) prints the command's usage, flags and an example, and exits 0.
+- Durations use Go syntax: `30s`, `2m`, `1h30m`.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. Also for `--help`, and for `run` stopped with Ctrl-C or SIGTERM. |
+| 1 | Error: config not found or invalid, missing `--agent`, wrong number of arguments, a failed `doctor` check, a sign-in that failed. The message is printed on stderr, starting with `kryptcode:`. |
+| 2 | Bad usage: no command, unknown command, or a flag the command does not know. |
+| other | `exec` returns the agent's own exit code. |
+
+A missing `--agent` and a wrong number of arguments return 1, not 2.
+
+## Which commands need the real secrets
+
+`run`, `check`, `login` and `logout` read the whole config, so every `from_env` and `from_file` secret, every agent token and every OAuth client setting (`client_id_env`, `client_secret_env`) must be available. Run them in the shell that holds the real secrets.
+
+`env`, `exec` and `doctor` run where the agent runs. They read placeholders and agent tokens, but not secret values or OAuth client credentials, so those variables do not need to be set there. Secrets written as `value:` in the config are still read.
+
+`init` and `ca` only use the config's folder.
+
+---
+
+## init
+
+Create the local CA, agent tokens and a starter config.
+
+```
+kryptcode init [--config PATH]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file to create. Everything else goes in the same folder. |
+
+In the config file's folder (created with mode 0700), `init`:
+
+- creates the CA (`ca.pem`, and `ca-key.pem` with mode 0600) if there is none, and writes `ca-bundle.pem` (system roots plus the KryptCode CA) every time;
+- writes the starter config (mode 0600) if the file does not exist, and leaves an existing one as it is;
+- writes a random token to `agents/claude-code.token`, `agents/codex.token`, `agents/opencode.token` and `agents/openclaw.token` (mode 0600), keeping any that exist.
+
+It is safe to run again. The CA is valid for 2 years.
+
+```sh
+kryptcode init
+kryptcode init --config ~/work/kryptcode/kryptcode.yaml
+```
+
+## run
+
+Start the gateway.
+
+```
+kryptcode run [--config PATH] [--approval-timeout DURATION]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+| `--approval-timeout` | `1m` | How long an `ask` rule waits for an answer before refusing. |
+
+`run` loads the config (warnings are printed on stderr), creates the CA if it is missing, opens the audit log and listens on `listen`. It prints the address, the CA fingerprint, the audit log path and the secret names on stderr.
+
+When a request matches an `ask` rule (a host rule or an MCP tool rule), `run` asks in its own terminal: `y` allows once, `a` allows the same thing until KryptCode stops, `n` or Enter refuses. No answer within `--approval-timeout` means refused. If stdin is not a terminal, every `ask` is refused, and `run` says so when it starts.
+
+Ctrl-C or SIGTERM stops it. Open requests get up to 5 seconds to finish. The exit code is then 0.
+
+```sh
+GITHUB_TOKEN=ghp_... kryptcode run
+kryptcode run --approval-timeout 2m
+```
+
+## check
+
+Check the config and show what it allows.
+
+```
+kryptcode check [--config PATH] [--json]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+| `--json` | off | Print the summary as JSON on stdout, with warnings in a `warnings` list instead of on stderr. |
+
+`check` lists every problem in the config at once and exits 1, or prints a summary and exits 0: listen address, default action, audit log path, agents, secrets with their placeholders and hosts, OAuth connections (and whether each is signed in), MCP servers with their tool rules, and host rules in the order they are applied. Warnings are printed on stderr with a `warning:` prefix and do not fail the check.
+
+```sh
+GITHUB_TOKEN=ghp_... kryptcode check
+GITHUB_TOKEN=ghp_... kryptcode check --json | jq '.rules'
+```
+
+## doctor
+
+Check that the gateway is running and swaps secrets as configured. Run it while `kryptcode run` is running.
+
+```
+kryptcode doctor [--config PATH] [--agent NAME] [--json] [--timeout DURATION]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+| `--agent` | every agent in the config | Check only this agent. With no agents in the config, the check runs as `unknown`. |
+| `--json` | `false` | Print the results as a JSON array of `{"name", "status", "detail", "fix"}`. |
+| `--timeout` | `5s` | How long to wait for the gateway, per request. |
+
+Checks, in order:
+
+1. `config`: the config loads. Each config warning is a `warn` line.
+2. `ca`: the CA file exists, is a PEM certificate and has not expired. `ca key` fails if the CA key is readable by other users (not checked on Windows).
+3. `gateway`: something answers at `listen` with the KryptCode health reply.
+4. `agent NAME`: a request sent through the gateway as that agent, with its token, over TLS from the KryptCode CA. The gateway answers this request itself; nothing leaves your machine.
+5. `secret NAME`: for each secret the agent may use, the running gateway has a value for it, or, for an OAuth connection, a saved sign-in exists.
+
+Each line is `ok`, `warn` or `FAIL`, with a `fix:` line where there is one. If the config does not load or the gateway does not answer, later checks are skipped; if the CA check fails, agent and secret checks are skipped. The exit code is 1 if any check fails; warnings do not change it.
+
+```sh
+kryptcode doctor
+kryptcode doctor --agent claude-code --json
+```
+
+## env
+
+Print shell exports for an agent.
+
+```
+kryptcode env --agent NAME [--config PATH]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--agent` | none (required) | Agent name from the config. If the config has no agents, any name is accepted and used as the agent's name. |
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+
+Prints one `export NAME='value'` line per variable in [Agent environment](#agent-environment), sorted by name. Fails if the agent is not in the config or there is no CA yet (run `kryptcode init`). The output holds the agent's token, so do not paste it into shared places.
+
+```sh
+eval "$(kryptcode env --agent codex)"
+```
+
+## exec
+
+Run an agent with KryptCode set up.
+
+```
+kryptcode exec --agent NAME [--config PATH] -- COMMAND [ARGS...]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--agent` | none (required) | Agent name from the config, as for `env`. |
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+
+Runs COMMAND with the current environment plus the variables in [Agent environment](#agent-environment). Before that it removes KryptCode's own credentials: every variable named by a secret's `from_env`, an agent's `token_env` or an OAuth connection's `client_secret_env`, and every variable whose value equals a secret value it has read (only `value:` secrets on this side). Stdin, stdout and stderr are the terminal's. Ctrl-C goes to the agent, not to `exec`.
+
+The exit code is the agent's. If COMMAND cannot be started, `exec` exits 1. If the agent is killed by a signal, the exit code is 255 on Linux and macOS.
+
+```sh
+kryptcode exec --agent claude-code -- claude
+kryptcode exec --agent codex -- codex
+```
+
+## login
+
+Sign in to an OAuth connection in your browser.
+
+```
+kryptcode login [--config PATH] NAME
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+
+NAME is an entry under `oauth:` in the config. `login` prints a link and tries to open it in your browser, then waits up to 5 minutes for the redirect to `http://127.0.0.1:PORT/callback` (PORT is `redirect_port`, or a free port). For `provider: mcp` it first finds the server's authorization server and registers a client, unless `client_id` is set. On success it saves the sign-in to `HOME/grants/NAME.json` (HOME is the config's `home`, default `~/.kryptcode`). Ctrl-C cancels. See [OAUTH.md](OAUTH.md) and [MCP.md](MCP.md).
+
+```sh
+kryptcode login github
+kryptcode login notion
+```
+
+## logout
+
+Forget an OAuth sign-in.
+
+```
+kryptcode logout [--config PATH] NAME
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+
+`logout` asks the provider to revoke the refresh token (or the access token, if there is no refresh token) at `revoke_url`, or at the revocation endpoint found when signing in to an MCP server. Then it deletes `HOME/grants/NAME.json`. If there is no revocation endpoint, it deletes the file and tells you to remove the app's access in the provider's settings. If revocation fails, it keeps the file so you can try again, and exits 1. A running `kryptcode run` keeps tokens it holds in memory until you restart it. If NAME is not signed in, `logout` says so and exits 0.
+
+```sh
+kryptcode logout github
+```
+
+## ca
+
+Show the CA file and fingerprint.
+
+```
+kryptcode ca [--config PATH]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | The CA is read from this file's folder. |
+
+Prints the CA certificate path, the CA bundle path (system roots plus the KryptCode CA), the certificate's SHA-256 fingerprint and its expiry date. Fails if there is no CA (run `kryptcode init`).
+
+```sh
+kryptcode ca
+```
+
+## version
+
+Print the version.
+
+```
+kryptcode version
+kryptcode --version
+kryptcode -v
+```
+
+Prints `kryptcode VERSION`. Other arguments are ignored.
+
+## help
+
+Show help.
+
+```
+kryptcode help [COMMAND]
+kryptcode --help
+kryptcode -h
+```
+
+With no COMMAND, prints the list of commands on stdout and exits 0. `kryptcode help COMMAND` is the same as `kryptcode COMMAND --help`. Running `kryptcode` with no command prints the list on stderr and exits 2.
+
+---
+
+## Environment variables
+
+Read by the CLI:
+
+| Variable | Used for |
+|---|---|
+| `KRYPTCODE_CONFIG` | Config file path when `--config` is not given. |
+| `HOME` | The home folder, for `~` in the default config path and in paths in the config. On Windows the default config path uses the user profile folder. |
+
+Read because the config names them (see [CONFIG.md](CONFIG.md)):
+
+| Config key | Read by |
+|---|---|
+| `secrets[].from_env` | `run`, `check`, `login`, `logout` |
+| `agents[].token_env` | every command that loads the config (all but `init`, `ca`, `version` and `help`) |
+| `oauth[].client_id_env`, `oauth[].client_secret_env` | `run`, `check`, `login`, `logout` |
+
+## Agent environment
+
+`env` prints these and `exec` sets them for the agent. `LISTEN` is the config's `listen`; `DIR` is the config file's folder.
+
+| Variable | Value |
+|---|---|
+| `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy` | `http://AGENT:TOKEN@LISTEN`, or `http://AGENT@LISTEN` for an agent without a token |
+| `NO_PROXY`, `no_proxy` | `localhost,127.0.0.1,::1` |
+| `NODE_EXTRA_CA_CERTS` | `DIR/ca.pem` |
+| `NODE_USE_ENV_PROXY` | `1` |
+| `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `CODEX_CA_CERTIFICATE` | `DIR/ca-bundle.pem` |
+| `KRYPTCODE_AGENT` | the agent name |
+| each name in a secret's or OAuth connection's `export_as` | that secret's placeholder |

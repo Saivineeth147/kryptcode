@@ -190,6 +190,7 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 			bad("%s: client_id is required", where)
 		}
 		if o.ClientSecretEnv != "" {
+			c.PrivateEnv = append(c.PrivateEnv, o.ClientSecretEnv)
 			oc.ClientSecret = getenv(o.ClientSecretEnv)
 			if oc.ClientSecret == "" && !c.agentSide {
 				bad("%s: environment variable %s is not set", where, o.ClientSecretEnv)

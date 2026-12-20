@@ -225,7 +225,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 		s.deny(w, ev, http.StatusForbidden, "loop_to_kryptcode", "")
 		return
 	}
-	if !s.cfg.Policy.HostReachable(agent, host, port) {
+	if !s.cfg.Policy.HostReachable(agent, host, port) && (host != DoctorHost || port != 443) {
 		s.deny(w, ev, http.StatusForbidden, "host_not_allowed", "")
 		return
 	}
