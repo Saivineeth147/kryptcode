@@ -21,7 +21,7 @@ What each one does once on:
 
 | Config | Runs on | Does |
 |---|---|---|
-| `ci.yml` | push to main, every PR | Tests with the race detector on Linux, macOS and Windows (Go oldstable, stable, and the go.mod minimum); format, vet, strict lint, staticcheck, dead code, govulncheck; 20-second fuzz of every target; cross-builds for 6 platforms |
+| `ci.yml` | push to main, every PR | Already on since Dec 20 (in `.github/workflows`, actions pinned). Tests with the race detector on Linux, macOS and Windows (Go stable, and the go.mod minimum on Linux); format, vet, strict lint, staticcheck, dead code, govulncheck; 20-second fuzz of every target; cross-builds for 6 platforms |
 | `codeql.yml` | push, PR, weekly | GitHub CodeQL security and quality queries for Go; findings appear in the Security tab and on PRs |
 | `scorecard.yml` | push to main, weekly | OpenSSF Scorecard; publishes the score for the README badge and uploads findings to the Security tab |
 | `dco.yml` | every PR | Fails if any commit lacks a `Signed-off-by` matching its author (bots exempt) |
