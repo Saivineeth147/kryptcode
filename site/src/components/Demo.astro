@@ -1,6 +1,8 @@
 ---
 // The recorded demo from docs/demo (copied to public/demo by scripts/sync-docs.mjs).
-// People who ask for reduced motion get the last frame as a still image.
+// The page shows the last frame as a still image, and the recording plays only
+// when the visitor presses Play: the animated SVG is large and slow to render on
+// phones, and nobody gets motion they did not ask for.
 const alt =
   'Terminal recording in three panes: KryptCode, a local test API, and an agent. ' +
   'The agent prints its DEMO_API_KEY and sees only the placeholder kcp_demo. ' +
@@ -9,23 +11,43 @@ const alt =
   'A DELETE waits until y is typed in the KryptCode pane. ' +
   'The audit log lines that follow contain no key.';
 ---
-<figure class="demo">
-  <picture>
-    <source srcset="/demo/kryptcode-demo.svg" media="(prefers-reduced-motion: no-preference)" type="image/svg+xml" />
-    <img src="/demo/kryptcode-demo-still.svg" width="1416" height="964" alt={alt} loading="lazy" decoding="async" />
-  </picture>
+<figure class="demo" data-demo>
+  <div class="frame">
+    <img src="/demo/kryptcode-demo-still.svg" data-still="/demo/kryptcode-demo-still.svg" data-anim="/demo/kryptcode-demo.svg" width="1416" height="964" alt={alt} loading="lazy" decoding="async" />
+    <button type="button" class="play" data-demo-play data-playing="false">
+      <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>
+      <svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" /></svg>
+      <span class="lbl">Play the recording</span>
+    </button>
+  </div>
   <figcaption>
     <span>Recorded against a local test API with a made-up key. The real key reaches only the test API; the agent sees <code>kcp_demo</code>.</span>
     <a href="/demo/kryptcode-demo.svg">Open full size</a>
   </figcaption>
 </figure>
 
+<script>
+  const fig = document.querySelector<HTMLElement>('[data-demo]');
+  const img = fig?.querySelector<HTMLImageElement>('img');
+  const btn = fig?.querySelector<HTMLButtonElement>('[data-demo-play]');
+  if (fig && img && btn) {
+    const lbl = btn.querySelector('.lbl');
+    btn.addEventListener('click', () => {
+      const playing = btn.dataset.playing === 'true';
+      img.loading = 'eager';
+      img.src = playing ? img.dataset.still! : img.dataset.anim!;
+      btn.dataset.playing = String(!playing);
+      if (lbl) lbl.textContent = playing ? 'Play the recording' : 'Stop the recording';
+    });
+  }
+</script>
+
 <style>
   .demo {
     margin: 0;
   }
-  picture {
-    display: block;
+  .frame {
+    position: relative;
     border-radius: 14px;
     overflow: hidden;
     border: 1px solid #222838;
@@ -36,6 +58,38 @@ const alt =
     display: block;
     width: 100%;
     height: auto;
+  }
+  .play {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 16px 0 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(11, 15, 20, 0.86);
+    color: #f4f4f5;
+    font: 600 14px var(--font);
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+  }
+  .play:hover {
+    border-color: #34d399;
+  }
+  .play svg {
+    width: 18px;
+    height: 18px;
+    color: #34d399;
+  }
+  .i-stop,
+  .play[data-playing='true'] .i-play {
+    display: none;
+  }
+  .play[data-playing='true'] .i-stop {
+    display: block;
   }
   figcaption {
     display: flex;
