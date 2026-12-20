@@ -166,6 +166,39 @@ func TestTimeoutCancelAndEOF(t *testing.T) {
 	}
 }
 
+// On Windows, Ctrl-C ends the console read too: input closing just before
+// shutdown starts is refused as stopping, not as "no terminal input".
+func TestInputEndsAsKryptCodeStops(t *testing.T) {
+	r := newRig(t, 10*time.Second)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	ch := r.ask(ctx, post)
+	r.waitFor("codex wants", 1)
+	r.in.Close()
+	time.Sleep(inputEndGrace / 3)
+	cancel(proxy.ErrShuttingDown)
+	got := <-ch
+	if got.ok || !errors.Is(got.err, context.Canceled) {
+		t.Fatalf("got %+v", got)
+	}
+	if !strings.Contains(r.out.String(), "KryptCode is stopping; refused") || strings.Contains(r.out.String(), "no terminal input") {
+		t.Fatalf("output:\n%s", r.out.String())
+	}
+
+	// input gone and nothing stopping: refused after the short wait
+	r = newRig(t, 10*time.Second)
+	r.in.Close()
+	start := time.Now()
+	if ok, err := r.tm.Approve(context.Background(), post); ok || err != nil {
+		t.Fatalf("closed input: %v %v", ok, err)
+	}
+	if d := time.Since(start); d < inputEndGrace || d > inputEndGrace+2*time.Second {
+		t.Fatalf("refused after %s", d)
+	}
+	if !strings.Contains(r.out.String(), "no terminal input; refused") {
+		t.Fatalf("output:\n%s", r.out.String())
+	}
+}
+
 func TestEarlyInputIsNotAnAnswer(t *testing.T) {
 	r := newRig(t, 200*time.Millisecond)
 	r.answer("y")

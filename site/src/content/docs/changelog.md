@@ -33,6 +33,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - Requests that name another method in `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` or `?_method=` are checked against the rules as that method too.
 - Windows: curl run by an agent did not trust the KryptCode CA, since Windows curl (Schannel) ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE` and cannot check revocation for its certificates. `env` and `exec` now set `CURL_HOME` to a curl config that names the CA bundle.
 - Windows: `run` did not stop on Ctrl-C, and an agent under `exec` did not get it, when the program that started them had turned Ctrl-C off (children inherit that). Both now turn it back on, as Go does for SIGINT on Unix.
+- Windows: Ctrl-C while an `ask` waited was refused as "no terminal input" instead of "KryptCode is stopping", since Ctrl-C also ends the console read. Both refuse; the audit reason is now `shutting_down` as on other systems.
 - A response cut off midway (by the server, the agent, or shutdown) is now written to the audit log, noted `response_cut_off`; at the end of the shutdown grace time open tunnels are closed and the requests in them audited.
 - `kryptcode login` no longer crashes on a malformed `WWW-Authenticate` header from an MCP server, and reads its parameters per RFC 9110.
 - Echoed secrets with punctuation are also caught as HTML entities and in fully percent-encoded forms, including `encodeURIComponent`.

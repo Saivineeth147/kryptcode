@@ -75,6 +75,13 @@ func (t *Terminal) Approve(ctx context.Context, rc *proxy.RequestContext) (bool,
 		select {
 		case line, ok := <-t.lines:
 			if !ok {
+				// On Windows, Ctrl-C also ends a pending read of the console, so
+				// the input can close just before KryptCode starts stopping.
+				select {
+				case <-ctx.Done():
+					return false, t.ended(ctx)
+				case <-time.After(inputEndGrace):
+				}
 				fmt.Fprintln(t.Out, "\n  no terminal input; refused")
 				return false, nil
 			}
@@ -98,14 +105,23 @@ func (t *Terminal) Approve(ctx context.Context, rc *proxy.RequestContext) (bool,
 			fmt.Fprintln(t.Out, "\n  no answer; refused")
 			return false, nil
 		case <-ctx.Done():
-			if errors.Is(context.Cause(ctx), proxy.ErrShuttingDown) {
-				fmt.Fprintln(t.Out, "\n  KryptCode is stopping; refused")
-			} else {
-				fmt.Fprintln(t.Out, "\n  the agent gave up; refused")
-			}
-			return false, ctx.Err()
+			return false, t.ended(ctx)
 		}
 	}
+}
+
+// inputEndGrace is how long an ask whose input has closed waits to see
+// whether KryptCode is stopping, so it is refused for that reason.
+var inputEndGrace = 300 * time.Millisecond
+
+// ended says why an ask ended with its context and returns the context error.
+func (t *Terminal) ended(ctx context.Context) error {
+	if errors.Is(context.Cause(ctx), proxy.ErrShuttingDown) {
+		fmt.Fprintln(t.Out, "\n  KryptCode is stopping; refused")
+	} else {
+		fmt.Fprintln(t.Out, "\n  the agent gave up; refused")
+	}
+	return ctx.Err()
 }
 
 func (t *Terminal) remembered(key string) bool {
