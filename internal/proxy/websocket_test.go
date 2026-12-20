@@ -220,8 +220,18 @@ func TestWebSocketFramesGiveNoGuessingOracle(t *testing.T) {
 	}
 	// A message over the frame limit still goes out in pieces, the first
 	// with the message's opcode and the rest as continuations.
-	got := wsShape(t, red, 8, frame(0x02, "aaaaaaaa"), frame(0x00, "bbbbbbbb"), frame(0x80, "cc"))
-	if fmt.Sprint(got) != "[02:8 00:8 80:2]" {
+	// The pieces hold back a fixed tail (here 22 bytes) and a piece goes once 50 bytes are ready, so their sizes do
+	// not depend on content either.
+	got := wsShape(t, red, 50, frame(0x02, strings.Repeat("a", 40)), frame(0x00, strings.Repeat("b", 40)), frame(0x80, "cc"))
+	if fmt.Sprint(got) != "[02:58 80:24]" {
 		t.Fatalf("large message: %v", got)
+	}
+	for n := 1; n < len(secret); n++ {
+		pad := strings.Repeat(".", 30)
+		right := wsShape(t, red, 50, frame(0x01, pad+"echo="+secret[:n]), frame(0x00, pad), frame(0x80, "Z"))
+		wrong := wsShape(t, red, 50, frame(0x01, pad+"echo="+secret[:n-1]+"!"), frame(0x00, pad), frame(0x80, "Z"))
+		if fmt.Sprint(right) != fmt.Sprint(wrong) {
+			t.Fatalf("large message, guess of %d chars: right %v, wrong %v", n, right, wrong)
+		}
 	}
 }

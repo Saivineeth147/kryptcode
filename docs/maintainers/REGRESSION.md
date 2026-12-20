@@ -51,7 +51,7 @@ Run before every release. Everything here runs on one Linux machine; the agent l
 
 - [ ] Swap only for bound hosts, agents and request parts; unbound placeholders pass unchanged by default, refused with `unbound_placeholder: deny`.
 - [ ] Echo scrubbing: plain, JSON (with and without HTML escaping, `\/`, `\u00XX`), URL (upper and lower case, Python `quote`, `encodeURI`, `encodeURIComponent`, every byte), HTML entities, hex, base64 (all offsets), gzip, SSE, trailers, WebSocket server messages, a response cut inside a secret.
-- [ ] Guessing: for every length, an echoed correct prefix of a secret and a wrong guess come back with the same bytes, the same HTTP chunk sizes (`curl --raw`) and the same WebSocket frames, for complete, cut-off and streamed responses.
+- [ ] Guessing: for every length, an echoed correct prefix of a secret and a wrong guess come back with the same bytes, the same HTTP chunk sizes (`curl --raw`) and the same WebSocket frames, for complete, cut-off and streamed responses, when a server read ends right after the guess, and when the server pauses there.
 - [ ] `Range` removed from requests that carry a secret; 1xx responses not passed on.
 - [ ] `exec`: copies of secrets under other names, `from_file` copies and other agents' tokens never reach the agent.
 

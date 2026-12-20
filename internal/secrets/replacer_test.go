@@ -84,32 +84,52 @@ func TestReaderSplitEveryByte(t *testing.T) {
 
 // The reader must not hold back bytes that cannot start a match, so that
 // streamed events reach the client without waiting for the next chunk.
-func TestReaderDoesNotHoldUnrelatedBytes(t *testing.T) {
+// A live reader lets held bytes go after a pause, so a stream that stops
+// (an event, then silence) still arrives whole without waiting for its end.
+func TestLiveReaderReleasesAfterPause(t *testing.T) {
 	r := NewReplacer(pairs("SECRETVALUE", "kcp_x"))
 	pr, pw := io.Pipe()
-	sr := NewReader(pr, r, nil)
-	go func() { pw.Write([]byte("data: hello\n\n")) }()
+	sr := NewLiveReader(pr, r, nil, 20*time.Millisecond)
+	defer sr.Close()
+	go pw.Write([]byte("data: hello\n\n"))
+	var got []byte
 	buf := make([]byte, 100)
-	n, err := sr.Read(buf)
-	if err != nil || string(buf[:n]) != "data: hello\n\n" {
-		t.Fatalf("got %q err %v", buf[:n], err)
+	deadline := time.Now().Add(2 * time.Second)
+	for string(got) != "data: hello\n\n" {
+		if time.Now().After(deadline) {
+			t.Fatalf("event not released after a pause: %q", got)
+		}
+		n, err := sr.Read(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, buf[:n]...)
 	}
-	// "SECR" could start the secret, so it waits, and so does the rest of
-	// its batch: sending "data: ok " alone would show that "SECR" was held.
-	got := make(chan string, 1)
+	go func() { pw.Write([]byte("SECRETVALUE end")); pw.Close() }()
+	rest, _ := io.ReadAll(sr)
+	if string(rest) != "kcp_x end" {
+		t.Fatalf("got %q", rest)
+	}
+}
+
+// A secret that a paused server finishes sending after its start was
+// released is still replaced from the pause on: the agent sees at most the
+// start, as with a response cut off midway.
+func TestReleasedStartThenRestOfSecret(t *testing.T) {
+	secret := "sk-0123456789abcdefghij"
+	r := NewReplacer([]Pair{{Name: "k", From: []byte(secret), To: []byte("kcp_k")}})
+	pr, pw := io.Pipe()
+	sr := NewLiveReader(pr, r, nil, 10*time.Millisecond)
+	defer sr.Close()
 	go func() {
-		n, _ := sr.Read(buf)
-		got <- string(buf[:n])
+		pw.Write([]byte("x " + secret[:7]))
+		time.Sleep(100 * time.Millisecond)
+		pw.Write([]byte(secret[7:] + " end"))
+		pw.Close()
 	}()
-	pw.Write([]byte("data: ok SECR"))
-	select {
-	case g := <-got:
-		t.Fatalf("batch with a held tail went out early: %q", g)
-	case <-time.After(50 * time.Millisecond):
-	}
-	go func() { pw.Write([]byte("ETVALUE end")); pw.Close() }()
-	if g := <-got; g != "data: ok kcp_x end" {
-		t.Fatalf("got %q", g)
+	got, _ := io.ReadAll(sr)
+	if string(got) != "x "+secret[:7]+"kcp_k end" {
+		t.Fatalf("got %q", got)
 	}
 }
 
@@ -143,9 +163,11 @@ func TestReaderMatchesOneShotRandom(t *testing.T) {
 		for i := 0; i < len(in); i++ {
 			sizes = append(sizes, 1+rng.Intn(8))
 		}
-		sr := NewReader(&chunkReader{data: append([]byte(nil), in...), sizes: sizes}, r, nil)
+		var sr *Reader
 		if iter%2 == 1 {
-			sr.Whole()
+			sr = NewLiveReader(&chunkReader{data: append([]byte(nil), in...), sizes: sizes}, r, nil, time.Hour)
+		} else {
+			sr = NewReader(&chunkReader{data: append([]byte(nil), in...), sizes: sizes}, r, nil)
 		}
 		got, err := io.ReadAll(sr)
 		if err != nil {
@@ -367,27 +389,82 @@ func TestReaderPiecesGiveNoGuessingOracle(t *testing.T) {
 				}
 			}
 		}
-		// A body that is not a stream waits for its end, so even a server
-		// that writes the guess on its own shows nothing.
-		split := func(s string) []int {
-			return pieces(NewReader(&chunkReader{data: []byte(s + " and more"), sizes: []int{len(s)}}, r, nil).Whole())
-		}
-		if a, b := split(right), split(wrong); fmt.Sprint(a) != fmt.Sprint(b) || len(a) != 1 {
-			t.Fatalf("whole body, guess of %d chars: right %v, wrong %v", n, a, b)
+	}
+}
+
+// fixedReader returns pieces of one size, like TLS records from a server.
+type fixedReader struct {
+	b    []byte
+	size int
+}
+
+func (c *fixedReader) Read(p []byte) (int, error) {
+	if len(c.b) == 0 {
+		return 0, io.EOF
+	}
+	n := min(c.size, len(c.b), len(p))
+	copy(p, c.b[:n])
+	c.b = c.b[n:]
+	return n, nil
+}
+
+// The reviewer's case: a guess placed right at a read boundary, at any read
+// size and around 256 KB, with every encoded form of a real-looking token.
+// Piece sizes must not depend on whether the guess starts the token.
+func TestReaderPiecesAtReadBoundaries(t *testing.T) {
+	secret := "ghp_REALSECRET_1234567890abcdef"
+	var ps []Pair
+	for _, v := range Variants([]byte(secret)) {
+		ps = append(ps, Pair{Name: "gh", From: v, To: []byte("kcp_github")})
+	}
+	r := NewReplacer(ps)
+	right, wrong := "ghp_REALSEC", "ghp_REALSEX"
+	for _, size := range []int{1, 2, 3, 7, 16, 100, 1000, 4096, 16 << 10, 32 << 10, 64 << 10} {
+		for _, pad := range []int{0, 1, size - len(right), 256<<10 - len(right), 256<<10 + 13} {
+			if pad < 0 || size < 64 && pad > 4096 {
+				continue
+			}
+			for _, live := range []bool{false, true} {
+				shape := func(guess string) string {
+					body := append(bytes.Repeat([]byte("."), pad), guess...)
+					body = append(body, bytes.Repeat([]byte(","), 3*size)...)
+					src := &fixedReader{b: body, size: size}
+					if live {
+						sr := NewLiveReader(src, r, nil, time.Hour)
+						defer sr.Close()
+						return fmt.Sprint(pieces(sr))
+					}
+					return fmt.Sprint(pieces(NewReader(src, r, nil)))
+				}
+				if a, b := shape(right), shape(wrong); a != b {
+					t.Fatalf("read size %d, pad %d, live %v: right %.200s, wrong %.200s", size, pad, live, a, b)
+				}
+			}
 		}
 	}
 }
 
-// Whole still lets large bodies go out in bounded batches.
-func TestReaderWholeIsBounded(t *testing.T) {
-	r := NewReplacer(pairs("SECRETVALUE", "kcp_x"))
-	data := bytes.Repeat([]byte("abcdefgh"), maxBatch/4)
-	got := pieces(NewReader(bytes.NewReader(data), r, nil).Whole())
-	sum := 0
-	for _, n := range got {
-		sum += n
+// When the server pauses right after the guess, the held bytes go out after
+// the same pause whatever they are.
+func TestReaderPauseAfterGuess(t *testing.T) {
+	secret := "sk-0123456789abcdefghij"
+	r := NewReplacer([]Pair{{Name: "k", From: []byte(secret), To: []byte("kcp_k")}})
+	shape := func(guess string) []int {
+		pr, pw := io.Pipe()
+		sr := NewLiveReader(pr, r, nil, 20*time.Millisecond)
+		defer sr.Close()
+		go func() {
+			pw.Write([]byte("echo=" + guess))
+			time.Sleep(150 * time.Millisecond)
+			pw.Write([]byte(" tail"))
+			pw.Close()
+		}()
+		return pieces(sr)
 	}
-	if sum != len(data) || len(got) < 2 {
-		t.Fatalf("pieces %v for %d bytes", got, len(data))
+	for n := 1; n < len(secret); n++ {
+		a, b := shape(secret[:n]), shape(secret[:n-1]+"!")
+		if fmt.Sprint(a) != fmt.Sprint(b) {
+			t.Fatalf("guess of %d chars: right %v, wrong %v", n, a, b)
+		}
 	}
 }

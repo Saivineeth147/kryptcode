@@ -9,6 +9,8 @@ package secrets
 import (
 	"bytes"
 	"io"
+	"sync"
+	"time"
 )
 
 // Pair is one replacement: every From becomes To. Name says which secret
@@ -109,82 +111,120 @@ func (r *Replacer) Contains(b []byte) []string {
 	return names
 }
 
-// heldTail returns how many bytes at the end of b could be the start of a
-// match. Only those bytes need to wait for more input; the rest can go out.
-func (r *Replacer) heldTail(b []byte) int {
-	longest := min(r.maxFrom-1, len(b))
-	for k := longest; k > 0; k-- {
-		suffix := b[len(b)-k:]
-		for i := range r.pairs {
-			if bytes.HasPrefix(r.pairs[i].From, suffix) {
-				return k
-			}
-		}
-	}
-	return 0
-}
+// IdleRelease is how long a live stream may pause before the bytes held back
+// at its end go out anyway.
+const IdleRelease = 50 * time.Millisecond
 
 // Reader wraps src and replaces matches as bytes stream through, including
-// matches split across reads. It holds back only the few bytes that could
-// begin a match, so streamed responses such as server-sent events still
-// arrive promptly.
+// matches split across reads.
 //
-// Output goes out in batches, and a batch is let go only once nothing is
-// held back. Otherwise the bytes before a held tail would go out at once
-// and the tail later, and since the proxy flushes every read, the size of
-// the pieces an agent receives would tell it how many of an echoed guess's
-// last bytes start a secret.
+// It always holds back the last (longest pattern - 1) bytes it has read,
+// whether or not they could start a secret, and lets them go when more
+// input arrives or the source ends (or, in live mode, after IdleRelease
+// with no input). So the size and timing of each piece it hands out depend
+// only on the sizes and timing of the input, never on its content: a
+// prompt-injected agent that has a server echo a guess cannot learn from
+// the pieces whether the guess starts a secret. Only a whole secret changes
+// the output.
 type Reader struct {
-	src      Stream
-	in       io.Reader
-	out      []byte // output ready to hand out
-	buf      []byte
-	err      error // sticky error from src
-	whole    bool  // collect up to maxBatch before handing anything out
-	draining bool  // a batch is being handed out
+	src Stream
+	in  io.Reader
+	out []byte // output ready to hand out
+	buf []byte
+	err error // sticky error from src
+
+	idle   time.Duration // live mode: release the held tail after this pause
+	chunks chan chunk
+	done   chan struct{}
+	stop   sync.Once
+	last   time.Time // when the last input arrived
 }
 
-// maxBatch bounds how much output a Reader collects before it lets a batch
-// go regardless of what is held back.
-const maxBatch = 256 << 10
+type chunk struct {
+	b   []byte
+	err error
+}
 
-// NewReader returns a streaming replacer over src.
+// NewReader returns a streaming replacer over src. It holds the last
+// bytes until more input arrives or src ends, so it suits data that always
+// ends, such as request bodies.
 func NewReader(src io.Reader, r *Replacer, hit func(name string)) *Reader {
 	return &Reader{src: Stream{r: r, hit: hit}, in: src, buf: make([]byte, 32*1024)}
 }
 
-// Whole makes the reader collect the source until its end, or until
-// maxBatch bytes of output, before handing anything out. Use it for bodies
-// that are not streams (their length was known), so that how the server
-// split its writes cannot show either.
-func (sr *Reader) Whole() *Reader {
-	sr.whole = true
+// NewLiveReader is NewReader for responses that may stay open, such as
+// server-sent events: when src pauses for idle, the held bytes go out. It
+// reads src in a goroutine; Close stops it.
+func NewLiveReader(src io.Reader, r *Replacer, hit func(name string), idle time.Duration) *Reader {
+	sr := NewReader(src, r, hit)
+	if !r.Empty() && idle > 0 {
+		sr.idle, sr.chunks, sr.done = idle, make(chan chunk), make(chan struct{})
+		go sr.pump()
+	}
 	return sr
+}
+
+func (sr *Reader) pump() {
+	for {
+		buf := make([]byte, 32*1024)
+		n, err := sr.in.Read(buf)
+		select {
+		case sr.chunks <- chunk{buf[:n], err}:
+		case <-sr.done:
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 func (sr *Reader) Read(p []byte) (int, error) {
 	for {
-		if sr.err != nil && len(sr.src.pending) > 0 {
-			// Source ended, cleanly or not: nothing more can complete a
-			// match, so the held bytes join the batch.
-			sr.out = append(sr.out, sr.src.Flush()...)
-		}
-		if len(sr.out) > 0 && (sr.draining || sr.err != nil || len(sr.out) >= maxBatch ||
-			!sr.whole && len(sr.src.pending) == 0) {
-			sr.draining = true
+		if len(sr.out) > 0 {
 			n := copy(p, sr.out)
 			sr.out = sr.out[n:]
-			if len(sr.out) == 0 {
-				sr.out, sr.draining = nil, false
-			}
 			return n, nil
 		}
 		if sr.err != nil {
+			// Source ended, cleanly or not: nothing more can complete a match.
+			if out := sr.src.Flush(); len(out) > 0 {
+				sr.out = out
+				continue
+			}
 			return 0, sr.err
 		}
-		n, err := sr.in.Read(sr.buf)
-		if n > 0 {
-			sr.out = append(sr.out, sr.src.Push(sr.buf[:n])...)
+		var b []byte
+		var err error
+		if sr.chunks == nil {
+			var n int
+			n, err = sr.in.Read(sr.buf)
+			b = sr.buf[:n]
+		} else {
+			var wait <-chan time.Time
+			var t *time.Timer
+			if sr.src.Holding() {
+				t = time.NewTimer(time.Until(sr.last.Add(sr.idle)))
+				wait = t.C
+			}
+			var released bool
+			select {
+			case c := <-sr.chunks:
+				b, err = c.b, c.err
+				sr.last = time.Now()
+			case <-wait:
+				released = true
+			}
+			if t != nil {
+				t.Stop()
+			}
+			if released {
+				sr.out = sr.src.Release()
+				continue
+			}
+		}
+		if len(b) > 0 {
+			sr.out = sr.src.Push(b)
 		}
 		if err != nil {
 			sr.err = err
@@ -197,57 +237,102 @@ func (sr *Reader) Read(p []byte) (int, error) {
 type Stream struct {
 	r       *Replacer
 	hit     func(string)
-	pending []byte // input not yet final
+	pending []byte // input not yet sent
+	carry   []byte // bytes already sent unchanged (by Release) that could still start a secret
 }
 
 // NewStream returns an empty stream.
 func NewStream(r *Replacer, hit func(name string)) *Stream { return &Stream{r: r, hit: hit} }
 
-// Push adds b and returns the output that can no longer change. A match is
-// final once no possible match (complete or still arriving) starts before
-// it or at the same byte with a longer secret. Unfinished matches can only
-// start in the held tail, so a complete match before the tail is final.
+// Holding reports whether input is held back.
+func (s *Stream) Holding() bool { return len(s.pending) > 0 }
+
+// Push adds b and returns the output that can no longer change: all but the
+// last (longest pattern - 1) bytes of the input so far, with whole matches
+// replaced. How much it returns does not depend on what the bytes are,
+// except where a whole secret was replaced.
 func (s *Stream) Push(b []byte) []byte {
 	s.pending = append(s.pending, b...)
+	return s.run(false)
+}
+
+// Release returns everything held, with whole matches replaced, when the
+// source pauses. The held bytes go out as they are, even when they could
+// be the start of a secret; if later input completes that secret, the rest
+// of it is replaced by the placeholder.
+func (s *Stream) Release() []byte { return s.run(true) }
+
+// Flush returns everything still held, with whole matches replaced, at the
+// end of the data. As with Release, the held bytes are passed on as they
+// are: changing or dropping them only when they match would tell an agent,
+// through a server that echoes its input, whether a guess is the start of a
+// secret, and so let it rebuild one a character at a time.
+func (s *Stream) Flush() []byte {
+	out := s.run(true)
+	s.carry = nil
+	return out
+}
+
+// run replaces matches in carry+pending and returns the new output. Unless
+// final, it keeps the last maxFrom-1 bytes, and replaces only matches that
+// start early enough for every pattern to fit in the input so far, so a
+// longer secret starting at the same byte cannot be missed.
+func (s *Stream) run(final bool) []byte {
 	if s.r.Empty() {
 		out := s.pending
 		s.pending = nil
 		return out
 	}
+	hold := s.r.maxFrom - 1
+	off := len(s.carry)
+	data := make([]byte, 0, off+len(s.pending))
+	data = append(append(data, s.carry...), s.pending...)
+	limit := len(data)
+	if !final {
+		limit = max(len(data)-hold, off)
+	}
 	var out []byte
-	pos := 0
+	pos, lastEnd := 0, 0
 	for {
-		rest := s.pending[pos:]
-		q := len(rest) - s.r.heldTail(rest)
-		idx, pr := s.r.next(rest)
-		if pr != nil && idx < q {
-			out = append(out, rest[:idx]...)
-			out = append(out, pr.To...)
-			if s.hit != nil {
-				s.hit(pr.Name)
-			}
-			pos += idx + len(pr.From)
+		idx, pr := s.r.next(data[pos:])
+		if pr == nil {
+			break
+		}
+		at, end := pos+idx, pos+idx+len(pr.From)
+		if !final && at >= len(data)-hold {
+			break // a longer pattern could still start here
+		}
+		if end <= off {
+			pos = end // inside bytes already sent; cannot happen, as those had no whole match
 			continue
 		}
-		out = append(out, rest[:q]...)
-		s.pending = append(s.pending[:0:0], rest[q:]...)
-		return out
+		if start := max(pos, off); at > start {
+			out = append(out, data[start:at]...)
+		}
+		out = append(out, pr.To...)
+		if s.hit != nil {
+			s.hit(pr.Name)
+		}
+		pos, lastEnd = end, end
 	}
-}
-
-// Flush returns everything still held, with whole matches replaced. The
-// held bytes are passed on as they are, even when they could be the start
-// of a secret: changing or dropping them only when they match would tell
-// an agent, through a server that echoes its input, whether a guess is the
-// start of a secret, and so let it rebuild one a character at a time.
-func (s *Stream) Flush() []byte {
-	out := s.r.Replace(s.pending, s.hit)
-	s.pending = nil
+	start, stop := max(pos, off), max(limit, pos)
+	if start < limit {
+		out = append(out, data[start:limit]...)
+	}
+	s.pending = append([]byte(nil), data[stop:]...)
+	// Keep the sent bytes that a later match could still start in.
+	s.carry = nil
+	if c := max(lastEnd, len(data)-hold, 0); c < stop {
+		s.carry = append([]byte(nil), data[c:stop]...)
+	}
 	return out
 }
 
-// Close closes src if it is an io.Closer.
+// Close stops a live reader and closes src if it is an io.Closer.
 func (sr *Reader) Close() error {
+	if sr.done != nil {
+		sr.stop.Do(func() { close(sr.done) })
+	}
 	if c, ok := sr.in.(io.Closer); ok {
 		return c.Close()
 	}

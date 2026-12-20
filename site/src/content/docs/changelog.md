@@ -35,7 +35,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - `kryptcode login` no longer crashes on a malformed `WWW-Authenticate` header from an MCP server, and reads its parameters per RFC 9110.
 - Echoed secrets with punctuation are also caught as HTML entities and in fully percent-encoded forms, including `encodeURIComponent`.
 - `Range` is removed from requests that carry a secret, so an echoing server cannot hand a secret out a few bytes at a time.
-- Scrubbed responses no longer go out in pieces that show whether their last bytes could start a secret: bodies of known length go out whole (or in 256 KB batches), streams only where nothing is held back, and a fragmented WebSocket message from the server as one frame.
+- Scrubbed responses no longer go out in pieces whose size or timing shows whether their last bytes could start a secret: a fixed-size tail is always held back and goes out with more input, at the end, or after a 50 ms pause; a fragmented WebSocket message from the server goes out as one frame.
 - `examples/docker`: the agent container now gets `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO`, so curl and git in it trust the KryptCode CA.
 - An empty method override is ignored instead of refused; a request cut off before any reply at shutdown is audited as `cut_off_at_shutdown`.
 

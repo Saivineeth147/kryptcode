@@ -33,7 +33,7 @@ The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with 
 | 64 concurrent requests under the race detector | `TestConcurrentAgents` |
 | Upstream failure logged as an upstream error, not a KryptCode denial | `TestUpstreamFailureIsNotAKryptCodeDenial` |
 | Streaming replacer equals one-shot replace for any chunking (20,000 random cases and a fuzz target) | `internal/secrets` |
-| An echoed guess gets the same bytes back, in the same pieces, whether or not it starts a secret (response end, cut-off, HTTP chunks, WebSocket fragments) | `internal/secrets` `TestReader*Oracle`, `internal/proxy` `TestWebSocketFramesGiveNoGuessingOracle` |
+| An echoed guess gets the same bytes back, in the same pieces, whether or not it starts a secret (response end, cut-off, every read size from 1 byte to 64 KB, around 256 KB, a pause after the guess, WebSocket fragments) | `internal/secrets` `TestReader*Oracle`, `TestReaderPiecesAtReadBoundaries`, `TestReaderPauseAfterGuess`, `internal/proxy` `TestWebSocketFramesGiveNoGuessingOracle` |
 | Config errors: 20 kinds, all reported at once; secret file permissions | `internal/config` |
 | CA key mode, leaf certificates for names and IPs, cache | `internal/ca` |
 | OAuth: code exchange with PKCE, refresh, refresh token rotation, one refresh at a time per connection, access tokens per agent, scope narrowing, DPoP proofs and nonce retry at the token endpoint and the API, dead refresh token not retried, revocation, login state check | `internal/oauth` (against a strict fake authorization server in `oauthtest`) |
