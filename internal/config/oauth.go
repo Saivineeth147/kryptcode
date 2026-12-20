@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/policy"
-	"github.com/Saivineeth147/tollgate/internal/secrets"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
 // OAuthFile is one entry under oauth: in the YAML.
@@ -75,7 +75,7 @@ var presets = map[string]preset{
 		resources: []string{"*.googleapis.com"}, params: map[string]string{"access_type": "offline", "prompt": "consent"},
 	},
 	"generic": {style: "basic", scopeOnRefresh: true},
-	// MCP servers publish their authorization server; tollgate login finds
+	// MCP servers publish their authorization server; kryptcode login finds
 	// it and registers a client, so no endpoints or client id are needed.
 	"mcp": {style: "post"},
 }
@@ -141,7 +141,7 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 			oc.AuthParams[k] = v
 		}
 		if oc.Placeholder == "" {
-			oc.Placeholder = "tgp_oauth_" + o.Name
+			oc.Placeholder = "kcp_oauth_" + o.Name
 		}
 		if !placeholderRe.MatchString(oc.Placeholder) {
 			bad("%s: placeholder %q must be 5 to 128 letters, digits, _ . or -", where, oc.Placeholder)

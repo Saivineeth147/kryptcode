@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/oauth"
-	"github.com/Saivineeth147/tollgate/internal/oauth/oauthtest"
+	"github.com/Saivineeth147/kryptcode/internal/oauth"
+	"github.com/Saivineeth147/kryptcode/internal/oauth/oauthtest"
 )
 
 func TestHTU(t *testing.T) {

@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/proxy"
+	"github.com/Saivineeth147/kryptcode/internal/proxy"
 )
 
-// Terminal asks at the terminal running Tollgate. Questions are asked one
+// Terminal asks at the terminal running KryptCode. Questions are asked one
 // at a time; others wait their turn. No answer within Timeout means no.
 type Terminal struct {
 	Out     io.Writer
@@ -69,7 +69,7 @@ func (t *Terminal) Approve(ctx context.Context, rc *proxy.RequestContext) (bool,
 	}
 	timer := time.NewTimer(t.Timeout)
 	defer timer.Stop()
-	fmt.Fprintf(t.Out, "\ntollgate: %s\n  y = allow once, a = always allow %s until Tollgate stops, n = refuse (no answer in %s means no): ", what, scope, t.Timeout)
+	fmt.Fprintf(t.Out, "\nkryptcode: %s\n  y = allow once, a = always allow %s until KryptCode stops, n = refuse (no answer in %s means no): ", what, scope, t.Timeout)
 	for {
 		select {
 		case line, ok := <-t.lines:
@@ -85,7 +85,7 @@ func (t *Terminal) Approve(ctx context.Context, rc *proxy.RequestContext) (bool,
 				t.mu.Lock()
 				t.always[key] = true
 				t.mu.Unlock()
-				fmt.Fprintf(t.Out, "  allowed; %s will not be asked again until Tollgate stops\n", scope)
+				fmt.Fprintf(t.Out, "  allowed; %s will not be asked again until KryptCode stops\n", scope)
 				return true, nil
 			case "n", "no", "":
 				fmt.Fprintln(t.Out, "  refused")

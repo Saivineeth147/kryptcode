@@ -113,9 +113,9 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 			res.code = rq.Get("code")
 		}
 		if res.err != nil {
-			http.Error(w, "Tollgate: "+res.err.Error(), http.StatusBadRequest)
+			http.Error(w, "KryptCode: "+res.err.Error(), http.StatusBadRequest)
 		} else {
-			fmt.Fprint(w, "Tollgate: got the sign-in. You can close this tab and check the terminal.")
+			fmt.Fprint(w, "KryptCode: got the sign-in. You can close this tab and check the terminal.")
 		}
 		select {
 		case done <- res:

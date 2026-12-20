@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Saivineeth147/tollgate/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/config"
 )
 
 func TestStarterConfigParses(t *testing.T) {
@@ -19,7 +19,7 @@ func TestStarterConfigParses(t *testing.T) {
 	for _, a := range []string{"claude-code", "codex", "opencode", "openclaw"} {
 		os.WriteFile(filepath.Join(dir, "agents", a+".token"), []byte("tok-"+a+"\n"), 0o600)
 	}
-	p := filepath.Join(dir, "tollgate.yaml")
+	p := filepath.Join(dir, "kryptcode.yaml")
 	os.WriteFile(p, exampleConfig, 0o600)
 	env := map[string]string{"GITHUB_TOKEN": "ghp_example_value_123", "HOME": dir}
 	c, err := config.Load(p, func(k string) string { return env[k] })
@@ -29,9 +29,9 @@ func TestStarterConfigParses(t *testing.T) {
 	if c.Agents["codex"].Token != "tok-codex" || c.Secrets.Len() != 1 {
 		t.Fatalf("%+v", c.Agents)
 	}
-	examples, _ := os.ReadFile("../../examples/tollgate.yaml")
+	examples, _ := os.ReadFile("../../examples/kryptcode.yaml")
 	if !bytes.Equal(examples, exampleConfig) {
-		t.Fatal("examples/tollgate.yaml and cmd/tollgate/example.yaml differ")
+		t.Fatal("examples/kryptcode.yaml and cmd/kryptcode/example.yaml differ")
 	}
 }
 
@@ -46,11 +46,11 @@ func TestChildEnvDropsRealSecrets(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "ghp_real_value_123")
 	t.Setenv("SOME_COPY", "ghp_real_value_123") // same value under another name
 	t.Setenv("KEEP_ME", "fine")
-	out := strings.Join(childEnv(c, map[string]string{"GITHUB_TOKEN": "tgp_gh", "GH_TOKEN": "tgp_gh"}), "\n")
+	out := strings.Join(childEnv(c, map[string]string{"GITHUB_TOKEN": "kcp_gh", "GH_TOKEN": "kcp_gh"}), "\n")
 	if strings.Contains(out, "ghp_real_value_123") {
 		t.Fatalf("real secret reached the agent environment:\n%s", out)
 	}
-	if !strings.Contains(out, "GITHUB_TOKEN=tgp_gh") || !strings.Contains(out, "KEEP_ME=fine") {
+	if !strings.Contains(out, "GITHUB_TOKEN=kcp_gh") || !strings.Contains(out, "KEEP_ME=fine") {
 		t.Fatalf("env wrong:\n%s", out)
 	}
 }

@@ -1,8 +1,8 @@
 // Copyright 2026 Sai Vineeth Arumalla
 // SPDX-License-Identifier: Apache-2.0
 
-// Package ca creates Tollgate's local certificate authority and mints
-// short-lived certificates for the hosts an agent talks to, so Tollgate can
+// Package ca creates KryptCode's local certificate authority and mints
+// short-lived certificates for the hosts an agent talks to, so KryptCode can
 // read and rewrite HTTPS requests on the user's own machine.
 package ca
 
@@ -26,7 +26,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/fsutil"
+	"github.com/Saivineeth147/kryptcode/internal/fsutil"
 )
 
 const (
@@ -126,7 +126,7 @@ func create(dir string) (*CA, error) {
 	now := time.Now()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial(),
-		Subject:               pkix.Name{CommonName: "Tollgate local CA " + hex.EncodeToString(id), Organization: []string{"Tollgate (this machine only)"}},
+		Subject:               pkix.Name{CommonName: "KryptCode local CA " + hex.EncodeToString(id), Organization: []string{"KryptCode (this machine only)"}},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.AddDate(2, 0, 0),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,

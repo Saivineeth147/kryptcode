@@ -1,4 +1,4 @@
-module github.com/Saivineeth147/tollgate
+module github.com/Saivineeth147/kryptcode
 
 go 1.22
 

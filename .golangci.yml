@@ -70,4 +70,4 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/Saivineeth147/tollgate
+        - github.com/Saivineeth147/kryptcode

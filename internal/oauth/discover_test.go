@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/oauth"
-	"github.com/Saivineeth147/tollgate/internal/secrets"
+	"github.com/Saivineeth147/kryptcode/internal/oauth"
+	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
 func TestMCPDiscoverRegisterLoginRefresh(t *testing.T) {
@@ -52,7 +52,7 @@ func TestMCPDiscoverRegisterLoginRefresh(t *testing.T) {
 			t.Fatal(err)
 		}
 		b := oauth.NewBroker(dir, secrets.NewStore(nil), []oauth.Connection{{
-			Name: "m", Placeholder: "tgp_oauth_m", Client: &oauth.Client{HTTP: hc}, DPoP: oauth.DPoPOff, TTL: 15 * time.Minute,
+			Name: "m", Placeholder: "kcp_oauth_m", Client: &oauth.Client{HTTP: hc}, DPoP: oauth.DPoPOff, TTL: 15 * time.Minute,
 		}})
 		tok, _, _, err := b.Token(ctx, "m", "claude-code")
 		if err != nil || !strings.HasPrefix(tok, "at_") {
@@ -106,7 +106,7 @@ func TestBrokerNeedsEndpoints(t *testing.T) {
 	if err := oauth.SaveGrant(dir, &oauth.Grant{Connection: "m", RefreshToken: s.IssueRefresh(nil, "")}); err != nil {
 		t.Fatal(err)
 	}
-	b := oauth.NewBroker(dir, secrets.NewStore(nil), []oauth.Connection{{Name: "m", Placeholder: "tgp_oauth_m", Client: &oauth.Client{HTTP: hc}, DPoP: oauth.DPoPOff, TTL: time.Hour}})
+	b := oauth.NewBroker(dir, secrets.NewStore(nil), []oauth.Connection{{Name: "m", Placeholder: "kcp_oauth_m", Client: &oauth.Client{HTTP: hc}, DPoP: oauth.DPoPOff, TTL: time.Hour}})
 	_, _, _, err := b.Token(context.Background(), "m", "a")
 	var re *oauth.ReasonError
 	if !errors.As(err, &re) || re.ReasonCode() != "oauth_login_needed" {
@@ -115,7 +115,7 @@ func TestBrokerNeedsEndpoints(t *testing.T) {
 }
 
 // Some MCP servers issue no refresh token. The access token is kept in
-// Tollgate and used until it expires; then a new sign-in is needed.
+// KryptCode and used until it expires; then a new sign-in is needed.
 func TestMCPWithoutRefreshTokens(t *testing.T) {
 	ctx := context.Background()
 	s, hc := fake(t)
@@ -142,7 +142,7 @@ func TestMCPWithoutRefreshTokens(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	store := secrets.NewStore(nil)
-	b := oauth.NewBroker(dir, store, []oauth.Connection{{Name: "m", Placeholder: "tgp_oauth_m", Client: &oauth.Client{HTTP: hc}, DPoP: oauth.DPoPOff, TTL: time.Minute}})
+	b := oauth.NewBroker(dir, store, []oauth.Connection{{Name: "m", Placeholder: "kcp_oauth_m", Client: &oauth.Client{HTTP: hc}, DPoP: oauth.DPoPOff, TTL: time.Minute}})
 	now := time.Now()
 	b.SetClock(func() time.Time { return now })
 	for _, agent := range []string{"a", "b"} {
@@ -151,7 +151,7 @@ func TestMCPWithoutRefreshTokens(t *testing.T) {
 			t.Fatalf("%s: %q %q %v", agent, tok, sch, err)
 		}
 	}
-	if got := store.RedactString("x " + g.AccessToken); got != "x tgp_oauth_m" {
+	if got := store.RedactString("x " + g.AccessToken); got != "x kcp_oauth_m" {
 		t.Errorf("token not redacted: %q", got)
 	}
 	calls := s.TokenCalls

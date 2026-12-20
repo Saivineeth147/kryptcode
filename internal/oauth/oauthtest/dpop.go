@@ -13,7 +13,7 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/Saivineeth147/tollgate/internal/oauth"
+	"github.com/Saivineeth147/kryptcode/internal/oauth"
 )
 
 var b64 = base64.RawURLEncoding

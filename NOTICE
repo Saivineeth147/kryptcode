@@ -1,5 +1,5 @@
-Tollgate
+KryptCode
 Copyright 2026 Sai Vineeth Arumalla
 
-This product includes software developed as part of the Tollgate project.
+This product includes software developed as part of the KryptCode project.
 It depends on gopkg.in/yaml.v3 (MIT and Apache-2.0).

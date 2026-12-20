@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Saivineeth147/tollgate/internal/mcp"
-	"github.com/Saivineeth147/tollgate/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/mcp"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
 )
 
 // MCPFile is one entry under mcp: in the YAML.

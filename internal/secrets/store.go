@@ -11,7 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/Saivineeth147/tollgate/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
 )
 
 // Secret is one real credential and the placeholder agents use instead.

@@ -17,11 +17,11 @@ Releases are cut from `main` by pushing a signed-off version tag. The release wo
 ```sh
 cosign verify-blob \
   --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity-regexp 'https://github.com/Saivineeth147/Tollgate/.github/workflows/release.yml@refs/tags/v.*' \
+  --certificate-identity-regexp 'https://github.com/Saivineeth147/kryptcode/.github/workflows/release.yml@refs/tags/v.*' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 sha256sum --ignore-missing -c checksums.txt
-gh attestation verify tollgate_*_linux_amd64.tar.gz --repo Saivineeth147/Tollgate
+gh attestation verify kryptcode_*_linux_amd64.tar.gz --repo Saivineeth147/kryptcode
 ```
 
 ## Versioning

@@ -1,21 +1,21 @@
-# Tollgate
+# KryptCode
 
-One local gateway for everything your AI agents do on the network.
+The secrets and permissions gateway for AI coding agents: one local gateway for everything your agents do on the network.
 
 Coding agents like Claude Code, Codex, OpenCode and OpenClaw run with your API keys in their environment and can reach any site. One prompt injection in a README, an issue or a web page, and a key can leave with the next request.
 
-Tollgate sits between your agents and the internet. Agents only ever hold placeholders such as `tgp_github`. Tollgate swaps in the real secret on the way out, but only for the hosts you list and only in the places you allow (an `Authorization` header by default). Every request is checked against your rules and written to an audit log.
+KryptCode sits between your agents and the internet. Agents only ever hold placeholders such as `kcp_github`. KryptCode swaps in the real secret on the way out, but only for the hosts you list and only in the places you allow (an `Authorization` header by default). Every request is checked against your rules and written to an audit log.
 
 - **One binary, one env var.** Agents set `HTTPS_PROXY` and trust a local CA. No code changes, no SDK.
-- **Secrets stay out of the agent.** Not in its environment, not in its context, not in responses: if a server echoes a key back, Tollgate turns it back into the placeholder before the agent sees it.
-- **Allow, ask or deny per host, path, method and agent.** Default deny. `ask` holds the request until you answer in the terminal running Tollgate.
-- **OAuth without handing over refresh tokens.** `tollgate login github` keeps the refresh token in Tollgate. Agents get short-lived access tokens per agent, with narrower scopes where the provider allows, and DPoP-bound where it supports it.
+- **Secrets stay out of the agent.** Not in its environment, not in its context, not in responses: if a server echoes a key back, KryptCode turns it back into the placeholder before the agent sees it.
+- **Allow, ask or deny per host, path, method and agent.** Default deny. `ask` holds the request until you answer in the terminal running KryptCode.
+- **OAuth without handing over refresh tokens.** `kryptcode login github` keeps the refresh token in KryptCode. Agents get short-lived access tokens per agent, with narrower scopes where the provider allows, and DPoP-bound where it supports it.
 - **Allow, ask or deny per MCP tool.** Calls to tools you did not allow never reach the MCP server, and are hidden from the agent's tool list. See [docs/MCP.md](docs/MCP.md).
 - **One audit log.** Which agent called what, which secrets were used, what was refused and why. JSON lines.
 
 ```
- agent ──HTTPS_PROXY──▶ tollgate ──▶ api.github.com
-   holds tgp_github       │  checks rules        gets the real token,
+ agent ──HTTPS_PROXY──▶ kryptcode ──▶ api.github.com
+   holds kcp_github       │  checks rules        gets the real token,
                           │  swaps placeholder   only here, only in
                           │  removes echoes      Authorization
                           └─ audit.jsonl
@@ -24,27 +24,27 @@ Tollgate sits between your agents and the internet. Agents only ever hold placeh
 ## Quick start
 
 ```sh
-go install github.com/Saivineeth147/tollgate/cmd/tollgate@latest
+go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
 
-tollgate init                      # local CA, agent tokens, starter config in ~/.tollgate
-GITHUB_TOKEN=ghp_... tollgate run  # the real secret lives only in Tollgate's environment
+kryptcode init                      # local CA, agent tokens, starter config in ~/.kryptcode
+GITHUB_TOKEN=ghp_... kryptcode run  # the real secret lives only in KryptCode's environment
 
 # in another terminal
-tollgate exec --agent claude-code -- claude
+kryptcode exec --agent claude-code -- claude
 ```
 
-`tollgate exec` starts the agent with the proxy, the CA and the placeholders set, and removes the real secrets from the agent's environment. To set things up by hand instead, `tollgate env --agent NAME` prints the exports.
+`kryptcode exec` starts the agent with the proxy, the CA and the placeholders set, and removes the real secrets from the agent's environment. To set things up by hand instead, `kryptcode env --agent NAME` prints the exports.
 
 For OAuth services, add a connection to the config (see [docs/OAUTH.md](docs/OAUTH.md)) and sign in once:
 
 ```sh
-tollgate login github   # opens your browser; the refresh token stays in ~/.tollgate
+kryptcode login github   # opens your browser; the refresh token stays in ~/.kryptcode
 ```
 
 Check what your config allows at any time:
 
 ```sh
-tollgate check
+kryptcode check
 ```
 
 ## Config
@@ -60,9 +60,9 @@ agents:
 
 secrets:
   - name: github
-    from_env: GITHUB_TOKEN          # read from Tollgate's own environment
+    from_env: GITHUB_TOKEN          # read from KryptCode's own environment
     hosts: [api.github.com]         # the only place the real value may go
-    export_as: [GITHUB_TOKEN]       # the agent gets tgp_github under this name
+    export_as: [GITHUB_TOKEN]       # the agent gets kcp_github under this name
     # in: [header]                  # default; add query, path or body if an API needs it
     # headers: [Authorization]      # default is the common auth headers
 
@@ -79,9 +79,9 @@ rules:                               # first match wins
     action: allow
 ```
 
-Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP addresses, any of them with `:port`. Path patterns: `*` matches one segment, `**` any number. See [examples/tollgate.yaml](examples/tollgate.yaml) for a fuller starter config.
+Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP addresses, any of them with `:port`. Path patterns: `*` matches one segment, `**` any number. See [examples/kryptcode.yaml](examples/kryptcode.yaml) for a fuller starter config.
 
-## What Tollgate refuses
+## What KryptCode refuses
 
 | Request | Result |
 |---|---|
@@ -92,9 +92,9 @@ Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP address
 | Placeholder over plain HTTP | `403`, reason `secret_over_plain_http` |
 | Paths with `..`, `//`, or encoded (or double-encoded) slashes and dots | `400`, reason `ambiguous_path` |
 | `Host` header or TLS name that differs from the tunnel's host | refused |
-| A response Tollgate cannot read (unknown compression) on a request that carried a secret | `502`, fails closed |
+| A response KryptCode cannot read (unknown compression) on a request that carried a secret | `502`, fails closed |
 
-Tollgate never follows redirects itself, so a `302` to another site goes back to the agent and the next request is checked like any other.
+KryptCode never follows redirects itself, so a `302` to another site goes back to the agent and the next request is checked like any other.
 
 ## Agent setup
 
@@ -105,7 +105,7 @@ Tollgate never follows redirects itself, so a `302` to another site goes back to
 
 ## Know the limits
 
-Tollgate keeps secrets out of what the agent reads and sends through its normal tools. It is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read Tollgate's files and process environment. For hard isolation, run Tollgate as a different OS user or in a container, and run the agent in a sandbox whose only way out is Tollgate. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+KryptCode keeps secrets out of what the agent reads and sends through its normal tools. It is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read KryptCode's files and process environment. For hard isolation, run KryptCode as a different OS user or in a container, and run the agent in a sandbox whose only way out is KryptCode. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ## Roadmap
 

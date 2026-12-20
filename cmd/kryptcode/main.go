@@ -1,7 +1,7 @@
 // Copyright 2026 Sai Vineeth Arumalla
 // SPDX-License-Identifier: Apache-2.0
 
-// Command tollgate is a local gateway for AI agent traffic.
+// Command kryptcode is a local gateway for AI agent traffic.
 package main
 
 import (
@@ -27,13 +27,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/approve"
-	"github.com/Saivineeth147/tollgate/internal/audit"
-	"github.com/Saivineeth147/tollgate/internal/ca"
-	"github.com/Saivineeth147/tollgate/internal/config"
-	"github.com/Saivineeth147/tollgate/internal/oauth"
-	"github.com/Saivineeth147/tollgate/internal/policy"
-	"github.com/Saivineeth147/tollgate/internal/proxy"
+	"github.com/Saivineeth147/kryptcode/internal/approve"
+	"github.com/Saivineeth147/kryptcode/internal/audit"
+	"github.com/Saivineeth147/kryptcode/internal/ca"
+	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/oauth"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/proxy"
 )
 
 //go:embed example.yaml
@@ -53,21 +53,21 @@ func versionString() string {
 	return version
 }
 
-const usage = `tollgate: one local gateway for everything your AI agents do
+const usage = `kryptcode: one local gateway for everything your AI agents do
 
 Usage:
-  tollgate init                       create the local CA, agent tokens and a starter config
-  tollgate run                        start the gateway
-  tollgate check                      check the config and show what it allows
-  tollgate env --agent NAME           print shell exports for an agent
-  tollgate exec --agent NAME -- CMD   run an agent with Tollgate set up
-  tollgate login NAME                 sign in to an OAuth connection in your browser
-  tollgate logout NAME                forget an OAuth sign-in
-  tollgate ca                         show the CA file and fingerprint
-  tollgate version
+  kryptcode init                       create the local CA, agent tokens and a starter config
+  kryptcode run                        start the gateway
+  kryptcode check                      check the config and show what it allows
+  kryptcode env --agent NAME           print shell exports for an agent
+  kryptcode exec --agent NAME -- CMD   run an agent with KryptCode set up
+  kryptcode login NAME                 sign in to an OAuth connection in your browser
+  kryptcode logout NAME                forget an OAuth sign-in
+  kryptcode ca                         show the CA file and fingerprint
+  kryptcode version
 
 Flags for every command:
-  --config PATH   config file (default $TOLLGATE_CONFIG or ~/.tollgate/tollgate.yaml)
+  --config PATH   config file (default $KRYPTCODE_CONFIG or ~/.kryptcode/kryptcode.yaml)
 `
 
 func main() {
@@ -95,7 +95,7 @@ func main() {
 	case "logout":
 		err = cmdLogout(args)
 	case "version", "--version", "-v":
-		fmt.Println("tollgate", versionString())
+		fmt.Println("kryptcode", versionString())
 	case "help", "--help", "-h":
 		fmt.Print(usage)
 	default:
@@ -107,7 +107,7 @@ func main() {
 		if errors.As(err, &ee) {
 			os.Exit(int(ee))
 		}
-		fmt.Fprintln(os.Stderr, "tollgate:", err)
+		fmt.Fprintln(os.Stderr, "kryptcode:", err)
 		os.Exit(1)
 	}
 }
@@ -117,11 +117,11 @@ type exitError int
 func (e exitError) Error() string { return fmt.Sprintf("exit %d", int(e)) }
 
 func defaultConfigPath() string {
-	if p := os.Getenv("TOLLGATE_CONFIG"); p != "" {
+	if p := os.Getenv("KRYPTCODE_CONFIG"); p != "" {
 		return p
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".tollgate", "tollgate.yaml")
+	return filepath.Join(home, ".kryptcode", "kryptcode.yaml")
 }
 
 func flags(name string) (*flag.FlagSet, *string) {
@@ -144,7 +144,7 @@ func loadWith(path string, loader func(string, func(string) string) (*config.Con
 	c, err := loader(path, os.Getenv)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("no config at %s; run: tollgate init", path)
+			return nil, fmt.Errorf("no config at %s; run: kryptcode init", path)
 		}
 		return nil, fmt.Errorf("%s:\n%w", path, err)
 	}
@@ -202,10 +202,10 @@ func cmdInit(args []string) error {
 	fmt.Println(`
 Next:
   1. Edit the config: which secrets, which hosts.
-  2. Start Tollgate with the real secrets in its own environment:
-       GITHUB_TOKEN=... tollgate run
+  2. Start KryptCode with the real secrets in its own environment:
+       GITHUB_TOKEN=... kryptcode run
   3. In another terminal, start your agent through it:
-       tollgate exec --agent claude-code -- claude`)
+       kryptcode exec --agent claude-code -- claude`)
 	return nil
 }
 
@@ -245,7 +245,7 @@ func cmdCheck(args []string) error {
 			}
 			state := "signed in"
 			if _, err := oauth.LoadGrant(grantsDir(c), o.Name); err != nil {
-				state = "not signed in (tollgate login " + o.Name + ")"
+				state = "not signed in (kryptcode login " + o.Name + ")"
 				if !errors.Is(err, oauth.ErrNoGrant) {
 					state = err.Error()
 				}
@@ -299,9 +299,9 @@ func cmdCA(args []string) error {
 	dir := filepath.Dir(*path)
 	c, err := ca.Load(dir)
 	if err != nil {
-		return fmt.Errorf("%w (run: tollgate init)", err)
+		return fmt.Errorf("%w (run: kryptcode init)", err)
 	}
-	fmt.Printf("CA certificate: %s\nCA bundle (system roots + Tollgate): %s\nSHA-256: %s\nExpires: %s\n",
+	fmt.Printf("CA certificate: %s\nCA bundle (system roots + KryptCode): %s\nSHA-256: %s\nExpires: %s\n",
 		ca.CertPath(dir), filepath.Join(dir, "ca-bundle.pem"), c.Fingerprint(), c.Cert.NotAfter.Format("2006-01-02"))
 	return nil
 }
@@ -337,7 +337,7 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	logger := log.New(os.Stderr, "tollgate: ", log.LstdFlags)
+	logger := log.New(os.Stderr, "kryptcode: ", log.LstdFlags)
 	al.OnError = func(err error) { logger.Printf("audit log write failed: %v", err) }
 	var hooks proxy.Hooks
 	if len(c.OAuth) > 0 {
@@ -350,7 +350,7 @@ func cmdRun(args []string) error {
 		logger.Printf("stdin is not a terminal, so requests that ask rules match will be refused")
 	}
 	srv := proxy.New(proxy.Options{Config: c, CA: authority, Audit: al, Logger: logger, Hooks: hooks})
-	fmt.Fprintf(os.Stderr, "tollgate %s listening on %s\n  CA: %s (sha256 %s...)\n  audit log: %s\n  secrets: %s\n",
+	fmt.Fprintf(os.Stderr, "kryptcode %s listening on %s\n  CA: %s (sha256 %s...)\n  audit log: %s\n  secrets: %s\n",
 		versionString(), ln.Addr(), ca.CertPath(caDir), authority.Fingerprint()[:16], c.AuditLog, strings.Join(c.Secrets.Names(), ", "))
 	return srv.ListenAndServe(ctx, ln)
 }
@@ -363,7 +363,7 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 	}
 	dir := filepath.Dir(c.Path)
 	if _, err := os.Stat(ca.CertPath(dir)); err != nil {
-		return nil, fmt.Errorf("no CA yet; run: tollgate init")
+		return nil, fmt.Errorf("no CA yet; run: kryptcode init")
 	}
 	bundle := filepath.Join(dir, "ca-bundle.pem")
 	u := &url.URL{Scheme: "http", Host: c.Listen}
@@ -383,7 +383,7 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 		"REQUESTS_CA_BUNDLE":   bundle,
 		"CURL_CA_BUNDLE":       bundle,
 		"GIT_SSL_CAINFO":       bundle,
-		"TOLLGATE_AGENT":       agent,
+		"KRYPTCODE_AGENT":      agent,
 	}
 	for _, s := range c.Secrets.List() {
 		for _, e := range s.ExportAs {
@@ -490,7 +490,7 @@ func cmdExec(args []string) error {
 	}
 	rest := fs.Args()
 	if *agent == "" || len(rest) == 0 {
-		return fmt.Errorf("usage: tollgate exec --agent NAME -- COMMAND [ARGS...]")
+		return fmt.Errorf("usage: kryptcode exec --agent NAME -- COMMAND [ARGS...]")
 	}
 	c, err := loadAgentSide(*path)
 	if err != nil {
@@ -531,7 +531,7 @@ func cmdLogin(args []string) error {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: tollgate login NAME")
+		return fmt.Errorf("usage: kryptcode login NAME")
 	}
 	c, err := load(*path)
 	if err != nil {
@@ -564,7 +564,7 @@ func cmdLogin(args []string) error {
 	if err := oauth.SaveGrant(grantsDir(c), g); err != nil {
 		return err
 	}
-	fmt.Printf("Signed in. Tollgate keeps the refresh token in %s; agents use %s.\n", grantsDir(c), oc.Placeholder)
+	fmt.Printf("Signed in. KryptCode keeps the refresh token in %s; agents use %s.\n", grantsDir(c), oc.Placeholder)
 	return nil
 }
 
@@ -597,7 +597,7 @@ func cmdLogout(args []string) error {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return fmt.Errorf("usage: tollgate logout NAME")
+		return fmt.Errorf("usage: kryptcode logout NAME")
 	}
 	c, err := load(*path)
 	if err != nil {
@@ -633,7 +633,7 @@ func cmdLogout(args []string) error {
 	if err := os.Remove(filepath.Join(grantsDir(c), oc.Name+".json")); err != nil {
 		return err
 	}
-	fmt.Printf("Removed the saved sign-in for %s. %s Restart tollgate run to drop tokens it holds in memory.\n", oc.Name, revoked)
+	fmt.Printf("Removed the saved sign-in for %s. %s Restart kryptcode run to drop tokens it holds in memory.\n", oc.Name, revoked)
 	return nil
 }
 

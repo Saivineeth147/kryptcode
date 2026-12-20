@@ -1,13 +1,13 @@
-# Tollgate config.
-# Agents send all their traffic through Tollgate. Real secrets stay here;
-# agents only ever see placeholders such as tgp_github.
-# Check it with: tollgate check
+# KryptCode config.
+# Agents send all their traffic through KryptCode. Real secrets stay here;
+# agents only ever see placeholders such as kcp_github.
+# Check it with: kryptcode check
 
 listen: 127.0.0.1:8787
 default: deny                 # anything no rule allows is refused
 require_agent_auth: true      # each agent proves who it is with its own token
 
-agents:                        # `tollgate init` writes these token files
+agents:                        # `kryptcode init` writes these token files
   - name: claude-code
     token_file: agents/claude-code.token
   - name: codex
@@ -18,7 +18,7 @@ agents:                        # `tollgate init` writes these token files
     token_file: agents/openclaw.token
 
 secrets:
-  # The real value is read from Tollgate's own environment when it starts.
+  # The real value is read from KryptCode's own environment when it starts.
   # It is only ever sent to the hosts listed here.
   - name: github
     from_env: GITHUB_TOKEN
@@ -28,12 +28,12 @@ secrets:
   # Uncomment to keep model API keys out of the agents too.
   # - name: anthropic
   #   from_env: ANTHROPIC_API_KEY
-  #   placeholder: sk-ant-tollgate-anthropic
+  #   placeholder: sk-ant-kryptcode-anthropic
   #   hosts: [api.anthropic.com]
   #   export_as: [ANTHROPIC_API_KEY]
   # - name: openai
   #   from_env: OPENAI_API_KEY
-  #   placeholder: sk-tollgate-openai
+  #   placeholder: sk-kryptcode-openai
   #   hosts: [api.openai.com]
   #   export_as: [OPENAI_API_KEY]
 

@@ -25,11 +25,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/audit"
-	"github.com/Saivineeth147/tollgate/internal/ca"
-	"github.com/Saivineeth147/tollgate/internal/config"
-	"github.com/Saivineeth147/tollgate/internal/oauth"
-	"github.com/Saivineeth147/tollgate/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/audit"
+	"github.com/Saivineeth147/kryptcode/internal/ca"
+	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/oauth"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
 )
 
 // Server is the gateway.
@@ -165,19 +165,19 @@ func (s *Server) identify(r *http.Request) (string, bool) {
 // ServeHTTP handles requests arriving at the proxy port.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodConnect && !r.URL.IsAbs() {
-		if r.URL.Path == "/__tollgate/health" {
+		if r.URL.Path == "/__kryptcode/health" {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"ok":true}`)
 			return
 		}
-		http.Error(w, "tollgate: this is a proxy; set HTTPS_PROXY to use it", http.StatusBadRequest)
+		http.Error(w, "kryptcode: this is a proxy; set HTTPS_PROXY to use it", http.StatusBadRequest)
 		return
 	}
 	agent, ok := s.identify(r)
 	if !ok {
 		s.audit.Log(audit.Event{Time: time.Now().UTC(), ID: newID(), Agent: "?", Kind: kindOf(r), Host: r.Host, Decision: "deny", Reason: "agent_auth_failed"})
-		w.Header().Set("Proxy-Authenticate", `Basic realm="tollgate"`)
-		http.Error(w, "tollgate: unknown agent or wrong token", http.StatusProxyAuthRequired)
+		w.Header().Set("Proxy-Authenticate", `Basic realm="kryptcode"`)
+		http.Error(w, "kryptcode: unknown agent or wrong token", http.StatusProxyAuthRequired)
 		return
 	}
 	if r.Method == http.MethodConnect {
@@ -222,7 +222,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 	}
 	ev.Host, ev.Port = host, port
 	if s.isSelf(host, port) {
-		s.deny(w, ev, http.StatusForbidden, "loop_to_tollgate", "")
+		s.deny(w, ev, http.StatusForbidden, "loop_to_kryptcode", "")
 		return
 	}
 	if !s.cfg.Policy.HostReachable(agent, host, port) {
@@ -231,7 +231,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 	}
 	hj, ok := w.(http.Hijacker)
 	if !ok {
-		http.Error(w, "tollgate: cannot hijack", http.StatusInternalServerError)
+		http.Error(w, "kryptcode: cannot hijack", http.StatusInternalServerError)
 		return
 	}
 	conn, brw, err := hj.Hijack()
@@ -278,7 +278,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 			ev.Error = err.Error()
 			ev.DurationMS = time.Since(start).Milliseconds()
 			s.audit.Log(*ev)
-			s.logf("tunnel to %s: TLS handshake failed (does the agent trust the Tollgate CA?): %v", tgt.hostPort(), err)
+			s.logf("tunnel to %s: TLS handshake failed (does the agent trust the KryptCode CA?): %v", tgt.hostPort(), err)
 			_ = tc.Close()
 			return
 		}
@@ -306,10 +306,10 @@ func (s *Server) deny(w http.ResponseWriter, ev *audit.Event, code int, reason, 
 	ev.DurationMS = time.Since(ev.Time).Milliseconds()
 	s.audit.Log(*ev)
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Tollgate-Decision", "deny")
-	w.Header().Set("X-Tollgate-Reason", reason)
+	w.Header().Set("X-KryptCode-Decision", "deny")
+	w.Header().Set("X-KryptCode-Reason", reason)
 	w.WriteHeader(code)
-	body := map[string]string{"error": "blocked by tollgate", "reason": reason, "rule": rule, "id": ev.ID}
+	body := map[string]string{"error": "blocked by kryptcode", "reason": reason, "rule": rule, "id": ev.ID}
 	if ev.Error != "" {
 		body["detail"] = ev.Error // already redacted
 	}

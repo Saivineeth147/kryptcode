@@ -11,10 +11,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/fsutil"
+	"github.com/Saivineeth147/kryptcode/internal/fsutil"
 )
 
-// Grant is what Tollgate keeps for one connection after you sign in.
+// Grant is what KryptCode keeps for one connection after you sign in.
 // It never leaves this machine and never reaches an agent.
 type Grant struct {
 	Connection   string `json:"connection"`

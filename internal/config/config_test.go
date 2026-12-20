@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Saivineeth147/tollgate/internal/secrets"
+	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -30,7 +30,7 @@ rules:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != "127.0.0.1:8787" || c.Home != "/home/x/.tollgate" || c.AuditLog != "/home/x/.tollgate/audit.jsonl" || c.DenyUnbound || c.MaxBufferedBody != 16<<20 {
+	if c.Listen != "127.0.0.1:8787" || c.Home != "/home/x/.kryptcode" || c.AuditLog != "/home/x/.kryptcode/audit.jsonl" || c.DenyUnbound || c.MaxBufferedBody != 16<<20 {
 		t.Fatalf("defaults: %+v", c)
 	}
 	if c.Policy.Default.String() != "deny" || c.Secrets.Len() != 1 || c.Policy.Rules[0].Name != "rule-1" {
@@ -81,11 +81,11 @@ secrets:
 secrets:
   - name: a
     from_env: GH
-    placeholder: tgp_same
+    placeholder: kcp_same
     hosts: [a.com]
   - name: b
     value: another-secret-value
-    placeholder: tgp_same
+    placeholder: kcp_same
     hosts: [b.com]`,
 		"contains the placeholder": `
 secrets:
@@ -94,7 +94,7 @@ secrets:
     hosts: [a.com]
   - name: gh2
     value: another-secret-value
-    placeholder: tgp_gh_two
+    placeholder: kcp_gh_two
     hosts: [b.com]`,
 		"action is missing": `
 rules:
@@ -173,7 +173,7 @@ func TestSecretFilePermissions(t *testing.T) {
 	}
 	// Trailing newline is dropped.
 	r := c.Secrets.Outbound("x", "a.com", 443, secrets.InHeader, "Authorization")
-	if got := r.ReplaceString("tgp_f", nil); got != "file-secret-value" {
+	if got := r.ReplaceString("kcp_f", nil); got != "file-secret-value" {
 		t.Fatalf("got %q", got)
 	}
 }

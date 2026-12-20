@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/Saivineeth147/Tollgate/security/advisories/new
+    url: https://github.com/Saivineeth147/kryptcode/security/advisories/new
     about: Please report security issues privately, not in a public issue.
   - name: Questions and ideas
-    url: https://github.com/Saivineeth147/Tollgate/discussions
+    url: https://github.com/Saivineeth147/kryptcode/discussions
     about: Ask how to set something up or share an idea before it becomes a feature request.

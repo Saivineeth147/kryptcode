@@ -22,14 +22,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/audit"
-	"github.com/Saivineeth147/tollgate/internal/policy"
-	"github.com/Saivineeth147/tollgate/internal/secrets"
+	"github.com/Saivineeth147/kryptcode/internal/audit"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
 var (
 	errUnbound     = errors.New("request body holds a placeholder for a secret that may not go to this host")
-	errUnscannable = errors.New("response uses a content encoding Tollgate cannot read, and this request carried a secret")
+	errUnscannable = errors.New("response uses a content encoding KryptCode cannot read, and this request carried a secret")
 )
 
 // swapState tracks which secrets a request used and which placeholders
@@ -228,7 +228,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		return
 	}
 	if s.isSelf(tgt.host, tgt.port) {
-		s.deny(w, ev, http.StatusForbidden, "loop_to_tollgate", "")
+		s.deny(w, ev, http.StatusForbidden, "loop_to_kryptcode", "")
 		return
 	}
 	cleaned, ok := policy.CleanPath(r.URL.Path, r.URL.EscapedPath())
@@ -479,8 +479,8 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			// An upstream failure is not a Tollgate refusal: the request was
-			// allowed and the server or network failed. Only Tollgate's own
+			// An upstream failure is not a KryptCode refusal: the request was
+			// allowed and the server or network failed. Only KryptCode's own
 			// fail-closed stops count as deny.
 			code, reason, decision := http.StatusBadGateway, "upstream_error", "allow"
 			if errStatus != 0 {
@@ -497,9 +497,9 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			ev.Error = store.RedactString(err.Error())
 			s.logf("%s %s://%s%s: %s", r.Method, tgt.scheme, tgt.hostPort(), ev.Path, ev.Error)
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("X-Tollgate-Reason", reason)
+			w.Header().Set("X-KryptCode-Reason", reason)
 			w.WriteHeader(code)
-			b, _ := json.Marshal(map[string]string{"error": "tollgate: " + ev.Error, "reason": reason, "id": ev.ID})
+			b, _ := json.Marshal(map[string]string{"error": "kryptcode: " + ev.Error, "reason": reason, "id": ev.ID})
 			_, _ = w.Write(b) // the agent may be gone; nothing else to do
 		},
 	}

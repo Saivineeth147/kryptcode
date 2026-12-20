@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/config"
-	"github.com/Saivineeth147/tollgate/internal/oauth"
-	"github.com/Saivineeth147/tollgate/internal/oauth/oauthtest"
+	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/oauth"
+	"github.com/Saivineeth147/kryptcode/internal/oauth/oauthtest"
 )
 
 type oauthEnv struct {
@@ -121,15 +121,15 @@ func (e *oauthEnv) call(t *testing.T, agent, method, path, auth string, body io.
 func TestOAuthBearerTokenNeverReachesAgent(t *testing.T) {
 	e := newOAuthHarness(t, "auto", nil)
 	rt := e.signIn(t, false)
-	resp, body := e.call(t, "claude-code", "GET", "/api/repos", "Bearer tgp_oauth_gh", nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"echo_auth":"Bearer tgp_oauth_gh"`) {
+	resp, body := e.call(t, "claude-code", "GET", "/api/repos", "Bearer kcp_oauth_gh", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"echo_auth":"Bearer kcp_oauth_gh"`) {
 		t.Fatalf("status %d body %s", resp.StatusCode, body)
 	}
 	if strings.Contains(body, "at_") || strings.Contains(body, rt) {
 		t.Fatalf("a real token reached the agent: %s", body)
 	}
 	// Second call uses the cached token: no second refresh.
-	e.call(t, "claude-code", "GET", "/api/repos", "Bearer tgp_oauth_gh", nil)
+	e.call(t, "claude-code", "GET", "/api/repos", "Bearer kcp_oauth_gh", nil)
 	if e.as.Refreshes != 1 || e.as.APICalls != 2 {
 		t.Fatalf("refreshes %d api calls %d", e.as.Refreshes, e.as.APICalls)
 	}
@@ -141,8 +141,8 @@ func TestOAuthBearerTokenNeverReachesAgent(t *testing.T) {
 func TestOAuthScopesPerAgent(t *testing.T) {
 	e := newOAuthHarness(t, "auto", nil)
 	e.signIn(t, false)
-	_, full := e.call(t, "claude-code", "GET", "/api/x", "Bearer tgp_oauth_gh", nil)
-	_, narrow := e.call(t, "codex", "GET", "/api/x", "token tgp_oauth_gh", nil)
+	_, full := e.call(t, "claude-code", "GET", "/api/x", "Bearer kcp_oauth_gh", nil)
+	_, narrow := e.call(t, "codex", "GET", "/api/x", "token kcp_oauth_gh", nil)
 	if !strings.Contains(full, `"scopes":["read","write"]`) || !strings.Contains(narrow, `"scopes":["read"]`) {
 		t.Fatalf("full %s narrow %s", full, narrow)
 	}
@@ -164,7 +164,7 @@ func TestOAuthRotationUnderConcurrency(t *testing.T) {
 			if i%2 == 1 {
 				agent = "codex"
 			}
-			resp, body := e.call(t, agent, "GET", fmt.Sprintf("/api/%d", i), "Bearer tgp_oauth_gh", nil)
+			resp, body := e.call(t, agent, "GET", fmt.Sprintf("/api/%d", i), "Bearer kcp_oauth_gh", nil)
 			if resp.StatusCode != http.StatusOK {
 				errs <- fmt.Sprintf("%d: %d %s", i, resp.StatusCode, body)
 			}
@@ -190,14 +190,14 @@ func TestOAuthExpiryRefreshesBeforeUse(t *testing.T) {
 	e.signIn(t, false)
 	now := time.Now()
 	e.broker.SetClock(func() time.Time { return now })
-	e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil)
+	e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
 	now = now.Add(59 * time.Second) // 61s left, more than the 60s skew: reuse
-	e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil)
+	e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
 	if e.as.Refreshes != 1 {
 		t.Fatalf("refreshed too early: %d", e.as.Refreshes)
 	}
 	now = now.Add(2 * time.Second) // inside the skew window: refresh
-	if resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
+	if resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("third call: %d %s", resp.StatusCode, body)
 	}
 	if e.as.Refreshes != 2 {
@@ -210,7 +210,7 @@ func TestOAuthRevokedGrantStopsCleanly(t *testing.T) {
 	rt := e.signIn(t, false)
 	e.as.Revoke(rt)
 	for i := 0; i < 3; i++ {
-		resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil)
+		resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
 		if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "oauth_login_needed") {
 			t.Fatalf("attempt %d: %d %s", i, resp.StatusCode, body)
 		}
@@ -220,15 +220,15 @@ func TestOAuthRevokedGrantStopsCleanly(t *testing.T) {
 	}
 	// A new sign-in (new grant file) is picked up without a restart.
 	e.signIn(t, false)
-	if resp, _ := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
+	if resp, _ := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("after new login: %d", resp.StatusCode)
 	}
 }
 
 func TestOAuthNotSignedIn(t *testing.T) {
 	e := newOAuthHarness(t, "auto", nil)
-	resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil)
-	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "oauth_login_needed") || !strings.Contains(body, "tollgate login gh") {
+	resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "oauth_login_needed") || !strings.Contains(body, "kryptcode login gh") {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 }
@@ -238,13 +238,13 @@ func TestOAuthDPoPWithNonceChallenges(t *testing.T) {
 		s.SupportDPoP, s.RequireNonceAtToken, s.RequireNonceAtAPI = true, true, true
 	})
 	e.signIn(t, true)
-	resp, body := e.call(t, "claude-code", "POST", "/api/issues", "Bearer tgp_oauth_gh", strings.NewReader(`{"title":"x"}`))
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"echo_auth":"DPoP tgp_oauth_gh"`) {
+	resp, body := e.call(t, "claude-code", "POST", "/api/issues", "Bearer kcp_oauth_gh", strings.NewReader(`{"title":"x"}`))
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"echo_auth":"DPoP kcp_oauth_gh"`) {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 	// The nonce is remembered: a stale one is answered again, once.
 	e.as.RotateNonce()
-	if resp, body = e.call(t, "claude-code", "GET", "/api/again", "Bearer tgp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
+	if resp, body = e.call(t, "claude-code", "GET", "/api/again", "Bearer kcp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("after nonce change: %d %s", resp.StatusCode, body)
 	}
 }
@@ -255,7 +255,7 @@ func TestOAuthDPoPStreamedBodyCannotRetry(t *testing.T) {
 	})
 	e.signIn(t, true)
 	big := strings.Repeat("q", 2<<20) // above the 1 MB buffer: streamed
-	resp, _ := e.call(t, "claude-code", "POST", "/api/upload", "Bearer tgp_oauth_gh", strings.NewReader(big))
+	resp, _ := e.call(t, "claude-code", "POST", "/api/upload", "Bearer kcp_oauth_gh", strings.NewReader(big))
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
@@ -264,7 +264,7 @@ func TestOAuthDPoPStreamedBodyCannotRetry(t *testing.T) {
 func TestOAuthDPoPRequiredButServerGivesBearer(t *testing.T) {
 	e := newOAuthHarness(t, "required", nil)
 	e.signIn(t, true)
-	resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer tgp_oauth_gh", nil)
+	resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
 	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "oauth_dpop_required") {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
@@ -279,9 +279,9 @@ func TestOAuthPlaceholderOutOfPlace(t *testing.T) {
 	cases := []struct {
 		agent, url, auth, body, reason string
 	}{
-		{"claude-code", "https://api.example.test/echo", "Bearer tgp_oauth_gh", "", "placeholder_for_other_host"},
-		{"claude-code", "https://api.oauth.test/api/x", "", `{"t":"tgp_oauth_gh"}`, "placeholder_not_allowed_here"},
-		{"claude-code", "https://api.oauth.test/api/x", "Bearer tgp_oauth_gh extra", "", "placeholder_not_allowed_here"},
+		{"claude-code", "https://api.example.test/echo", "Bearer kcp_oauth_gh", "", "placeholder_for_other_host"},
+		{"claude-code", "https://api.oauth.test/api/x", "", `{"t":"kcp_oauth_gh"}`, "placeholder_not_allowed_here"},
+		{"claude-code", "https://api.oauth.test/api/x", "Bearer kcp_oauth_gh extra", "", "placeholder_not_allowed_here"},
 		{"strangers-agent", "", "", "", ""},
 	}
 	for i, c := range cases[:3] {

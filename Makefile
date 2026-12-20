@@ -34,8 +34,8 @@ tools: ## Install the pinned tools into ./bin
 	GOBIN=$(BIN) $(GO) install golang.org/x/tools/cmd/deadcode@$(DEADCODE_VERSION)
 
 .PHONY: build
-build: ## Build ./tollgate
-	$(GO) build -trimpath -o tollgate ./cmd/tollgate
+build: ## Build ./kryptcode
+	$(GO) build -trimpath -o kryptcode ./cmd/kryptcode
 
 .PHONY: fmt
 fmt: ## Format the code
@@ -99,5 +99,5 @@ enable-ci: ## Launch day only: move the CI and bot configs into .github
 
 .PHONY: clean
 clean: ## Remove build output
-	rm -f tollgate coverage.out
+	rm -f kryptcode coverage.out
 	rm -rf dist

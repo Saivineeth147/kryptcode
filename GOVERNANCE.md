@@ -2,7 +2,7 @@
 
 ## Roles
 
-- **Users** use Tollgate and report issues.
+- **Users** use KryptCode and report issues.
 - **Contributors** send pull requests, reviews, docs and triage help.
 - **Maintainers** (listed in [MAINTAINERS.md](MAINTAINERS.md)) review and merge, cut releases, handle security reports and set direction.
 

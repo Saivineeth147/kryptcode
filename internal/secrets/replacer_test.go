@@ -47,8 +47,8 @@ func pairs(kv ...string) []Pair {
 }
 
 func TestReplaceBasic(t *testing.T) {
-	r := NewReplacer(pairs("tgp_a", "SECRET-A", "tgp_ab", "SECRET-AB"))
-	got := string(r.Replace([]byte("x tgp_a y tgp_ab z tgp_abc"), nil))
+	r := NewReplacer(pairs("kcp_a", "SECRET-A", "kcp_ab", "SECRET-AB"))
+	got := string(r.Replace([]byte("x kcp_a y kcp_ab z kcp_abc"), nil))
 	want := "x SECRET-A y SECRET-AB z SECRET-ABc"
 	if got != want {
 		t.Fatalf("got %q want %q", got, want)
@@ -56,8 +56,8 @@ func TestReplaceBasic(t *testing.T) {
 }
 
 func TestReaderSplitEveryByte(t *testing.T) {
-	r := NewReplacer(pairs("tgp_github", "ghp_realvalue123"))
-	in := []byte("Authorization: Bearer tgp_github\nand tgp_githu not this, tgp_github again")
+	r := NewReplacer(pairs("kcp_github", "ghp_realvalue123"))
+	in := []byte("Authorization: Bearer kcp_github\nand kcp_githu not this, kcp_github again")
 	sizes := make([]int, len(in))
 	for i := range sizes {
 		sizes[i] = 1
@@ -79,7 +79,7 @@ func TestReaderSplitEveryByte(t *testing.T) {
 // The reader must not hold back bytes that cannot start a match, so that
 // streamed events reach the client without waiting for the next chunk.
 func TestReaderDoesNotHoldUnrelatedBytes(t *testing.T) {
-	r := NewReplacer(pairs("SECRETVALUE", "tgp_x"))
+	r := NewReplacer(pairs("SECRETVALUE", "kcp_x"))
 	pr, pw := io.Pipe()
 	sr := NewReader(pr, r, nil)
 	go func() { pw.Write([]byte("data: hello\n\n")) }()
@@ -96,7 +96,7 @@ func TestReaderDoesNotHoldUnrelatedBytes(t *testing.T) {
 	}
 	go func() { pw.Write([]byte("ETVALUE end")); pw.Close() }()
 	rest, _ := io.ReadAll(sr)
-	if string(rest) != "tgp_x end" {
+	if string(rest) != "kcp_x end" {
 		t.Fatalf("got %q", rest)
 	}
 }
@@ -142,7 +142,7 @@ func TestReaderMatchesOneShotRandom(t *testing.T) {
 }
 
 func FuzzReader(f *testing.F) {
-	f.Add([]byte("tgp_a tgp_ab"), []byte("tgp_a"), []byte("tgp_ab"), uint8(3))
+	f.Add([]byte("kcp_a kcp_ab"), []byte("kcp_a"), []byte("kcp_ab"), uint8(3))
 	f.Fuzz(func(t *testing.T, in, a, b []byte, chunk uint8) {
 		r := NewReplacer([]Pair{{Name: "a", From: a, To: []byte("<A>")}, {Name: "b", From: b, To: []byte("<B>")}})
 		want := r.Replace(in, nil)

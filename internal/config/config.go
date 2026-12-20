@@ -1,7 +1,7 @@
 // Copyright 2026 Sai Vineeth Arumalla
 // SPDX-License-Identifier: Apache-2.0
 
-// Package config reads and checks tollgate.yaml.
+// Package config reads and checks kryptcode.yaml.
 package config
 
 import (
@@ -20,10 +20,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Saivineeth147/tollgate/internal/fsutil"
-	"github.com/Saivineeth147/tollgate/internal/mcp"
-	"github.com/Saivineeth147/tollgate/internal/policy"
-	"github.com/Saivineeth147/tollgate/internal/secrets"
+	"github.com/Saivineeth147/kryptcode/internal/fsutil"
+	"github.com/Saivineeth147/kryptcode/internal/mcp"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
 // File is the YAML layout.
@@ -162,7 +162,7 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 
 	home := f.Home
 	if home == "" {
-		home = "~/.tollgate"
+		home = "~/.kryptcode"
 	}
 	c.Home = expand(home, baseDir, getenv)
 	c.AuditLog = filepath.Join(c.Home, "audit.jsonl")
@@ -202,7 +202,7 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 	}
 	// A placeholder where it may not be swapped is passed on unchanged by
 	// default: it is worthless, and agents routinely carry placeholders in
-	// their conversation (after reading a .env file, or after Tollgate
+	// their conversation (after reading a .env file, or after KryptCode
 	// turned an echoed secret back into its placeholder), which goes to the
 	// model API in a request body. Refusing those requests would break the
 	// agent's session.
@@ -288,7 +288,7 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 			sec.ExportAs = append(sec.ExportAs, e)
 		}
 		if sec.Placeholder == "" {
-			sec.Placeholder = "tgp_" + s.Name
+			sec.Placeholder = "kcp_" + s.Name
 		}
 		if !placeholderRe.MatchString(sec.Placeholder) {
 			bad("%s: placeholder %q must be 5 to 128 letters, digits, _ . or -", where, sec.Placeholder)
@@ -334,7 +334,7 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 		}
 		switch {
 		case agentSide && s.Value == "":
-			// Placeholders only; the values stay with tollgate run.
+			// Placeholders only; the values stay with kryptcode run.
 		case s.FromEnv != "":
 			sec.Value = []byte(getenv(s.FromEnv))
 			if len(sec.Value) == 0 {

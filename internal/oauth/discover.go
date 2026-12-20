@@ -123,14 +123,14 @@ func Discover(ctx context.Context, hc *http.Client, resource string) (*Discovery
 	return d, nil
 }
 
-// Register registers Tollgate as a public client for one redirect URI
+// Register registers KryptCode as a public client for one redirect URI
 // (RFC 7591).
 func Register(ctx context.Context, hc *http.Client, d *Discovery, redirectURI string) (*Registration, error) {
 	if d.RegistrationURL == "" {
 		return nil, errors.New("the authorization server does not offer client registration; set client_id in the config")
 	}
 	body, _ := json.Marshal(map[string]any{ // plain values; cannot fail
-		"client_name":                "Tollgate",
+		"client_name":                "KryptCode",
 		"redirect_uris":              []string{redirectURI},
 		"grant_types":                []string{"authorization_code", "refresh_token"},
 		"response_types":             []string{"code"},

@@ -205,7 +205,7 @@ func matchSegs(gs, ps []string) bool {
 }
 
 // CleanPath returns the path the policy should see. ok is false when the
-// path could mean different things to Tollgate and to the server: dot
+// path could mean different things to KryptCode and to the server: dot
 // segments, doubled slashes, or encoded (or double-encoded) slashes,
 // backslashes or dots.
 // Such requests are refused rather than guessed at.

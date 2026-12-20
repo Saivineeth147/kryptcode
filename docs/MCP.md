@@ -1,6 +1,6 @@
 # MCP tool policy
 
-Remote MCP servers expose tools over HTTP (JSON-RPC, the Streamable HTTP transport). Tollgate reads those messages and lets you allow, ask or deny each tool, per agent, so an agent cannot call a tool you did not mean to give it, even when a prompt injection tells it to.
+Remote MCP servers expose tools over HTTP (JSON-RPC, the Streamable HTTP transport). KryptCode reads those messages and lets you allow, ask or deny each tool, per agent, so an agent cannot call a tool you did not mean to give it, even when a prompt injection tells it to.
 
 ## Config
 
@@ -30,10 +30,10 @@ mcp:
 
 - `match` takes tool names or globs: `*` matches any run of characters, `?` one character. Names are case sensitive, as MCP tool names are. The first matching rule wins.
 - `agents` limits a rule to some agents. Left out, it applies to all.
-- `ask` holds the call until you answer in the terminal running `tollgate run`, which shows the agent, the tool and its arguments. `a` allows that tool for that agent until Tollgate stops. No answer within `-approval-timeout` (default one minute), or no terminal, means deny.
-- `tollgate check` prints the tool rules.
+- `ask` holds the call until you answer in the terminal running `kryptcode run`, which shows the agent, the tool and its arguments. `a` allows that tool for that agent until KryptCode stops. No answer within `-approval-timeout` (default one minute), or no terminal, means deny.
+- `kryptcode check` prints the tool rules.
 
-## What Tollgate does
+## What KryptCode does
 
 - **Tool calls.** Every `tools/call` is checked against the rules before anything is sent upstream. A denied call never reaches the server. The agent gets a normal tool result marked as an error, with a short explanation the model can read, so the session goes on instead of failing. A denied call without an id (a notification) or inside a batch is refused with HTTP 403.
 - **Tool lists.** With `hide_denied`, tools the agent may not call are removed from `tools/list` replies, in plain JSON and in event streams, so the model does not plan around them. Tools set to `ask` stay listed. Hiding is a convenience; the call check is what blocks.
@@ -52,17 +52,17 @@ oauth:
 ```
 
 ```sh
-tollgate login notion
-claude mcp add --transport http notion https://mcp.notion.com/mcp --header "Authorization: Bearer tgp_oauth_notion"
+kryptcode login notion
+claude mcp add --transport http notion https://mcp.notion.com/mcp --header "Authorization: Bearer kcp_oauth_notion"
 ```
 
-`tollgate login` reads the server's protected resource metadata (RFC 9728; from the server's 401 reply, or the well-known path), then the authorization server's metadata (RFC 8414 or OpenID), registers Tollgate as a client (RFC 7591) unless you set `client_id`, and signs you in with PKCE. Every token request names the server as its resource (RFC 8707), so tokens are only good for that server. The refresh token and the registered client stay in Tollgate; the agent only ever sends the placeholder, and Tollgate puts a short-lived access token in its place on the way to that host.
+`kryptcode login` reads the server's protected resource metadata (RFC 9728; from the server's 401 reply, or the well-known path), then the authorization server's metadata (RFC 8414 or OpenID), registers KryptCode as a client (RFC 7591) unless you set `client_id`, and signs you in with PKCE. Every token request names the server as its resource (RFC 8707), so tokens are only good for that server. The refresh token and the registered client stay in KryptCode; the agent only ever sends the placeholder, and KryptCode puts a short-lived access token in its place on the way to that host.
 
 Discovery refuses metadata that names a different resource or issuer than the one it was fetched for, endpoints that are not https, and an authorization server that does not offer PKCE with S256.
 
 ## Strict reading
 
-A policy check is only as good as its agreement with the server about what a message says. So on an MCP server's host and port, every request with a body must be a JSON-RPC message that Tollgate reads without doubt. Otherwise it is refused with `mcp_bad_message`:
+A policy check is only as good as its agreement with the server about what a message says. So on an MCP server's host and port, every request with a body must be a JSON-RPC message that KryptCode reads without doubt. Otherwise it is refused with `mcp_bad_message`:
 
 - invalid JSON, invalid UTF-8, or anything after the message
 - a duplicate key (`"name"` twice; servers differ on which one wins)
@@ -75,6 +75,6 @@ Every path on the server's host and port is checked, not only the path in `url`.
 
 ## Not covered yet
 
-- Local MCP servers that run as a subprocess over stdin and stdout. Tollgate only sees network traffic.
+- Local MCP servers that run as a subprocess over stdin and stdout. KryptCode only sees network traffic.
 - Methods other than `tools/call` (resources, prompts) are not governed by tool rules; use host and path rules.
 - Requests the server sends to the client (sampling, elicitation) pass through.

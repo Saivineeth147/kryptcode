@@ -6,7 +6,7 @@ package proxy
 import (
 	"net/http"
 
-	"github.com/Saivineeth147/tollgate/internal/oauth"
+	"github.com/Saivineeth147/kryptcode/internal/oauth"
 )
 
 // BrokerInjector connects the OAuth broker to the request pipeline.

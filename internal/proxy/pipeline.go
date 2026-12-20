@@ -7,7 +7,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/Saivineeth147/tollgate/internal/audit"
+	"github.com/Saivineeth147/kryptcode/internal/audit"
 )
 
 // RequestContext travels with one request through every stage.

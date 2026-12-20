@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package mcp applies per-tool policy to MCP traffic over HTTP. It reads
-// JSON-RPC messages strictly, so that a message Tollgate cannot read the
+// JSON-RPC messages strictly, so that a message KryptCode cannot read the
 // same way as the server is refused instead of passed on.
 package mcp
 
@@ -14,7 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Saivineeth147/tollgate/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
 )
 
 // ToolRule is one line of tool policy. Empty Agents matches every agent.
@@ -117,7 +117,7 @@ func bad(format string, a ...any) error {
 // Parse reads one message or a batch. It refuses invalid UTF-8, trailing
 // data, duplicate keys in the message or its params, and a tools/call
 // without a string tool name: a server could read any of these
-// differently from Tollgate.
+// differently from KryptCode.
 func Parse(body []byte) ([]Call, error) {
 	if !utf8.Valid(body) {
 		return nil, bad("invalid UTF-8")
@@ -204,7 +204,7 @@ func parseOne(raw []byte) (Call, error) {
 	return c, nil
 }
 
-// keyNames are the keys Tollgate reads. A key that differs from one of
+// keyNames are the keys KryptCode reads. A key that differs from one of
 // them only in case is refused, because some servers (Go's encoding/json
 // among them) match keys without regard to case, including the Unicode
 // folds of 's' and 'k'.

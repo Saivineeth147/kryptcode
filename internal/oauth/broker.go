@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/policy"
-	"github.com/Saivineeth147/tollgate/internal/secrets"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
 // DPoP modes.
@@ -112,13 +112,13 @@ func (b *Broker) loadGrant(c *conn) error {
 	g, err := LoadGrant(b.dir, c.cfg.Name)
 	if err != nil {
 		if errors.Is(err, ErrNoGrant) {
-			return &ReasonError{"oauth_login_needed", fmt.Errorf("run: tollgate login %s", c.cfg.Name)}
+			return &ReasonError{"oauth_login_needed", fmt.Errorf("run: kryptcode login %s", c.cfg.Name)}
 		}
 		return &ReasonError{"oauth_grant_unreadable", err}
 	}
 	b.store.AddRedaction(c.cfg.Name, g.RefreshToken, c.cfg.Placeholder)
 	if c.deadRT != "" && g.RefreshToken == c.deadRT {
-		return &ReasonError{"oauth_login_needed", fmt.Errorf("the saved sign-in was rejected; run: tollgate login %s", c.cfg.Name)}
+		return &ReasonError{"oauth_login_needed", fmt.Errorf("the saved sign-in was rejected; run: kryptcode login %s", c.cfg.Name)}
 	}
 	c.grant = g
 	if c.cfg.DPoP != DPoPOff {
@@ -166,7 +166,7 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 		c.grant.Client.Apply(&cl)
 	}
 	if cl.Endpoints.TokenURL == "" {
-		return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("the saved sign-in has no token endpoint; run: tollgate login %s", c.cfg.Name)}
+		return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("the saved sign-in has no token endpoint; run: kryptcode login %s", c.cfg.Name)}
 	}
 	cl.DPoP = c.key // proofs use real time (Client.Now unset), not the broker's clock
 	var scopes []string
@@ -185,7 +185,7 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 			c.deadRT = c.grant.RefreshToken
 			c.grant = nil
 			c.tokens = map[string]*accessToken{}
-			return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("%w; run: tollgate login %s", err, c.cfg.Name)}
+			return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("%w; run: kryptcode login %s", err, c.cfg.Name)}
 		}
 		return "", "", nil, &ReasonError{"oauth_refresh_failed", err}
 	}
@@ -233,7 +233,7 @@ func (b *Broker) storedToken(c *conn, now time.Time) (value, scheme string, key 
 	b.store.AddRedaction(c.cfg.Name, g.AccessToken, c.cfg.Placeholder)
 	if !now.Add(b.Skew).Before(g.AccessExpiry) {
 		c.grant = nil // read the file again next time, after a new sign-in
-		return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("the server issues no refresh tokens and the saved token has expired; run: tollgate login %s", c.cfg.Name)}
+		return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("the server issues no refresh tokens and the saved token has expired; run: kryptcode login %s", c.cfg.Name)}
 	}
 	sch := "Bearer"
 	if strings.EqualFold(g.TokenType, "DPoP") {

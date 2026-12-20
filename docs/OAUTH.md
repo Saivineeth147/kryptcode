@@ -4,12 +4,12 @@ Goal: an agent can call OAuth-protected APIs (GitHub, Google, Slack, any OAuth 2
 
 ## How it works
 
-1. **You sign in once, through Tollgate.** `tollgate login github` runs the authorization code flow with PKCE (S256) in your browser and a loopback redirect. Tollgate keeps the refresh token in `~/.tollgate/grants/github.json` (mode 0600). The agent is not involved.
-2. **The agent holds a placeholder.** It gets `tgp_oauth_github` (for example as `GITHUB_TOKEN`) and sends `Authorization: Bearer tgp_oauth_github` to the API host.
-3. **Tollgate attaches a short-lived access token on the way out.** Per agent and connection it keeps an access token no older than `token_ttl` (default 15 minutes, never longer than the provider's own expiry). When it needs a new one it uses the refresh token, asking for only the scopes that agent is allowed (`agents[].scopes`), where the provider supports narrowing scopes on refresh.
+1. **You sign in once, through KryptCode.** `kryptcode login github` runs the authorization code flow with PKCE (S256) in your browser and a loopback redirect. KryptCode keeps the refresh token in `~/.kryptcode/grants/github.json` (mode 0600). The agent is not involved.
+2. **The agent holds a placeholder.** It gets `kcp_oauth_github` (for example as `GITHUB_TOKEN`) and sends `Authorization: Bearer kcp_oauth_github` to the API host.
+3. **KryptCode attaches a short-lived access token on the way out.** Per agent and connection it keeps an access token no older than `token_ttl` (default 15 minutes, never longer than the provider's own expiry). When it needs a new one it uses the refresh token, asking for only the scopes that agent is allowed (`agents[].scopes`), where the provider supports narrowing scopes on refresh.
 4. **Refreshes are serialized per connection**, because providers like GitHub rotate the refresh token on every use; two refreshes at once would invalidate each other. The new refresh token is written to disk before the new access token is used.
-5. **Every access and refresh token Tollgate has seen is scrubbed** from responses and logs, like a static secret.
-6. **DPoP (RFC 9449)** where the provider supports it: Tollgate holds an ES256 key per connection, sends a DPoP proof to the token endpoint, and on each API call sends `Authorization: DPoP <token>` with a fresh proof (`htm`, `htu`, `iat`, `jti`, `ath`, and `nonce` when the server asks). A `use_dpop_nonce` challenge is retried once, at the token endpoint (400) and at the API (401). With `dpop: required`, a token that comes back as `Bearer` is refused.
+5. **Every access and refresh token KryptCode has seen is scrubbed** from responses and logs, like a static secret.
+6. **DPoP (RFC 9449)** where the provider supports it: KryptCode holds an ES256 key per connection, sends a DPoP proof to the token endpoint, and on each API call sends `Authorization: DPoP <token>` with a fresh proof (`htm`, `htu`, `iat`, `jti`, `ath`, and `nonce` when the server asks). A `use_dpop_nonce` challenge is retried once, at the token endpoint (400) and at the API (401). With `dpop: required`, a token that comes back as `Bearer` is refused.
 
 ## Config
 
@@ -18,7 +18,7 @@ oauth:
   - name: github
     provider: github                  # preset URLs; or provider: generic with auth_url, token_url, revoke_url; or provider: mcp with resource (see MCP.md)
     client_id: Iv23li...              # an OAuth or GitHub App you own
-    client_secret_env: GH_APP_SECRET  # optional; without it Tollgate is a public PKCE client
+    client_secret_env: GH_APP_SECRET  # optional; without it KryptCode is a public PKCE client
     scopes: [offline_access]
     resource_hosts: [api.github.com]
     token_ttl: 15m
@@ -37,14 +37,14 @@ oauth:
 | Slack (token rotation on) | yes, 12-hour access tokens | yes | no | no (no preset yet; `provider: generic` may work, untested) |
 | Keycloak, Okta, Auth0, Ory, atproto | yes | varies | yes | yes |
 
-Where a provider cannot narrow scopes, Tollgate's own rules (hosts, paths, methods per agent) are the down-scoping, and `tollgate check` says so.
+Where a provider cannot narrow scopes, KryptCode's own rules (hosts, paths, methods per agent) are the down-scoping, and `kryptcode check` says so.
 
 ## Commands
 
 ```sh
-tollgate login github    # browser sign-in (PKCE S256, loopback redirect, state checked)
-tollgate check           # shows each connection and whether it is signed in
-tollgate logout github   # revokes the refresh token at the provider (where it can) and deletes the saved grant
+kryptcode login github    # browser sign-in (PKCE S256, loopback redirect, state checked)
+kryptcode check           # shows each connection and whether it is signed in
+kryptcode logout github   # revokes the refresh token at the provider (where it can) and deletes the saved grant
 ```
 
 ## What the tests cover
@@ -53,5 +53,5 @@ Against a strict fake authorization server and API (`internal/oauth/oauthtest`):
 
 ## Limits
 
-- Tokens are held in memory and the grant file in plain JSON (mode 0600). An agent running as the same OS user can read the file; see the threat model for how to isolate Tollgate.
-- `tollgate logout` revokes the refresh token where the provider has a revocation endpoint (Google does; GitHub Apps do not, so remove the app's access in GitHub settings).
+- Tokens are held in memory and the grant file in plain JSON (mode 0600). An agent running as the same OS user can read the file; see the threat model for how to isolate KryptCode.
+- `kryptcode logout` revokes the refresh token where the provider has a revocation endpoint (Google does; GitHub Apps do not, so remove the app's access in GitHub settings).

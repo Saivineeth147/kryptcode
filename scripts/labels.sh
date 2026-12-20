@@ -5,7 +5,7 @@
 # Create or update the repository's labels (docs/maintainers/LABELS.md).
 # Run once at launch: sh scripts/labels.sh
 set -eu
-repo="${REPO:-Saivineeth147/Tollgate}"
+repo="${REPO:-Saivineeth147/kryptcode}"
 label() { gh label create "$1" --repo "$repo" --color "$2" --description "$3" --force; }
 label "bug" d73a4a "Something does not work as documented"
 label "enhancement" a2eeef "New capability or change"

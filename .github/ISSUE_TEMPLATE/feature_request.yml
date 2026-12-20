@@ -12,7 +12,7 @@ body:
   - type: textarea
     id: proposal
     attributes:
-      label: What would you like Tollgate to do?
+      label: What would you like KryptCode to do?
   - type: textarea
     id: security
     attributes:

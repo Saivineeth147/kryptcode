@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Saivineeth147/tollgate/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/config"
 )
 
 const mcpConfig = baseConfig + `
@@ -112,8 +112,8 @@ func TestMCPToolPolicy(t *testing.T) {
 		if string(br.ID) != string(wantID) || !strings.Contains(br.Result.Content[0].Text, c.tool) {
 			t.Errorf("%s: reply %s", c.tool, body)
 		}
-		if resp.Header.Get("X-Tollgate-Reason") != c.reason {
-			t.Errorf("%s: reason header %q", c.tool, resp.Header.Get("X-Tollgate-Reason"))
+		if resp.Header.Get("X-KryptCode-Reason") != c.reason {
+			t.Errorf("%s: reason header %q", c.tool, resp.Header.Get("X-KryptCode-Reason"))
 		}
 		if ev := h.lastEvent(); ev.Decision != "deny" || ev.Reason != c.reason || ev.Rule != c.rule || ev.Status != 200 {
 			t.Errorf("%s: audit %+v", c.tool, ev)
@@ -150,13 +150,13 @@ func TestMCPRefusesWhatItCannotRead(t *testing.T) {
 	}
 	for _, c := range cases {
 		resp, body := mcpPost(t, h, mcpURL, c.body)
-		if resp.StatusCode != c.code || resp.Header.Get("X-Tollgate-Reason") != c.reason {
-			t.Errorf("%s: %d %s %s", c.name, resp.StatusCode, resp.Header.Get("X-Tollgate-Reason"), body)
+		if resp.StatusCode != c.code || resp.Header.Get("X-KryptCode-Reason") != c.reason {
+			t.Errorf("%s: %d %s %s", c.name, resp.StatusCode, resp.Header.Get("X-KryptCode-Reason"), body)
 		}
 	}
 	// Every path on the server's host and port is checked, not only /mcp.
 	resp, _ := mcpPost(t, h, "https://mcp.example.test/other", rpc(1, "tools/call", "delete_repo"))
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Tollgate-Reason") != "mcp_tool_denied" {
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-KryptCode-Reason") != "mcp_tool_denied" {
 		t.Errorf("other path: %d", resp.StatusCode)
 	}
 	if n := len(h.seenAt("mcp.example.test")); n != 0 {
@@ -172,7 +172,7 @@ func TestMCPRefusesWhatItCannotRead(t *testing.T) {
 		req := mustReq(t, http.MethodPost, mcpURL, bytes.NewReader(gz.Bytes()))
 		req.Header.Set("Content-Encoding", enc)
 		resp, body := h.do(req)
-		if resp.Header.Get("X-Tollgate-Reason") != want {
+		if resp.Header.Get("X-KryptCode-Reason") != want {
 			t.Errorf("%s: %d %s", enc, resp.StatusCode, body)
 		}
 	}
@@ -184,9 +184,9 @@ func TestMCPRefusesWhatItCannotRead(t *testing.T) {
 	}
 
 	// Placeholder checks still run after the tool check.
-	resp, _ = mcpPost(t, h, mcpURL, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"k":"tgp_github"}}}`)
-	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-Tollgate-Reason") != "placeholder_for_other_host" {
-		t.Errorf("placeholder for another host: %d %s", resp.StatusCode, resp.Header.Get("X-Tollgate-Reason"))
+	resp, _ = mcpPost(t, h, mcpURL, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_file","arguments":{"k":"kcp_github"}}}`)
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-KryptCode-Reason") != "placeholder_for_other_host" {
+		t.Errorf("placeholder for another host: %d %s", resp.StatusCode, resp.Header.Get("X-KryptCode-Reason"))
 	}
 	if n := toolCallsSeen(h); n != 0 {
 		t.Errorf("server saw %d tool calls, want 0", n)
@@ -254,8 +254,8 @@ func TestMCPAskUsesApprover(t *testing.T) {
 	answer = false
 	mu.Unlock()
 	resp, _ := mcpPost(t, h, mcpURL, rpc(2, "tools/call", "ask_tool"))
-	if resp.Header.Get("X-Tollgate-Reason") != "not_approved" {
-		t.Errorf("refused approval: %s", resp.Header.Get("X-Tollgate-Reason"))
+	if resp.Header.Get("X-KryptCode-Reason") != "not_approved" {
+		t.Errorf("refused approval: %s", resp.Header.Get("X-KryptCode-Reason"))
 	}
 	// Allowed and denied tools never reach the approver.
 	mcpPost(t, h, mcpURL, rpc(3, "tools/call", "read_file"))

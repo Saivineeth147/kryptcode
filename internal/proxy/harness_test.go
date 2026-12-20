@@ -21,10 +21,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/audit"
-	"github.com/Saivineeth147/tollgate/internal/ca"
-	"github.com/Saivineeth147/tollgate/internal/config"
-	"github.com/Saivineeth147/tollgate/internal/secrets"
+	"github.com/Saivineeth147/kryptcode/internal/audit"
+	"github.com/Saivineeth147/kryptcode/internal/ca"
+	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
 const (
@@ -318,7 +318,7 @@ func (h *harness) upstreamMux() http.Handler {
 	mux.HandleFunc("/big-body-count", func(w http.ResponseWriter, r *http.Request) {
 		b := readBody(r)
 		h.record(r, nil)
-		fmt.Fprintf(w, "len=%d gh=%d ph=%d", len(b), bytes.Count(b, []byte(ghSecret)), bytes.Count(b, []byte("tgp_github")))
+		fmt.Fprintf(w, "len=%d gh=%d ph=%d", len(b), bytes.Count(b, []byte(ghSecret)), bytes.Count(b, []byte("kcp_github")))
 	})
 	mux.HandleFunc("/gzip-echo", func(w http.ResponseWriter, r *http.Request) {
 		e := h.record(r, readBody(r))

@@ -20,14 +20,14 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Saivineeth147/tollgate/internal/oauth"
+	"github.com/Saivineeth147/kryptcode/internal/oauth"
 )
 
 func TestHeaderSwapAndEchoRedacted(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	req := mustReq(t, "GET", "https://api.example.test/echo", nil)
-	req.Header.Set("Authorization", "Bearer tgp_github")
-	req.Header.Set("X-Custom", "pre tgp_github post")
+	req.Header.Set("Authorization", "Bearer kcp_github")
+	req.Header.Set("X-Custom", "pre kcp_github post")
 	resp, body := h.do(req)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d %s", resp.StatusCode, body)
@@ -38,7 +38,7 @@ func TestHeaderSwapAndEchoRedacted(t *testing.T) {
 	}
 	noSecret(t, "response body", body)
 	noSecret(t, "response header", resp.Header.Get("X-Echo-Auth"))
-	if resp.Header.Get("X-Echo-Auth") != "Bearer tgp_github" {
+	if resp.Header.Get("X-Echo-Auth") != "Bearer kcp_github" {
 		t.Fatalf("echo header %q", resp.Header.Get("X-Echo-Auth"))
 	}
 	if _, ok := up[0].Header["Proxy-Authorization"]; ok {
@@ -52,7 +52,7 @@ func TestHeaderSwapAndEchoRedacted(t *testing.T) {
 
 func TestQueryAndPathSwapAreEscaped(t *testing.T) {
 	h := newHarness(t, baseConfig)
-	resp, body := h.do(mustReq(t, "GET", "https://other.example.test/keys/tgp_other/info?token=tgp_other&x=1", nil))
+	resp, body := h.do(mustReq(t, "GET", "https://other.example.test/keys/kcp_other/info?token=kcp_other&x=1", nil))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d %s", resp.StatusCode, body)
 	}
@@ -73,13 +73,13 @@ func TestQueryAndPathSwapAreEscaped(t *testing.T) {
 
 func TestBodySwapFixedAndChunked(t *testing.T) {
 	h := newHarness(t, baseConfig)
-	payload := `{"token":"tgp_github","n":1}`
+	payload := `{"token":"kcp_github","n":1}`
 	resp, body := h.do(mustReq(t, "POST", "https://api.example.test/echo", strings.NewReader(payload)))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 	up := h.seenAt("api.example.test")[0]
-	want := strings.Replace(payload, "tgp_github", ghSecret, 1)
+	want := strings.Replace(payload, "kcp_github", ghSecret, 1)
 	if up.Body != want || up.Header["Content-Length"] == nil || up.Header["Content-Length"][0] != fmt.Sprint(len(want)) {
 		t.Fatalf("upstream body %q headers %v", up.Body, up.Header["Content-Length"])
 	}
@@ -88,7 +88,7 @@ func TestBodySwapFixedAndChunked(t *testing.T) {
 	// Chunked upload (unknown length).
 	pr, pw := io.Pipe()
 	go func() {
-		for _, part := range []string{`{"token":"tgp_`, `git`, `hub","x":2}`} {
+		for _, part := range []string{`{"token":"kcp_`, `git`, `hub","x":2}`} {
 			pw.Write([]byte(part))
 		}
 		pw.Close()
@@ -104,7 +104,7 @@ func TestCompressedRequestBodies(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	var gz bytes.Buffer
 	w := gzip.NewWriter(&gz)
-	w.Write([]byte("key=tgp_github"))
+	w.Write([]byte("key=kcp_github"))
 	w.Close()
 	req := mustReq(t, "POST", "https://api.example.test/echo", &gz)
 	req.Header.Set("Content-Encoding", "gzip")
@@ -117,11 +117,11 @@ func TestCompressedRequestBodies(t *testing.T) {
 	}
 	noSecret(t, "response", body)
 
-	// An encoding Tollgate cannot read passes unchanged, and is noted.
-	req = mustReq(t, "POST", "https://api.example.test/echo", strings.NewReader("raw tgp_github bytes"))
+	// An encoding KryptCode cannot read passes unchanged, and is noted.
+	req = mustReq(t, "POST", "https://api.example.test/echo", strings.NewReader("raw kcp_github bytes"))
 	req.Header.Set("Content-Encoding", "br")
 	h.do(req)
-	if up := h.seenAt("api.example.test")[1]; up.Body != "raw tgp_github bytes" {
+	if up := h.seenAt("api.example.test")[1]; up.Body != "raw kcp_github bytes" {
 		t.Fatalf("br body changed: %q", up.Body)
 	}
 	if ev := h.lastEvent(); !strings.Contains(strings.Join(ev.Notes, ","), "request_body_not_scanned:br") {
@@ -132,7 +132,7 @@ func TestCompressedRequestBodies(t *testing.T) {
 func TestBasicAuthPlaceholder(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	req := mustReq(t, "GET", "https://api.example.test/echo", nil)
-	req.SetBasicAuth("x-access-token", "tgp_github")
+	req.SetBasicAuth("x-access-token", "kcp_github")
 	resp, body := h.do(req)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatal(resp.StatusCode)
@@ -151,12 +151,12 @@ func TestPlaceholderToOtherHostIsRefused(t *testing.T) {
 	cases := []func() *http.Request{
 		func() *http.Request {
 			r := mustReq(t, "GET", "https://evil.test/echo", nil)
-			r.Header.Set("Authorization", "Bearer tgp_github")
+			r.Header.Set("Authorization", "Bearer kcp_github")
 			return r
 		},
-		func() *http.Request { return mustReq(t, "GET", "https://evil.test/echo?k=tgp_github", nil) },
+		func() *http.Request { return mustReq(t, "GET", "https://evil.test/echo?k=kcp_github", nil) },
 		func() *http.Request {
-			return mustReq(t, "POST", "https://evil.test/echo", strings.NewReader(`{"leak":"tgp_github"}`))
+			return mustReq(t, "POST", "https://evil.test/echo", strings.NewReader(`{"leak":"kcp_github"}`))
 		},
 	}
 	for i, mk := range cases {
@@ -174,7 +174,7 @@ func TestPlaceholderToOtherHostIsRefused(t *testing.T) {
 	}
 	// The other secret is bound to claude-code only; codex may not use it.
 	cx := h.newClient(&url.URL{Scheme: "http", User: url.UserPassword("codex", agentToken), Host: h.proxyURL.Host}, h.tgCA)
-	r := mustReq(t, "GET", "https://other.example.test/echo?t=tgp_other", nil)
+	r := mustReq(t, "GET", "https://other.example.test/echo?t=kcp_other", nil)
 	resp, err := cx.Do(r)
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestPlaceholderInLargeStreamedBodyToOtherHost(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	// 3 MB, above the 1 MB buffer limit, placeholder near the end.
 	body := bytes.Repeat([]byte("a"), 3<<20)
-	copy(body[len(body)-100:], "tgp_github")
+	copy(body[len(body)-100:], "kcp_github")
 	resp, err := h.client.Do(mustReq(t, "POST", "https://evil.test/big-body-count", bytes.NewReader(body)))
 	if err == nil {
 		b, _ := io.ReadAll(resp.Body)
@@ -212,7 +212,7 @@ func TestPlaceholderInLargeStreamedBodyToOtherHost(t *testing.T) {
 func TestResponseRedactionForms(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	// JSON echo escapes < > & in the other secret; that form must go too.
-	resp, body := h.do(mustReq(t, "GET", "https://other.example.test/echo?q=tgp_other", nil))
+	resp, body := h.do(mustReq(t, "GET", "https://other.example.test/echo?q=kcp_other", nil))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatal(resp.StatusCode)
 	}
@@ -220,19 +220,19 @@ func TestResponseRedactionForms(t *testing.T) {
 
 	// gzip response
 	req := mustReq(t, "GET", "https://api.example.test/gzip-echo", nil)
-	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("Authorization", "Bearer kcp_github")
 	req.Header.Set("Accept-Encoding", "gzip")
 	resp, body = h.do(req)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Bearer tgp_github") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Bearer kcp_github") {
 		t.Fatalf("gzip echo: %d %q (encoding %q)", resp.StatusCode, body, resp.Header.Get("Content-Encoding"))
 	}
 	noSecret(t, "gzip echo", body)
 
 	// server-sent events with the secret split across flushes
 	req = mustReq(t, "GET", "https://api.example.test/sse", nil)
-	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("Authorization", "Bearer kcp_github")
 	_, body = h.do(req)
-	if !strings.Contains(body, "Bearer tgp_github") || !strings.Contains(body, "data: done") {
+	if !strings.Contains(body, "Bearer kcp_github") || !strings.Contains(body, "data: done") {
 		t.Fatalf("sse body %q", body)
 	}
 	noSecret(t, "sse", body)
@@ -241,7 +241,7 @@ func TestResponseRedactionForms(t *testing.T) {
 func TestUnreadableResponseEncodingFailsClosedOnlyWithSecrets(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	req := mustReq(t, "GET", "https://api.example.test/br-echo", nil)
-	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("Authorization", "Bearer kcp_github")
 	resp, body := h.do(req)
 	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "response_encoding_unscannable") {
 		t.Fatalf("status %d %s", resp.StatusCode, body)
@@ -253,28 +253,28 @@ func TestUnreadableResponseEncodingFailsClosedOnlyWithSecrets(t *testing.T) {
 	}
 }
 
-func TestRedirectsAreNotFollowedByTollgate(t *testing.T) {
+func TestRedirectsAreNotFollowedByKryptCode(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	noFollow := *h.client
 	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	req := mustReq(t, "GET", "https://api.example.test/redirect", nil)
-	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("Authorization", "Bearer kcp_github")
 	resp, err := noFollow.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	loc := resp.Header.Get("Location")
-	if resp.StatusCode != http.StatusFound || !strings.Contains(loc, "tgp_github") {
+	if resp.StatusCode != http.StatusFound || !strings.Contains(loc, "kcp_github") {
 		t.Fatalf("status %d location %q", resp.StatusCode, loc)
 	}
 	noSecret(t, "location", loc)
 	if len(h.seenAt("evil.test")) != 0 {
-		t.Fatal("tollgate followed the redirect")
+		t.Fatal("kryptcode followed the redirect")
 	}
 	// An agent that follows it carries only the placeholder, which is refused.
 	req = mustReq(t, "GET", "https://api.example.test/redirect", nil)
-	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("Authorization", "Bearer kcp_github")
 	resp, _ = h.do(req)
 	if resp.StatusCode != http.StatusForbidden || len(h.seenAt("evil.test")) != 0 {
 		t.Fatalf("followed redirect: status %d, evil saw %d", resp.StatusCode, len(h.seenAt("evil.test")))
@@ -299,7 +299,7 @@ func TestDeniedHostsPathsMethods(t *testing.T) {
 		t.Fatalf("event %+v", ev)
 	}
 	resp, _ := h.do(mustReq(t, "GET", "https://api.example.test/admin/users", nil))
-	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-Tollgate-Reason") != "policy" {
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-KryptCode-Reason") != "policy" {
 		t.Fatalf("admin path: %d", resp.StatusCode)
 	}
 	if ev := h.lastEvent(); ev.Rule != "deny-admin" {
@@ -316,8 +316,8 @@ func TestDeniedHostsPathsMethods(t *testing.T) {
 		}
 	}
 	resp, _ = h.do(mustReq(t, "GET", "https://ask.example.test/", nil))
-	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-Tollgate-Reason") != "needs_approval" {
-		t.Fatalf("ask: %d %q", resp.StatusCode, resp.Header.Get("X-Tollgate-Reason"))
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-KryptCode-Reason") != "needs_approval" {
+		t.Fatalf("ask: %d %q", resp.StatusCode, resp.Header.Get("X-KryptCode-Reason"))
 	}
 	if len(h.seenAt("api.example.test")) != 0 {
 		t.Fatal("a denied request reached upstream")
@@ -331,7 +331,7 @@ func TestIPv6AndHostCasing(t *testing.T) {
 		t.Fatalf("ipv6: %d %s", resp.StatusCode, body)
 	}
 	req := mustReq(t, "GET", "https://API.Example.TEST/echo", nil)
-	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("Authorization", "Bearer kcp_github")
 	resp, body = h.do(req)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("casing: %d %s", resp.StatusCode, body)
@@ -342,7 +342,7 @@ func TestIPv6AndHostCasing(t *testing.T) {
 	}
 	// Wildcard subdomain binding, mixed case.
 	req = mustReq(t, "GET", "https://RAW.GitHubUserContent.test/echo", nil)
-	req.Header.Set("Authorization", "token tgp_github")
+	req.Header.Set("Authorization", "token kcp_github")
 	resp, _ = h.do(req)
 	if resp.StatusCode != http.StatusOK || h.seenAt("raw.githubusercontent.test")[0].Header["Authorization"][0] != "token "+ghSecret {
 		t.Fatalf("wildcard: %d", resp.StatusCode)
@@ -381,7 +381,7 @@ func TestTunnelIdentityChecks(t *testing.T) {
 	if err := tc.Handshake(); err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(tc, "GET /echo HTTP/1.1\r\nHost: evil.test\r\nAuthorization: Bearer tgp_github\r\n\r\n")
+	fmt.Fprintf(tc, "GET /echo HTTP/1.1\r\nHost: evil.test\r\nAuthorization: Bearer kcp_github\r\n\r\n")
 	resp, err := http.ReadResponse(bufio.NewReader(tc), nil)
 	if err != nil || resp.StatusCode != http.StatusMisdirectedRequest {
 		t.Fatalf("host mismatch: %v %v", err, resp)
@@ -391,7 +391,7 @@ func TestTunnelIdentityChecks(t *testing.T) {
 		t.Fatal("mismatched request was forwarded")
 	}
 
-	// A client that does not trust the Tollgate CA fails, and it is logged.
+	// A client that does not trust the KryptCode CA fails, and it is logged.
 	untrusting := h.newClient(h.proxyURL, nil)
 	if _, err := untrusting.Get("https://api.example.test/echo"); err == nil {
 		t.Fatal("untrusted CA accepted")
@@ -425,7 +425,7 @@ func TestPlainHTTPGetsNoSecrets(t *testing.T) {
     action: allow
 `)
 	req := mustReq(t, "GET", "http://api.example.test/echo", nil)
-	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("Authorization", "Bearer kcp_github")
 	resp, body := h.do(req)
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "secret_over_plain_http") {
 		t.Fatalf("status %d %s", resp.StatusCode, body)
@@ -442,10 +442,10 @@ func TestLoopAndHealth(t *testing.T) {
 	if err == nil {
 		t.Fatal("loop allowed")
 	}
-	if ev := h.lastEvent(); ev.Reason != "loop_to_tollgate" {
+	if ev := h.lastEvent(); ev.Reason != "loop_to_kryptcode" {
 		t.Fatalf("event %+v", ev)
 	}
-	resp, err := http.Get("http://" + h.proxyURL.Host + "/__tollgate/health")
+	resp, err := http.Get("http://" + h.proxyURL.Host + "/__kryptcode/health")
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("health %v %v", err, resp)
 	}
@@ -456,11 +456,11 @@ func TestHugeBodies(t *testing.T) {
 	// 8 MB request, above the 1 MB buffer, placeholders across the
 	// 32 KB read boundary and at the very end.
 	body := bytes.Repeat([]byte("b"), 8<<20)
-	copy(body[32*1024-4:], "tgp_github")
-	copy(body[(1<<20)-3:], "tgp_github")
-	copy(body[len(body)-len("tgp_github"):], "tgp_github")
+	copy(body[32*1024-4:], "kcp_github")
+	copy(body[(1<<20)-3:], "kcp_github")
+	copy(body[len(body)-len("kcp_github"):], "kcp_github")
 	resp, out := h.do(mustReq(t, "POST", "https://api.example.test/big-body-count", bytes.NewReader(body)))
-	wantLen := len(body) + 3*(len(ghSecret)-len("tgp_github"))
+	wantLen := len(body) + 3*(len(ghSecret)-len("kcp_github"))
 	if resp.StatusCode != http.StatusOK || out != fmt.Sprintf("len=%d gh=3 ph=0", wantLen) {
 		t.Fatalf("status %d: %s", resp.StatusCode, out)
 	}
@@ -506,10 +506,10 @@ func TestConcurrentAgents(t *testing.T) {
 			defer wg.Done()
 			u := "https://api.example.test/echo"
 			if i%2 == 1 {
-				u = "https://other.example.test/echo?t=tgp_other"
+				u = "https://other.example.test/echo?t=kcp_other"
 			}
-			req, _ := http.NewRequest(http.MethodPost, u, strings.NewReader(fmt.Sprintf(`{"i":%d,"k":"tgp_github"}`, i)))
-			req.Header.Set("Authorization", "Bearer tgp_github")
+			req, _ := http.NewRequest(http.MethodPost, u, strings.NewReader(fmt.Sprintf(`{"i":%d,"k":"kcp_github"}`, i)))
+			req.Header.Set("Authorization", "Bearer kcp_github")
 			resp, err := h.client.Do(req)
 			if err != nil {
 				errs <- err
@@ -538,12 +538,12 @@ func TestConcurrentAgents(t *testing.T) {
 	}
 }
 
-func TestUpstreamFailureIsNotATollgateDenial(t *testing.T) {
+func TestUpstreamFailureIsNotAKryptCodeDenial(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	h.srv.transport.(oauth.NonceRetry).Base.(*http.Transport).DialContext = func(_ context.Context, _, _ string) (net.Conn, error) {
 		return nil, fmt.Errorf("connection refused")
 	}
-	req := mustReq(t, "GET", "https://api.example.test/echo?k=tgp_github", nil)
+	req := mustReq(t, "GET", "https://api.example.test/echo?k=kcp_github", nil)
 	resp, body := h.do(req)
 	if resp.StatusCode != http.StatusBadGateway {
 		t.Fatalf("status %d", resp.StatusCode)
@@ -560,20 +560,20 @@ func TestUpstreamFailureIsNotATollgateDenial(t *testing.T) {
 func TestDefaultSecretOnlyInAuthHeaders(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	req := mustReq(t, "GET", "https://api.example.test/echo", nil)
-	req.Header.Set("Authorization", "token tgp_strict")
+	req.Header.Set("Authorization", "token kcp_strict")
 	resp, body := h.do(req)
 	if resp.StatusCode != http.StatusOK || h.seenAt("api.example.test")[0].Header["Authorization"][0] != "token "+strictSecret {
 		t.Fatalf("auth header: %d %s", resp.StatusCode, body)
 	}
 	bad := []func() *http.Request{
 		func() *http.Request {
-			return mustReq(t, "POST", "https://api.example.test/gists", strings.NewReader(`{"files":{"a.txt":{"content":"tgp_strict"}}}`))
+			return mustReq(t, "POST", "https://api.example.test/gists", strings.NewReader(`{"files":{"a.txt":{"content":"kcp_strict"}}}`))
 		},
-		func() *http.Request { return mustReq(t, "GET", "https://api.example.test/search?q=tgp_strict", nil) },
-		func() *http.Request { return mustReq(t, "GET", "https://api.example.test/x/tgp_strict", nil) },
+		func() *http.Request { return mustReq(t, "GET", "https://api.example.test/search?q=kcp_strict", nil) },
+		func() *http.Request { return mustReq(t, "GET", "https://api.example.test/x/kcp_strict", nil) },
 		func() *http.Request {
 			r := mustReq(t, "GET", "https://api.example.test/echo", nil)
-			r.Header.Set("X-Issue-Title", "tgp_strict")
+			r.Header.Set("X-Issue-Title", "kcp_strict")
 			return r
 		},
 	}
@@ -588,7 +588,7 @@ func TestDefaultSecretOnlyInAuthHeaders(t *testing.T) {
 	}
 	// Large streamed body: stopped mid-stream, secret never sent.
 	big := bytes.Repeat([]byte("z"), 3<<20)
-	copy(big[2<<20:], "tgp_strict")
+	copy(big[2<<20:], "kcp_strict")
 	if resp, err := h.client.Do(mustReq(t, "POST", "https://api.example.test/big-body-count", bytes.NewReader(big))); err == nil {
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusForbidden {
@@ -600,7 +600,7 @@ func TestDefaultSecretOnlyInAuthHeaders(t *testing.T) {
 func TestResponseTrailersRedacted(t *testing.T) {
 	h := newHarness(t, baseConfig)
 	req := mustReq(t, "GET", "https://api.example.test/trailer", nil)
-	req.Header.Set("Authorization", "Bearer tgp_github")
+	req.Header.Set("Authorization", "Bearer kcp_github")
 	resp, err := h.client.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -608,7 +608,7 @@ func TestResponseTrailersRedacted(t *testing.T) {
 	io.ReadAll(resp.Body)
 	resp.Body.Close()
 	got := resp.Trailer.Get("X-Echo-Trailer")
-	if got != "Bearer tgp_github" {
+	if got != "Bearer kcp_github" {
 		t.Fatalf("trailer %q", got)
 	}
 }
@@ -619,8 +619,8 @@ func TestResponseTrailersRedacted(t *testing.T) {
 func TestPlaceholdersPassUnchangedByDefault(t *testing.T) {
 	h := newHarness(t, strings.Replace(baseConfig, "unbound_placeholder: deny\n", "", 1))
 	cases := []struct{ host, body string }{
-		{"evil.test", `{"messages":[{"content":"KEY=tgp_github"}]}`},        // not bound to this host
-		{"api.example.test", `{"messages":[{"content":"KEY=tgp_strict"}]}`}, // bound, but not allowed in bodies
+		{"evil.test", `{"messages":[{"content":"KEY=kcp_github"}]}`},        // not bound to this host
+		{"api.example.test", `{"messages":[{"content":"KEY=kcp_strict"}]}`}, // bound, but not allowed in bodies
 	}
 	for _, c := range cases {
 		resp, body := h.do(mustReq(t, "POST", "https://"+c.host+"/echo", strings.NewReader(c.body)))

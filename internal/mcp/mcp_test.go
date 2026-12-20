@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/Saivineeth147/tollgate/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
 )
 
 func TestParse(t *testing.T) {

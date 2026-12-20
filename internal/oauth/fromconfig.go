@@ -6,7 +6,7 @@ package oauth
 import (
 	"net/http"
 
-	"github.com/Saivineeth147/tollgate/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/config"
 )
 
 // FromConfig turns checked config entries into broker connections. hc is

@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 version: 2
 
-project_name: tollgate
+project_name: kryptcode
 
 before:
   hooks:
     - go mod verify
 
 builds:
-  - id: tollgate
-    main: ./cmd/tollgate
-    binary: tollgate
+  - id: kryptcode
+    main: ./cmd/kryptcode
+    binary: kryptcode
     env:
       - CGO_ENABLED=0
     goos: [linux, darwin, windows]

@@ -1,6 +1,6 @@
-# Contributing to Tollgate
+# Contributing to KryptCode
 
-Thanks for helping. Tollgate guards credentials, so we hold changes to a high bar: small, tested, and easy to review.
+Thanks for helping. KryptCode guards credentials, so we hold changes to a high bar: small, tested, and easy to review.
 
 ## Before you start
 
@@ -13,8 +13,8 @@ Thanks for helping. Tollgate guards credentials, so we hold changes to a high ba
 You need Go (the version in `go.mod` or newer) and `make`.
 
 ```sh
-git clone https://github.com/Saivineeth147/Tollgate.git
-cd Tollgate
+git clone https://github.com/Saivineeth147/kryptcode.git
+cd KryptCode
 make tools   # installs the pinned lint and security tools into ./bin
 make check   # everything CI runs: format, vet, lint, staticcheck, vulnerabilities, tests with the race detector, short fuzzing
 ```
@@ -58,7 +58,7 @@ Commit messages: a short summary line (`area: what changed`), a blank line, then
 
 ## Reporting bugs
 
-Use the bug report form. Include `tollgate version`, your OS, the agent you used, the config (with secrets removed) and the relevant audit log lines. Audit lines never contain secrets, but check before you paste.
+Use the bug report form. Include `kryptcode version`, your OS, the agent you used, the config (with secrets removed) and the relevant audit log lines. Audit lines never contain secrets, but check before you paste.
 
 ## Code of Conduct
 

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/audit"
-	"github.com/Saivineeth147/tollgate/internal/mcp"
-	"github.com/Saivineeth147/tollgate/internal/policy"
+	"github.com/Saivineeth147/kryptcode/internal/audit"
+	"github.com/Saivineeth147/kryptcode/internal/mcp"
+	"github.com/Saivineeth147/kryptcode/internal/policy"
 )
 
 // maxSSEEvent caps one server-sent event read while hiding tools. Larger
@@ -108,11 +108,11 @@ func (s *Server) mcpDeny(w http.ResponseWriter, ev *audit.Event, single bool, c 
 		return
 	}
 	why := map[string]string{
-		"mcp_tool_denied": "is not allowed by the Tollgate policy",
+		"mcp_tool_denied": "is not allowed by the KryptCode policy",
 		"needs_approval":  "needs approval, and no approver is running",
 		"not_approved":    "was not approved",
 	}[reason]
-	text := fmt.Sprintf("Tollgate blocked this call: tool %q %s. Ask the user to change the policy if this tool is needed.", clip(c.Tool, 128), why)
+	text := fmt.Sprintf("KryptCode blocked this call: tool %q %s. Ask the user to change the policy if this tool is needed.", clip(c.Tool, 128), why)
 	body, _ := json.Marshal(map[string]any{ // plain values; cannot fail
 		"jsonrpc": "2.0",
 		"id":      json.RawMessage(c.ID),
@@ -125,8 +125,8 @@ func (s *Server) mcpDeny(w http.ResponseWriter, ev *audit.Event, single bool, c 
 	ev.DurationMS = time.Since(ev.Time).Milliseconds()
 	s.audit.Log(*ev)
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Tollgate-Decision", "deny")
-	w.Header().Set("X-Tollgate-Reason", reason)
+	w.Header().Set("X-KryptCode-Decision", "deny")
+	w.Header().Set("X-KryptCode-Reason", reason)
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body) // the agent may be gone; nothing else to do

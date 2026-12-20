@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/oauth"
+	"github.com/Saivineeth147/kryptcode/internal/oauth"
 )
 
 // Server is the fake authorization server plus API.

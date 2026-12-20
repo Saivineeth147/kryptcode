@@ -4,7 +4,7 @@ Everything here changes the public repository or turns on automation, so each st
 
 ## 1. Fill in the last placeholders
 
-- [ ] `CODE_OF_CONDUCT.md`: replace `CONDUCT_CONTACT_TBD` with the address that receives conduct reports.
+- [ ] Mail for conduct@kryptcode.com reaches a maintainer (the address in `CODE_OF_CONDUCT.md`).
 - [ ] README badges: CI, Scorecard, Go Reference, license (links work once the repo is public).
 
 ## 2. Turn on CI and bots

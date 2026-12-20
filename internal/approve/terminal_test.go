@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Saivineeth147/tollgate/internal/proxy"
+	"github.com/Saivineeth147/kryptcode/internal/proxy"
 )
 
 type syncBuf struct {

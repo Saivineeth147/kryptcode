@@ -1,6 +1,6 @@
 # Security policy
 
-Tollgate handles credentials, so we take reports seriously and answer quickly.
+KryptCode handles credentials, so we take reports seriously and answer quickly.
 
 ## Reporting a vulnerability
 
@@ -10,7 +10,7 @@ Report privately through GitHub: go to the repository's **Security** tab and cho
 
 - what an attacker can do, and under which assumptions (for example: a prompt-injected agent with network access only);
 - steps or a small proof of concept, with fake secrets;
-- the Tollgate version (`tollgate version`) and your OS.
+- the KryptCode version (`kryptcode version`) and your OS.
 
 ## What to expect
 
@@ -31,7 +31,7 @@ Until 1.0, only the latest release gets security fixes. After 1.0, the latest mi
 
 In scope: anything that lets a real secret, access token or refresh token reach an agent, a log, or a host it is not bound to; ways around host, path, method or agent rules; certificate or TLS handling flaws; flaws in the OAuth broker (PKCE, state, DPoP, refresh-token rotation); unsafe defaults.
 
-Out of scope, because they are documented limits (see [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)): an agent with a full shell as the same OS user reading Tollgate's files or process memory, or bypassing `HTTPS_PROXY`; data sent to hosts you allowed; secrets that a server echoes back in encodings Tollgate does not scan (base64, hashes, archives); WebSocket frame contents.
+Out of scope, because they are documented limits (see [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)): an agent with a full shell as the same OS user reading KryptCode's files or process memory, or bypassing `HTTPS_PROXY`; data sent to hosts you allowed; secrets that a server echoes back in encodings KryptCode does not scan (base64, hashes, archives); WebSocket frame contents.
 
 ## Safe harbor
 
