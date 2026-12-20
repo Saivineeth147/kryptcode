@@ -8,6 +8,12 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 - Renamed from Tollgate, its working name, to KryptCode.
 
+### Fixed
+
+- OAuth access tokens that live under a minute were refreshed on every request; tokens are now renewed at three quarters of their life when that comes before the usual minute of margin.
+- A server that no longer knows the registered client (`invalid_client`) now asks for `kryptcode login` instead of failing on every request, and a sign-in made while KryptCode runs is used straight away.
+- An access token the API refuses with 401 is dropped, so the next request gets a fresh one.
+
 ### Added
 
 - Local HTTPS gateway: agents set `HTTPS_PROXY` and trust a local CA; one binary, no services.

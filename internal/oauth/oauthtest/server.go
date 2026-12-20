@@ -121,6 +121,13 @@ func (s *Server) Revoke(rt string) {
 	s.refresh[rt] = i
 }
 
+// ForgetAccessTokens drops every access token, as a server restart might.
+func (s *Server) ForgetAccessTokens() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.access = map[string]atInfo{}
+}
+
 // RotateNonce makes the current nonce stale.
 func (s *Server) RotateNonce() {
 	s.mu.Lock()

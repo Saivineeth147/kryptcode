@@ -186,22 +186,36 @@ func TestOAuthRotationUnderConcurrency(t *testing.T) {
 }
 
 func TestOAuthExpiryRefreshesBeforeUse(t *testing.T) {
-	e := newOAuthHarness(t, "auto", func(s *oauthtest.Server) { s.ExpiresIn = 120 })
-	e.signIn(t, false)
-	now := time.Now()
-	e.broker.SetClock(func() time.Time { return now })
-	e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
-	now = now.Add(59 * time.Second) // 61s left, more than the 60s skew: reuse
-	e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
-	if e.as.Refreshes != 1 {
-		t.Fatalf("refreshed too early: %d", e.as.Refreshes)
-	}
-	now = now.Add(2 * time.Second) // inside the skew window: refresh
-	if resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
-		t.Fatalf("third call: %d %s", resp.StatusCode, body)
-	}
-	if e.as.Refreshes != 2 {
-		t.Fatalf("did not refresh near expiry: %d", e.as.Refreshes)
+	for _, tc := range []struct {
+		name      string
+		expiresIn int64
+		renewAt   time.Duration // Skew 60s, or a quarter of the life if shorter
+	}{
+		{"long-lived", 600, 540 * time.Second},
+		{"two minutes", 120, 90 * time.Second},
+		{"shorter than the skew", 40, 30 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newOAuthHarness(t, "auto", func(s *oauthtest.Server) { s.ExpiresIn = tc.expiresIn })
+			e.signIn(t, false)
+			start := time.Now()
+			now := start
+			e.broker.SetClock(func() time.Time { return now })
+			for _, d := range []time.Duration{0, time.Second, tc.renewAt - time.Second} {
+				now = start.Add(d)
+				e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
+			}
+			if e.as.Refreshes != 1 {
+				t.Fatalf("refreshed before renewal time: %d", e.as.Refreshes)
+			}
+			now = start.Add(tc.renewAt + time.Second)
+			if resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
+				t.Fatalf("after renewal time: %d %s", resp.StatusCode, body)
+			}
+			if e.as.Refreshes != 2 {
+				t.Fatalf("did not refresh at renewal time: %d", e.as.Refreshes)
+			}
+		})
 	}
 }
 
@@ -305,5 +319,53 @@ func TestOAuthPlaceholderOutOfPlace(t *testing.T) {
 	}
 	if e.as.APICalls != 0 || e.as.Refreshes != 0 {
 		t.Fatalf("server was contacted: api %d refresh %d", e.as.APICalls, e.as.Refreshes)
+	}
+}
+
+// A sign-in made while KryptCode runs is used on the first request that finds
+// the old one dead, and a server that forgot the client asks for a new login.
+func TestOAuthDeadSignInSwitchesToNewOne(t *testing.T) {
+	e := newOAuthHarness(t, "auto", func(s *oauthtest.Server) { s.ExpiresIn = 120 })
+	old := e.signIn(t, false)
+	start := time.Now()
+	now := start
+	e.broker.SetClock(func() time.Time { return now })
+	e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
+	e.signIn(t, false)
+	e.as.Revoke(old)
+	now = start.Add(time.Hour)
+	if resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("new sign-in not used: %d %s", resp.StatusCode, body)
+	}
+
+	e.as.ClientID = "forgotten" // the server lost its client registrations
+	now = now.Add(time.Hour)
+	for i := 0; i < 2; i++ {
+		resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
+		if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "oauth_login_needed") {
+			t.Fatalf("attempt %d: %d %s", i, resp.StatusCode, body)
+		}
+	}
+}
+
+// When the API refuses a cached access token, the agent sees that 401 once
+// and the next request gets a fresh token.
+func TestOAuthRefusedTokenIsReplaced(t *testing.T) {
+	for _, dpop := range []string{"off", "auto"} {
+		t.Run(dpop, func(t *testing.T) {
+			e := newOAuthHarness(t, dpop, nil)
+			e.signIn(t, dpop != "off")
+			e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
+			e.as.ForgetAccessTokens()
+			if resp, _ := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil); resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("refused token: got %d", resp.StatusCode)
+			}
+			if resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
+				t.Fatalf("next request kept the refused token: %d %s", resp.StatusCode, body)
+			}
+			if e.as.Refreshes != 2 {
+				t.Fatalf("refreshes %d, want 2", e.as.Refreshes)
+			}
+		})
 	}
 }

@@ -48,8 +48,8 @@ func (e *ReasonError) Unwrap() error { return e.Err }
 
 type accessToken struct {
 	value  string
-	scheme string // "Bearer" or "DPoP"
-	expiry time.Time
+	scheme string    // "Bearer" or "DPoP"
+	renew  time.Time // replace it from here on
 }
 
 type conn struct {
@@ -152,9 +152,11 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := b.now()
-	if t := c.tokens[agent]; t != nil && now.Add(b.Skew).Before(t.expiry) {
+	if t := c.tokens[agent]; t != nil && now.Before(t.renew) {
 		return t.value, t.scheme, c.key, nil
 	}
+	retried := false
+again:
 	if err := b.loadGrant(c); err != nil {
 		return "", "", nil, err
 	}
@@ -179,12 +181,18 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 	tr, err = cl.Refresh(rctx, c.grant.RefreshToken, scopes)
 	if err != nil {
 		var oe *Error
-		if errors.As(err, &oe) && (oe.Code == "invalid_grant" || oe.Code == "unauthorized_client") {
-			// The grant is dead. Forget it so the next attempt reloads the
-			// file (after a new login) instead of retrying a dead token.
-			c.deadRT = c.grant.RefreshToken
-			c.grant = nil
-			c.tokens = map[string]*accessToken{}
+		if errors.As(err, &oe) && (oe.Code == "invalid_grant" || oe.Code == "unauthorized_client" || oe.Code == "invalid_client") {
+			// The grant, or the client it was issued to, is dead. Forget it
+			// so a new login is picked up instead of retrying a dead token.
+			dead := c.grant.RefreshToken
+			c.deadRT, c.grant, c.tokens = dead, nil, map[string]*accessToken{}
+			if !retried {
+				if g, lerr := LoadGrant(b.dir, c.cfg.Name); lerr == nil && g.RefreshToken != dead {
+					// Signed in again while KryptCode was running.
+					retried = true
+					goto again
+				}
+			}
 			return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("%w; run: kryptcode login %s", err, c.cfg.Name)}
 		}
 		return "", "", nil, &ReasonError{"oauth_refresh_failed", err}
@@ -221,9 +229,16 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 	if life <= 0 {
 		life = 15 * time.Minute
 	}
-	c.tokens[agent] = &accessToken{value: tr.AccessToken, scheme: sch, expiry: now.Add(life)}
+	// Renew a short-lived token at three quarters of its life, not a fixed
+	// Skew before expiry: with a token that lives under Skew, every request
+	// would refresh again.
+	c.tokens[agent] = &accessToken{value: tr.AccessToken, scheme: sch, renew: now.Add(life - min(b.Skew, life/4))}
 	return tr.AccessToken, sch, c.key, nil
 }
+
+// storedTokenMargin is how long before expiry a saved token that cannot be
+// refreshed stops being used, so it does not expire in flight.
+const storedTokenMargin = 5 * time.Second
 
 // storedToken serves the access token saved at sign-in, for servers that
 // issue no refresh token. Every agent gets the same token, so per-agent
@@ -231,7 +246,9 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 func (b *Broker) storedToken(c *conn, now time.Time) (value, scheme string, key *Key, err error) {
 	g := c.grant
 	b.store.AddRedaction(c.cfg.Name, g.AccessToken, c.cfg.Placeholder)
-	if !now.Add(b.Skew).Before(g.AccessExpiry) {
+	// Nothing can replace this token, so use it until shortly before it
+	// expires rather than giving up a full Skew early.
+	if !now.Add(min(b.Skew, storedTokenMargin)).Before(g.AccessExpiry) {
 		c.grant = nil // read the file again next time, after a new sign-in
 		return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("the server issues no refresh tokens and the saved token has expired; run: kryptcode login %s", c.cfg.Name)}
 	}
@@ -300,6 +317,8 @@ func (b *Broker) Inject(r *Request, out *http.Request) (*http.Request, []string,
 		}
 		out.Header.Set("Authorization", scheme+" "+tok)
 		out.Header.Del("DPoP")
+		agent := r.Agent
+		out = withForget(out, func() { b.forget(name, agent, tok) })
 		if scheme == "DPoP" {
 			sign := func(nonce string) (string, error) {
 				return key.Proof(r.Method, r.URL, tok, nonce, time.Now())
@@ -316,14 +335,44 @@ func (b *Broker) Inject(r *Request, out *http.Request) (*http.Request, []string,
 	return out, used, nil
 }
 
+type forgetKey struct{}
+
+func withForget(r *http.Request, f func()) *http.Request {
+	fs, _ := r.Context().Value(forgetKey{}).([]func())
+	return r.WithContext(context.WithValue(r.Context(), forgetKey{}, append(fs[:len(fs):len(fs)], f)))
+}
+
+// forget drops a cached access token the server refused, so the next request
+// gets a fresh one instead of the same refusal until the token's renewal time.
+func (b *Broker) forget(name, agent, tok string) {
+	c := b.conns[name]
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if t := c.tokens[agent]; t != nil && t.value == tok {
+		delete(c.tokens, agent)
+	}
+}
+
 // NonceRetry wraps a transport: when a DPoP-protected request gets
 // 401 with use_dpop_nonce and its body can be replayed, it re-signs with
 // the server's nonce and tries once more. It also remembers nonces from
-// successful responses.
+// successful responses, and when the server still answers 401 it drops the
+// access token it refused.
 type NonceRetry struct{ Base http.RoundTripper }
 
 // RoundTrip sends req, answering one DPoP nonce challenge if needed.
 func (t NonceRetry) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.roundTrip(req)
+	if err == nil && resp.StatusCode == http.StatusUnauthorized && !strings.Contains(resp.Header.Get("WWW-Authenticate"), "use_dpop_nonce") {
+		fs, _ := req.Context().Value(forgetKey{}).([]func())
+		for _, f := range fs {
+			f()
+		}
+	}
+	return resp, err
+}
+
+func (t NonceRetry) roundTrip(req *http.Request) (*http.Response, error) {
 	sign, key, u := SignerFrom(req.Context())
 	resp, err := t.Base.RoundTrip(req)
 	if err != nil || sign == nil {
