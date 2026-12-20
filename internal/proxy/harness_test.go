@@ -86,6 +86,7 @@ const baseConfig = `
 listen: 127.0.0.1:0
 require_agent_auth: true
 max_buffered_body_mb: 1
+unbound_placeholder: deny
 agents:
   - name: claude-code
     token_env: TG_TOKEN

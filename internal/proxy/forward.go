@@ -270,8 +270,8 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 
 	// Placeholder swap. A placeholder is swapped only when its secret is
 	// bound to this host, allowed for this agent, and allowed in this part
-	// of the request. Anywhere else it is refused (or left alone, if the
-	// config says unbound_placeholder: pass).
+	// of the request. Anywhere else it is left as it is and noted, or the
+	// request is refused if the config says unbound_placeholder: deny.
 	secure := tgt.scheme == "https" || s.cfg.SecretsOverPlainHTTP
 	empty := secrets.NewReplacer(nil)
 	repFor := func(loc secrets.Location, header string) *secrets.Replacer {

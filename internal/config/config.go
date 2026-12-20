@@ -99,6 +99,9 @@ type Config struct {
 	OAuth                []OAuthConn
 	MCP                  []mcp.Server
 	Warnings             []string
+
+	// agentSide: loaded for an agent's environment, without real secrets.
+	agentSide bool
 }
 
 var (
@@ -116,11 +119,22 @@ const MinSecretLen = 8
 // Load reads and checks a config file. Environment lookups go through
 // getenv so tests can control them.
 func Load(path string, getenv func(string) string) (*Config, error) {
+	return load(path, getenv, false)
+}
+
+// LoadAgentSide reads a config to set up an agent's environment. It does
+// not read secret values or OAuth client credentials: the agent's shell
+// should not hold them, and the agent only needs placeholders.
+func LoadAgentSide(path string, getenv func(string) string) (*Config, error) {
+	return load(path, getenv, true)
+}
+
+func load(path string, getenv func(string) string, agentSide bool) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	c, err := Parse(b, filepath.Dir(path), getenv)
+	c, err := parse(b, filepath.Dir(path), getenv, agentSide)
 	if c != nil {
 		c.Path = path
 	}
@@ -129,6 +143,10 @@ func Load(path string, getenv func(string) string) (*Config, error) {
 
 // Parse checks config bytes. baseDir resolves relative file paths.
 func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error) {
+	return parse(b, baseDir, getenv, false)
+}
+
+func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool) (*Config, error) {
 	var f File
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
@@ -140,7 +158,7 @@ func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error
 	}
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
-	c := &Config{Agents: map[string]Agent{}}
+	c := &Config{Agents: map[string]Agent{}, agentSide: agentSide}
 
 	home := f.Home
 	if home == "" {
@@ -182,10 +200,16 @@ func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error
 	if f.MaxBufferedBodyMB > 0 {
 		c.MaxBufferedBody = int64(f.MaxBufferedBodyMB) << 20
 	}
+	// A placeholder where it may not be swapped is passed on unchanged by
+	// default: it is worthless, and agents routinely carry placeholders in
+	// their conversation (after reading a .env file, or after Tollgate
+	// turned an echoed secret back into its placeholder), which goes to the
+	// model API in a request body. Refusing those requests would break the
+	// agent's session.
 	switch f.UnboundPlaceholder {
-	case "", "deny":
+	case "deny":
 		c.DenyUnbound = true
-	case "pass":
+	case "", "pass":
 	default:
 		bad("unbound_placeholder must be deny or pass, not %q", f.UnboundPlaceholder)
 	}
@@ -309,6 +333,8 @@ func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error
 			bad("%s: set exactly one of from_env, from_file or value", where)
 		}
 		switch {
+		case agentSide && s.Value == "":
+			// Placeholders only; the values stay with tollgate run.
 		case s.FromEnv != "":
 			sec.Value = []byte(getenv(s.FromEnv))
 			if len(sec.Value) == 0 {
@@ -358,7 +384,7 @@ func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error
 			if a.Placeholder == b.Placeholder && i < j {
 				bad("secrets %q and %q use the same placeholder", a.Name, b.Name)
 			} else if a.Placeholder != b.Placeholder && strings.Contains(a.Placeholder, b.Placeholder) {
-				bad("placeholder of %q contains the placeholder of %q; pick names where neither is part of the other", a.Name, b.Name)
+				bad("placeholder of %q contains the placeholder of %q; set placeholder: on one of them so neither is part of the other", a.Name, b.Name)
 			}
 			if len(a.Value) > 0 && bytes.Contains(a.Value, []byte(b.Placeholder)) {
 				bad("secret %q's value contains the placeholder of %q", a.Name, b.Name)

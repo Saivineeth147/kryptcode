@@ -131,7 +131,17 @@ func flags(name string) (*flag.FlagSet, *string) {
 }
 
 func load(path string) (*config.Config, error) {
-	c, err := config.Load(path, os.Getenv)
+	return loadWith(path, config.Load)
+}
+
+// loadAgentSide is for env and exec, which run where the agent runs: the
+// real secrets are not in that shell, and are not needed.
+func loadAgentSide(path string) (*config.Config, error) {
+	return loadWith(path, config.LoadAgentSide)
+}
+
+func loadWith(path string, loader func(string, func(string) string) (*config.Config, error)) (*config.Config, error) {
+	c, err := loader(path, os.Getenv)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("no config at %s; run: tollgate init", path)
@@ -419,7 +429,7 @@ func cmdEnv(args []string) error {
 	if *agent == "" {
 		return fmt.Errorf("--agent is required")
 	}
-	c, err := load(*path)
+	c, err := loadAgentSide(*path)
 	if err != nil {
 		return err
 	}
@@ -447,7 +457,9 @@ func childEnv(c *config.Config, set map[string]string) []string {
 	secretVals := map[string]bool{}
 	fromEnv := map[string]bool{}
 	for _, s := range c.Secrets.List() {
-		secretVals[string(s.Value)] = true
+		if len(s.Value) > 0 {
+			secretVals[string(s.Value)] = true
+		}
 		if s.FromEnv != "" {
 			fromEnv[s.FromEnv] = true
 		}
@@ -480,7 +492,7 @@ func cmdExec(args []string) error {
 	if *agent == "" || len(rest) == 0 {
 		return fmt.Errorf("usage: tollgate exec --agent NAME -- COMMAND [ARGS...]")
 	}
-	c, err := load(*path)
+	c, err := loadAgentSide(*path)
 	if err != nil {
 		return err
 	}
@@ -608,7 +620,11 @@ func cmdLogout(args []string) error {
 		g.Client.Apply(conn.Client)
 	}
 	revoked := "The provider has no revocation endpoint in the config, so also remove the app's access in the provider's settings."
-	switch err := conn.Client.Revoke(context.Background(), g.RefreshToken); {
+	tok := g.RefreshToken
+	if tok == "" {
+		tok = g.AccessToken
+	}
+	switch err := conn.Client.Revoke(context.Background(), tok); {
 	case err == nil:
 		revoked = "The provider revoked the refresh token."
 	case !errors.Is(err, oauth.ErrNoRevocation):

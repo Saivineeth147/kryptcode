@@ -115,7 +115,7 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 		if res.err != nil {
 			http.Error(w, "Tollgate: "+res.err.Error(), http.StatusBadRequest)
 		} else {
-			fmt.Fprint(w, "Tollgate: signed in. You can close this tab.")
+			fmt.Fprint(w, "Tollgate: got the sign-in. You can close this tab and check the terminal.")
 		}
 		select {
 		case done <- res:
@@ -148,7 +148,7 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 	if err != nil {
 		return nil, err
 	}
-	if tr.RefreshToken == "" {
+	if tr.RefreshToken == "" && reg == nil {
 		return nil, errors.New("the provider returned no refresh token (GitHub Apps: turn on expiring user tokens; Google: access_type=offline)")
 	}
 	if p.DPoP == DPoPRequired && !strings.EqualFold(tr.TokenType, "DPoP") {
@@ -156,6 +156,14 @@ func Login(ctx context.Context, p LoginParams, open func(string) error) (*Grant,
 	}
 	now := time.Now().UTC()
 	g := &Grant{Connection: p.Connection, RefreshToken: tr.RefreshToken, Scopes: strings.Fields(tr.Scope), ObtainedAt: now, UpdatedAt: now, Client: reg}
+	if tr.RefreshToken == "" {
+		// An MCP server without refresh tokens: keep the access token.
+		life := time.Duration(tr.ExpiresIn) * time.Second
+		if life <= 0 {
+			life = time.Hour
+		}
+		g.AccessToken, g.TokenType, g.AccessExpiry = tr.AccessToken, tr.TokenType, now.Add(life)
+	}
 	if len(g.Scopes) == 0 {
 		g.Scopes = p.Scopes
 	}

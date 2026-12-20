@@ -117,7 +117,7 @@ func (b *Broker) loadGrant(c *conn) error {
 		return &ReasonError{"oauth_grant_unreadable", err}
 	}
 	b.store.AddRedaction(c.cfg.Name, g.RefreshToken, c.cfg.Placeholder)
-	if g.RefreshToken == c.deadRT {
+	if c.deadRT != "" && g.RefreshToken == c.deadRT {
 		return &ReasonError{"oauth_login_needed", fmt.Errorf("the saved sign-in was rejected; run: tollgate login %s", c.cfg.Name)}
 	}
 	c.grant = g
@@ -157,6 +157,9 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 	}
 	if err := b.loadGrant(c); err != nil {
 		return "", "", nil, err
+	}
+	if c.grant.RefreshToken == "" {
+		return b.storedToken(c, now)
 	}
 	cl := *c.cfg.Client
 	if c.grant.Client != nil {
@@ -220,6 +223,28 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 	}
 	c.tokens[agent] = &accessToken{value: tr.AccessToken, scheme: sch, expiry: now.Add(life)}
 	return tr.AccessToken, sch, c.key, nil
+}
+
+// storedToken serves the access token saved at sign-in, for servers that
+// issue no refresh token. Every agent gets the same token, so per-agent
+// scopes do not apply.
+func (b *Broker) storedToken(c *conn, now time.Time) (value, scheme string, key *Key, err error) {
+	g := c.grant
+	b.store.AddRedaction(c.cfg.Name, g.AccessToken, c.cfg.Placeholder)
+	if !now.Add(b.Skew).Before(g.AccessExpiry) {
+		c.grant = nil // read the file again next time, after a new sign-in
+		return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("the server issues no refresh tokens and the saved token has expired; run: tollgate login %s", c.cfg.Name)}
+	}
+	sch := "Bearer"
+	if strings.EqualFold(g.TokenType, "DPoP") {
+		if c.key == nil {
+			return "", "", nil, &ReasonError{"oauth_dpop_mismatch", errors.New("saved token is DPoP-bound but DPoP is off")}
+		}
+		sch = "DPoP"
+	} else if c.cfg.DPoP == DPoPRequired {
+		return "", "", nil, &ReasonError{"oauth_dpop_required", fmt.Errorf("saved token has type %q, not DPoP", g.TokenType)}
+	}
+	return g.AccessToken, sch, c.key, nil
 }
 
 // Signer re-signs a request's DPoP proof with a server-given nonce.

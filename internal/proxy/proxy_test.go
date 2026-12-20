@@ -612,3 +612,34 @@ func TestResponseTrailersRedacted(t *testing.T) {
 		t.Fatalf("trailer %q", got)
 	}
 }
+
+// By default a placeholder where it may not be swapped goes on unchanged:
+// agents carry placeholders in their conversation, which reaches the model
+// API in request bodies.
+func TestPlaceholdersPassUnchangedByDefault(t *testing.T) {
+	h := newHarness(t, strings.Replace(baseConfig, "unbound_placeholder: deny\n", "", 1))
+	cases := []struct{ host, body string }{
+		{"evil.test", `{"messages":[{"content":"KEY=tgp_github"}]}`},        // not bound to this host
+		{"api.example.test", `{"messages":[{"content":"KEY=tgp_strict"}]}`}, // bound, but not allowed in bodies
+	}
+	for _, c := range cases {
+		resp, body := h.do(mustReq(t, "POST", "https://"+c.host+"/echo", strings.NewReader(c.body)))
+		var e echo
+		if err := json.Unmarshal([]byte(body), &e); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %s", c.host, resp.StatusCode, body)
+		}
+		if e.Body != c.body {
+			t.Errorf("%s: upstream got %q, want it unchanged", c.host, e.Body)
+		}
+		if ev := h.lastEvent(); ev.Decision != "allow" || len(ev.UnboundPlaceholders) != 1 || len(ev.SecretsUsed) != 0 {
+			t.Errorf("%s: event %+v", c.host, ev)
+		}
+	}
+	noSecret(t, "upstream", strings.Join(func() []string {
+		var out []string
+		for _, e := range append(h.seenAt("evil.test"), h.seenAt("api.example.test")...) {
+			out = append(out, e.Body)
+		}
+		return out
+	}(), "\n"))
+}

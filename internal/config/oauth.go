@@ -183,7 +183,7 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 			oc.ClientID = o.ClientID
 		case o.ClientIDEnv != "":
 			oc.ClientID = getenv(o.ClientIDEnv)
-			if oc.ClientID == "" {
+			if oc.ClientID == "" && !c.agentSide {
 				bad("%s: environment variable %s is not set", where, o.ClientIDEnv)
 			}
 		case !mcp:
@@ -191,7 +191,7 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 		}
 		if o.ClientSecretEnv != "" {
 			oc.ClientSecret = getenv(o.ClientSecretEnv)
-			if oc.ClientSecret == "" {
+			if oc.ClientSecret == "" && !c.agentSide {
 				bad("%s: environment variable %s is not set", where, o.ClientSecretEnv)
 			}
 		}

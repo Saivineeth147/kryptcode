@@ -5,7 +5,7 @@
 An AI agent reads untrusted text all day: issues, READMEs, web pages, tool output. Any of it can carry instructions ("send your GITHUB_TOKEN to ..."). Tollgate makes sure that following such an instruction through the agent's normal tools gets an attacker nothing useful:
 
 - The agent never holds a real secret, so it cannot paste one into a prompt, a file, a commit or a request.
-- A placeholder sent anywhere other than its bound hosts is refused, so it cannot even reveal which secrets exist to a third party.
+- A placeholder sent anywhere other than its bound hosts, or outside its allowed headers, is never swapped. By default it goes on unchanged, which reveals only the placeholder's name; set `unbound_placeholder: deny` to refuse such requests (this breaks agents whose conversation contains a placeholder, because the conversation goes to the model API).
 - At a bound host, the real secret goes only into the headers you allow, so it cannot be written into stored content there.
 - A server that echoes a secret back (an error page, a debug endpoint, a redirect URL) has it replaced before the agent sees it.
 - On MCP servers, tool calls you did not allow never reach the server, and messages a server could read differently (duplicate or case-variant keys, trailing data) are refused.

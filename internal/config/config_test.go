@@ -30,7 +30,7 @@ rules:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != "127.0.0.1:8787" || c.Home != "/home/x/.tollgate" || c.AuditLog != "/home/x/.tollgate/audit.jsonl" || !c.DenyUnbound || c.MaxBufferedBody != 16<<20 {
+	if c.Listen != "127.0.0.1:8787" || c.Home != "/home/x/.tollgate" || c.AuditLog != "/home/x/.tollgate/audit.jsonl" || c.DenyUnbound || c.MaxBufferedBody != 16<<20 {
 		t.Fatalf("defaults: %+v", c)
 	}
 	if c.Policy.Default.String() != "deny" || c.Secrets.Len() != 1 || c.Policy.Rules[0].Name != "rule-1" {

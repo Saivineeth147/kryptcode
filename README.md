@@ -87,7 +87,7 @@ Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP address
 |---|---|
 | Host with no allow rule | Tunnel refused before any TLS |
 | Path or method a rule denies | `403`, reason `policy` |
-| Placeholder sent to a host its secret is not bound to | `403`, reason `placeholder_for_other_host` |
+| Placeholder sent to a host its secret is not bound to | passed on unchanged (it is worthless) and noted in the audit log; with `unbound_placeholder: deny`, `403`, reason `placeholder_for_other_host` |
 | Placeholder in a body, query, path or header the secret is not allowed in | `403`, reason `placeholder_not_allowed_here` |
 | Placeholder over plain HTTP | `403`, reason `secret_over_plain_http` |
 | Paths with `..`, `//`, or encoded (or double-encoded) slashes and dots | `400`, reason `ambiguous_path` |

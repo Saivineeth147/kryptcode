@@ -113,3 +113,60 @@ func TestBrokerNeedsEndpoints(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Some MCP servers issue no refresh token. The access token is kept in
+// Tollgate and used until it expires; then a new sign-in is needed.
+func TestMCPWithoutRefreshTokens(t *testing.T) {
+	ctx := context.Background()
+	s, hc := fake(t)
+	s.Resource, s.NoRefresh, s.ExpiresIn = s.MCPURL(), true, 600
+	d, err := oauth.Discover(ctx, hc, s.MCPURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := func(ctx context.Context, redirect string) (*oauth.Registration, error) {
+		return oauth.Register(ctx, hc, d, redirect)
+	}
+	g, err := oauth.Login(ctx, oauth.LoginParams{Connection: "m", Client: &oauth.Client{HTTP: hc}, DPoP: oauth.DPoPOff, Timeout: 10 * time.Second, Register: reg}, browser(hc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.RefreshToken != "" || !strings.HasPrefix(g.AccessToken, "at_") || time.Until(g.AccessExpiry) > 601*time.Second || time.Until(g.AccessExpiry) < 590*time.Second {
+		t.Fatalf("grant %+v", g)
+	}
+	dir := t.TempDir()
+	if err := oauth.SaveGrant(dir, g); err != nil {
+		t.Fatal(err)
+	}
+	if g2, err := oauth.LoadGrant(dir, "m"); err != nil || g2.AccessToken != g.AccessToken {
+		t.Fatalf("load: %v", err)
+	}
+	store := secrets.NewStore(nil)
+	b := oauth.NewBroker(dir, store, []oauth.Connection{{Name: "m", Placeholder: "tgp_oauth_m", Client: &oauth.Client{HTTP: hc}, DPoP: oauth.DPoPOff, TTL: time.Minute}})
+	now := time.Now()
+	b.SetClock(func() time.Time { return now })
+	for _, agent := range []string{"a", "b"} {
+		tok, sch, _, err := b.Token(ctx, "m", agent)
+		if err != nil || tok != g.AccessToken || sch != "Bearer" {
+			t.Fatalf("%s: %q %q %v", agent, tok, sch, err)
+		}
+	}
+	if got := store.RedactString("x " + g.AccessToken); got != "x tgp_oauth_m" {
+		t.Errorf("token not redacted: %q", got)
+	}
+	calls := s.TokenCalls
+	now = now.Add(10 * time.Minute)
+	_, _, _, err = b.Token(ctx, "m", "a")
+	var re *oauth.ReasonError
+	if !errors.As(err, &re) || re.ReasonCode() != "oauth_login_needed" || s.TokenCalls != calls {
+		t.Fatalf("expired: %v (token calls %d -> %d)", err, calls, s.TokenCalls)
+	}
+
+	// Without a registration (a normal provider), no refresh token is an error.
+	s.NoRefresh = true
+	cl := &oauth.Client{HTTP: hc, ClientID: s.ClientID, Endpoints: oauth.Endpoints{AuthURL: s.AuthURL(), TokenURL: s.TokenURL()}}
+	s.Resource = ""
+	if _, err := oauth.Login(ctx, oauth.LoginParams{Connection: "x", Client: cl, DPoP: oauth.DPoPOff, Timeout: 5 * time.Second}, browser(hc)); err == nil {
+		t.Error("login without a refresh token accepted for a normal provider")
+	}
+}

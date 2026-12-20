@@ -44,6 +44,7 @@ type Server struct {
 	PRMResource string // resource named in the metadata (default Resource)
 	Issuer      string // issuer named in the metadata (default the server URL)
 	NoChallenge bool   // /mcp answers 404 instead of 401 with resource_metadata
+	NoRefresh   bool   // sign-in returns an access token only
 	Registered  []string
 
 	mu         sync.Mutex
@@ -256,8 +257,10 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		scopes = ci.scopes
-		newRT = rnd("rt_")
-		s.refresh[newRT] = rtInfo{scopes: scopes, jkt: bindJKT}
+		if !s.NoRefresh {
+			newRT = rnd("rt_")
+			s.refresh[newRT] = rtInfo{scopes: scopes, jkt: bindJKT}
+		}
 	case "refresh_token":
 		rt := r.PostForm.Get("refresh_token")
 		info, ok := s.refresh[rt]
