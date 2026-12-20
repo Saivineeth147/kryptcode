@@ -5,7 +5,7 @@ make check            # format, vet, lint, staticcheck, dead code, vulnerabiliti
 make fuzz FUZZTIME=60s  # every fuzz target
 ```
 
-Tests pass on Go 1.22 (the minimum in go.mod) and on the current Go release. Builds and test binaries are also checked for Windows and macOS.
+Tests pass on Go 1.26 (the minimum in go.mod) and on the current Go release. Builds and test binaries are also checked for Windows and macOS.
 
 The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with their own CA, and a normal Go HTTP client that uses KryptCode as its proxy. After every test, the harness checks that no secret, raw or URL- or JSON-escaped, appears in the audit log or the error log.
 

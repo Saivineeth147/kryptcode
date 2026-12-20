@@ -42,7 +42,9 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 | `mcp_tool_denied` | The MCP tool policy does not allow this tool for this agent. | See [MCP.md](MCP.md). |
 | `placeholder_not_allowed_here` | An OAuth placeholder was sent somewhere other than the whole `Authorization` credential. | Send it as `Authorization: Bearer kcp_oauth_NAME`. |
 | `secret_over_plain_http` | A secret or OAuth token would go over plain `http://`. | Use HTTPS. Only if you must, set `secrets_over_plain_http: true`. |
-| `host_header_mismatch`, `ambiguous_path`, `bad_host` | The request looks crafted to make KryptCode and the server read it differently. | Fix the client. These are refused on purpose. |
+| `host_header_mismatch`, `ambiguous_path`, `bad_host`, `bad_method` | The request looks crafted to make KryptCode and the server read it differently (`bad_method`: a method not in upper case, such as `delete`). | Fix the client. These are refused on purpose. |
+| `arguments_too_long_to_show` | An MCP tool call under an `ask` rule has more than 16 KB of arguments, too much to show in the approval prompt. | Allow or deny that tool instead of asking, or have the agent send smaller calls. |
+| `shutting_down` | KryptCode was stopping when the request arrived, or while it waited for an answer. | Start `kryptcode run` again; the agent can retry. |
 | `loop_to_kryptcode` | The agent sent a request to KryptCode's own address through KryptCode. | Check the agent's proxy and base URL settings. |
 
 ## The API gets the placeholder, not the secret

@@ -94,7 +94,7 @@ kryptcode run [--config PATH] [--approval-timeout DURATION]
 
 When a request matches an `ask` rule (a host rule or an MCP tool rule), `run` asks in its own terminal: `y` allows once, `a` allows the same thing until KryptCode stops, `n` or Enter refuses. No answer within `--approval-timeout` means refused. If stdin is not a terminal, every `ask` is refused, and `run` says so when it starts.
 
-Ctrl-C or SIGTERM stops it. Open requests get up to 5 seconds to finish. The exit code is then 0.
+Ctrl-C or SIGTERM stops it. New requests are refused (`shutting_down`), an `ask` still waiting is refused, and open requests, also those inside HTTPS tunnels, get up to 5 seconds to finish and be written to the audit log. A second Ctrl-C quits at once. The exit code is then 0.
 
 ```sh
 GITHUB_TOKEN=ghp_... kryptcode run
@@ -164,7 +164,7 @@ kryptcode env --agent NAME [--config PATH]
 | `--agent` | none (required) | Agent name from the config. If the config has no agents, any name is accepted and used as the agent's name. |
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
 
-Prints one `export NAME='value'` line per variable in [Agent environment](#agent-environment), sorted by name. Fails if the agent is not in the config or there is no CA yet (run `kryptcode init`). The output holds the agent's token, so do not paste it into shared places.
+Prints one `export NAME='value'` line per variable in [Agent environment](#agent-environment), sorted by name. Before those, it prints `unset NAME` for each variable in the current environment that `exec` would remove (see [exec](#exec)), and names the unexpected ones on stderr, so the shell you `eval` it in is left like the agent's. Fails if the agent is not in the config or there is no CA yet (run `kryptcode init`). The output holds the agent's token, so do not paste it into shared places.
 
 ```sh
 eval "$(kryptcode env --agent codex)"
@@ -183,7 +183,7 @@ kryptcode exec --agent NAME [--config PATH] -- COMMAND [ARGS...]
 | `--agent` | none (required) | Agent name from the config, as for `env`. |
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
 
-Runs COMMAND with the current environment plus the variables in [Agent environment](#agent-environment). Before that it removes KryptCode's own credentials: every variable named by a secret's `from_env`, an agent's `token_env` or an OAuth connection's `client_secret_env`, and every variable whose value equals a secret value it has read (only `value:` secrets on this side). Stdin, stdout and stderr are the terminal's. Ctrl-C goes to the agent, not to `exec`.
+Runs COMMAND with the current environment plus the variables in [Agent environment](#agent-environment). Before that it removes KryptCode's own credentials: every variable named by a secret's `from_env`, an agent's `token_env` or an OAuth connection's `client_secret_env`, and every other variable whose value contains a real secret, as `run` would read it (from `from_env` variables, `from_file` files and `value:`), an OAuth client secret, or another agent's token. So a second copy such as `GH_TOKEN` next to `GITHUB_TOKEN` does not reach the agent. It also removes proxy settings some tools read instead of `HTTPS_PROXY` (`npm_config_proxy`, `npm_config_https_proxy`, `npm_config_http_proxy`, `npm_config_noproxy`, `YARN_PROXY`, `YARN_HTTPS_PROXY`, `YARN_HTTP_PROXY`, `GLOBAL_AGENT_*_PROXY`, `SOCKS_PROXY`, `SOCKS5_PROXY`, any case). Each variable it removes for these reasons is named on stderr, never its value. Stdin, stdout and stderr are the terminal's. Ctrl-C goes to the agent, not to `exec`.
 
 The exit code is the agent's. If COMMAND cannot be started, `exec` exits 1. If the agent is killed by a signal, the exit code is 255 on Linux and macOS.
 
@@ -310,7 +310,7 @@ Read because the config names them (see [CONFIG.md](/docs/configuration)):
 
 | Variable | Value |
 |---|---|
-| `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy` | `http://AGENT:TOKEN@LISTEN`, or `http://AGENT@LISTEN` for an agent without a token |
+| `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy`, `ALL_PROXY`, `all_proxy` | `http://AGENT:TOKEN@LISTEN`, or `http://AGENT@LISTEN` for an agent without a token |
 | `NO_PROXY`, `no_proxy` | `localhost,127.0.0.1,::1` |
 | `NODE_EXTRA_CA_CERTS` | `DIR/ca.pem` |
 | `NODE_USE_ENV_PROXY` | `1` |

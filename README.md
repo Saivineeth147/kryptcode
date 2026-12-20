@@ -36,7 +36,7 @@ KryptCode sits between your agents and the internet. Agents only ever hold place
 
 ## Quick start
 
-About five minutes. You need Go 1.22 or newer and a GitHub token to try it with.
+About five minutes. You need Go 1.26 or newer (it fetches Go 1.27.5 to build KryptCode if yours is older) and a GitHub token to try it with.
 
 ```sh
 go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
@@ -112,7 +112,8 @@ Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP address
 | Request | Result |
 |---|---|
 | Host with no allow rule | Tunnel refused before any TLS |
-| Path or method a rule denies | `403`, reason `policy` |
+| Path or method a rule denies (deny and ask rules also catch other letter case, a trailing slash or `;parameters` in the path) | `403`, reason `policy` |
+| Method not in upper case (`delete`) | `400`, reason `bad_method` |
 | Placeholder sent to a host its secret is not bound to, in a part of the request the secret is not allowed in, or over plain HTTP | never swapped: passed on unchanged (a placeholder is worthless) and noted in the audit log. With `unbound_placeholder: deny`, `403` with reason `placeholder_for_other_host`, `placeholder_not_allowed_here` or `secret_over_plain_http` |
 | MCP tool call that the tool rules deny | never reaches the server; the agent gets a tool error it can read |
 | Paths with `..`, `//`, or encoded (or double-encoded) slashes and dots | `400`, reason `ambiguous_path` |
@@ -140,7 +141,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how requests flow.
 
 ## Build and test
 
-Go 1.22 or newer.
+Go 1.26 or newer; the go command fetches the Go 1.27.5 toolchain that go.mod names.
 
 ```sh
 make build

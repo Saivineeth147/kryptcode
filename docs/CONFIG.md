@@ -104,7 +104,7 @@ Rules decide which requests may leave. **Rules are checked in order and the firs
 | `name` | `rule-N` (N is the rule's position, from 1) | Shown in `check`, the audit log and refusals. |
 | `hosts` | every host | [Host patterns](#host-patterns). A rule without hosts gives a warning. |
 | `paths` | every path | [Path globs](#path-globs). |
-| `methods` | every method | HTTP methods, such as `GET` or `DELETE`. Case does not matter. |
+| `methods` | every method | HTTP methods, such as `GET` or `DELETE`. Written in any case here; requests must use upper case (see below). |
 | `agents` | every agent | Agent names from `agents`. |
 | `action` | required | `allow`, `deny` or `ask`. |
 
@@ -127,6 +127,8 @@ rules:
 ```
 
 For HTTPS, KryptCode refuses the connection to a host straight away when no rule could allow or ask for it. Paths and methods are checked on each request inside.
+
+Many servers treat other spellings of a path as the same resource (GitHub ignores case in owner and repository names, for example). So `deny` and `ask` rules match paths loosely: without regard to case, with or without a trailing slash, and with any `;parameters` in a segment ignored. `deny DELETE /repos/acme/prod` also catches `/repos/acme/Prod/` and `/repos/acme/prod;x`. `allow` rules match the path exactly as written, so loose matching can only make a decision stricter. A request whose method is not all upper case (`delete`) is refused with `bad_method`, since some servers accept it as `DELETE`.
 
 ### Host patterns
 

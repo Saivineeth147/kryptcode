@@ -18,6 +18,8 @@ A refused tunnel has no body: the agent's tool reports something like `CONNECT t
 | `policy` | 403 | A `deny` rule matched, or the default is deny. `rule` names which |
 | `needs_approval` | 403 | An `ask` rule matched, but `kryptcode run` has no terminal to ask in |
 | `not_approved` | 403 | An `ask` rule matched and you answered no, or did not answer in time |
+| `arguments_too_long_to_show` | 200 (MCP tool error) or 403 | An MCP tool call under an `ask` rule has more than 16 KB of arguments, too much to show for approval |
+| `shutting_down` | 503 or 403 | KryptCode was stopping when the request arrived, or while it waited for an answer |
 | `agent_auth_failed` | 407 | No agent token, or a wrong one, with `require_agent_auth: true` |
 
 ## Requests KryptCode will not guess about
@@ -25,6 +27,7 @@ A refused tunnel has no body: the agent's tool reports something like `CONNECT t
 | Reason | Status | Meaning |
 |---|---|---|
 | `ambiguous_path` | 400 | The path has `..`, `//`, or encoded slashes or dots, which servers read in different ways |
+| `bad_method` | 400 | The method is not in upper case (`delete`), which some servers accept as `DELETE` |
 | `host_header_mismatch` | 421 | The `Host` header or TLS name differs from the host of the tunnel |
 | `bad_host`, `unsupported_scheme` | 400 | The target host or scheme could not be read |
 | `loop_to_kryptcode` | 403 | The request points back at KryptCode itself |

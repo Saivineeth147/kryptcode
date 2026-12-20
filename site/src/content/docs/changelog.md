@@ -20,6 +20,17 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - OAuth access tokens that live under a minute were refreshed on every request; tokens are now renewed at three quarters of their life when that comes before the usual minute of margin.
 - A server that no longer knows the registered client (`invalid_client`) now asks for `kryptcode login` instead of failing on every request, and a sign-in made while KryptCode runs is used straight away.
 - An access token the API refuses with 401 is dropped, so the next request gets a fresh one.
+- Deny and ask rules also match other spellings of a path (letter case, a trailing slash, `;parameters`), and requests whose method is not upper case are refused (`bad_method`).
+- `exec` and `env` also remove variables that hold a copy of a real secret under another name (such as `GH_TOKEN` next to `GITHUB_TOKEN`, or a copy of a `from_file` key), and proxy settings that could route around KryptCode; each one is named on stderr. `env` prints `unset` lines for them.
+- MCP: repeated or case-variant keys anywhere in a tool call's arguments are refused, and an `ask` prompt shows all of the arguments (calls with more than 16 KB are refused).
+- Echoed secrets are also caught with lower-case `%xx` escapes, `/` written as `\/`, and JSON `\u00XX` escapes.
+- Informational (1xx) responses from upstream are no longer passed on, since they skipped redaction.
+- A sign-in to an MCP server that issues no refresh token is picked up without a restart once the server refuses the old token.
+- On Ctrl-C or SIGTERM, open requests (also inside HTTPS tunnels) get up to 5 seconds to finish and are audited; an `ask` still waiting is refused and audited.
+
+### Security
+
+- Minimum Go raised to 1.26 with the Go 1.27.5 toolchain; the Docker image builds on Go 1.27.5 and both base images are pinned by digest.
 
 ### Added
 

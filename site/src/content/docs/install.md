@@ -16,7 +16,7 @@ The script downloads the archive for your OS and CPU from the GitHub release, ch
 
 ## With go install
 
-You need Go 1.22 or newer ([go.dev/dl](https://go.dev/dl/)).
+You need Go 1.26 or newer ([go.dev/dl](https://go.dev/dl/)).
 
 ```sh
 go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest

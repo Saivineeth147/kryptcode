@@ -30,7 +30,7 @@ mcp:
 
 - `match` takes tool names or globs: `*` matches any run of characters, `?` one character. Names are case sensitive, as MCP tool names are. The first matching rule wins.
 - `agents` limits a rule to some agents. Left out, it applies to all.
-- `ask` holds the call until you answer in the terminal running `kryptcode run`, which shows the agent, the tool and its arguments. `a` allows that tool for that agent until KryptCode stops. No answer within `-approval-timeout` (default one minute), or no terminal, means deny.
+- `ask` holds the call until you answer in the terminal running `kryptcode run`, which shows the agent, the tool and all of its arguments. A call with more than 16 KB of arguments is refused (`arguments_too_long_to_show`) rather than approved on a part of it. `a` allows that tool for that agent until KryptCode stops. No answer within `-approval-timeout` (default one minute), or no terminal, means deny.
 - `kryptcode check` prints the tool rules.
 
 ## What KryptCode does
@@ -66,7 +66,8 @@ A policy check is only as good as its agreement with the server about what a mes
 
 - invalid JSON, invalid UTF-8, or anything after the message
 - a duplicate key (`"name"` twice; servers differ on which one wins)
-- a key that differs from `method`, `params`, `name`, `id`, `jsonrpc`, `result` or `error` only in case (some servers, including those using Go's `encoding/json`, match keys without regard to case, and treat `ſ` as `s` and `K` as `k`)
+- in a `tools/call`, two keys anywhere in `params` (the arguments included, at any depth) that are equal or differ only in case, so the arguments you approve are the ones the server runs
+- a key that differs from `method`, `params`, `name`, `arguments`, `id`, `jsonrpc`, `result` or `error` only in case (some servers, including those using Go's `encoding/json`, match keys without regard to case, and treat `ſ` as `s` and `K` as `k`)
 - a `tools/call` without a string tool name
 
 Compressed bodies (gzip, deflate) are decoded before the check; other encodings are refused (`mcp_body_unscannable`), as are bodies over `max_buffered_body_mb` (`mcp_body_too_large`).
