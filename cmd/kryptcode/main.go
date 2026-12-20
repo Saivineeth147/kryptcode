@@ -547,6 +547,7 @@ func cmdRun(args []string) error {
 	defer al.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	allowCtrlC()
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigs)
@@ -805,6 +806,7 @@ func cmdExec(args []string) error {
 	// the child, while a caught one is reset to its default there. Ctrl-C
 	// reaches the agent from the terminal, as it shares the process group;
 	// SIGTERM and SIGHUP sent to exec alone are passed on to the agent.
+	allowCtrlC() // before Start: the agent inherits it
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(sigs)
