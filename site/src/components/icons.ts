@@ -20,5 +20,12 @@ export const icons = {
   terminal: s('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7 9.5 3 2.5-3 2.5M12.5 15h4.5"/>'),
   alert: s('<path d="M12 3.5 21.5 20h-19L12 3.5Z"/><path d="M12 10v4.5M12 17.2v.3"/>'),
   doc: s('<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/>'),
+  search: s('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
+  menu: s('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  close: s('<path d="M6 6l12 12M18 6 6 18"/>'),
+  mail: s('<rect x="3.5" y="5.5" width="17" height="13" rx="2.2"/><path d="m4 7 8 6 8-6"/>'),
+  chat: s('<path d="M4.5 5.5h15v10h-9l-4 3.5v-3.5h-2z"/>'),
+  book: s('<path d="M5 4.5h10.5a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3z"/><path d="M5 16.5a3 3 0 0 1 3-3h10.5"/>'),
+  chart: s('<path d="M4.5 19.5h15M7.5 16V11M12 16V7M16.5 16v-6"/>'),
   external: s('<path d="M14 4.5h5.5V10M19.5 4.5 11 13M17 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1H10"/>'),
 };

@@ -1,0 +1,43 @@
+---
+title: "Architecture"
+description: "How a request flows through KryptCode, from the agent to the upstream host."
+source: "docs/ARCHITECTURE.md"
+---
+KryptCode is one Go binary with no services to run beside it.
+
+```
+cmd/kryptcode        CLI: init, run, check, env, exec, ca
+internal/config     reads and checks kryptcode.yaml; every error is reported at once
+internal/policy     host and path matching, first-match rules, path cleaning
+internal/secrets    secret store and a streaming multi-string replacer
+internal/ca         local CA (key 0600) and 24-hour leaf certificates
+internal/audit      JSON-lines audit log, redacted line by line
+internal/proxy      the gateway
+```
+
+## One request
+
+1. **Identify the agent.** `Proxy-Authorization: Basic name:token` on the `CONNECT` (or on a plain-HTTP proxy request). Tokens are compared in constant time. The header never goes upstream.
+2. **Tunnel check.** If no rule could allow this host for this agent, the `CONNECT` gets `403` and no TLS is set up. Connections back to KryptCode's own port are refused.
+3. **TLS.** KryptCode answers the TLS handshake with a certificate for the tunnel's host. A TLS name (SNI) for any other host is refused.
+4. **Request checks.** The `Host` header must name the tunnel's host. The path must be unambiguous (no `..`, `//`, `%2f`, `%2e`, `%5c`). Then the rules decide: allow, deny or ask.
+5. **MCP tool check.** On a configured MCP server, the body is read as JSON-RPC, strictly, and each `tools/call` is allowed, asked or denied by the tool rules ([MCP.md](/docs/mcp)). This runs on the body as the agent sent it.
+6. **Placeholder swap.** For each header, the query, the path and the body, KryptCode builds the set of secrets that are bound to this host, allowed for this agent and allowed in that part of the request. Placeholders in that set are swapped. A placeholder anywhere else is passed on unchanged and noted in the audit log (agents carry placeholders in their conversation, which goes to the model API in request bodies); `unbound_placeholder: deny` refuses such requests instead. Query and path values are URL-escaped; Basic auth is decoded, swapped and re-encoded. Bodies up to `max_buffered_body_mb` are read whole (gzip and deflate are decoded and re-encoded); larger bodies are swapped as they stream and cut off the moment a forbidden placeholder appears.
+7. **Forward.** KryptCode asks for gzip and decodes it itself so it can read every response. It never follows redirects.
+8. **Response.** Denied MCP tools are removed from `tools/list` replies. Every real secret, raw, URL- or JSON-escaped, hex or base64, is turned back into its placeholder in headers, body, trailers and WebSocket messages from the server. The body is streamed, holding back only the few bytes that could start a secret, so server-sent events stay live. A response in an encoding KryptCode cannot read fails closed when the request carried a secret.
+9. **Audit.** One JSON line per decision: agent, host, port, method, path as the agent sent it, rule, decision, reason, secrets used, refused placeholders, status, bytes, time.
+
+## Extension points
+
+`internal/proxy/pipeline.go` defines two hooks:
+
+| Hook | Called | Use |
+|---|---|---|
+| `Injector` | after the placeholder swap | OAuth broker: attach a short-lived, per-agent access token (DPoP-bound where supported) |
+| `Approver` | when a host rule or an MCP tool rule says `ask` | `kryptcode run` asks in its terminal (`internal/approve`); without a terminal, `ask` means deny |
+
+## Choices
+
+- **Default deny** for hosts, and **auth headers only** for secrets. An agent cannot write a real secret into a gist, an issue or a file on a host the secret is allowed to reach, because the body is not an allowed place unless you say so.
+- **Fail closed** on things KryptCode cannot read when a secret is involved. Fail open (and note it in the audit log) only where no secret can leak, such as an unknown request-body encoding: an unswapped placeholder is worthless to anyone.
+- **No dependencies** beyond the Go standard library and `gopkg.in/yaml.v3`.

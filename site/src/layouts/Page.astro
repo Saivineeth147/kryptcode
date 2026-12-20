@@ -1,0 +1,68 @@
+---
+import Base from './Base.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import '../styles/docs.css';
+
+interface Props {
+  title: string;
+  description: string;
+  eyebrow: string;
+  heading: string;
+  lede: string;
+  image?: string;
+  imageAlt?: string;
+  markdown?: string;
+  wide?: boolean;
+}
+const { title, description, eyebrow, heading, lede, image, imageAlt, markdown, wide = false } = Astro.props;
+---
+<Base title={title} description={description} image={image} imageAlt={imageAlt} markdown={markdown}>
+  <Nav />
+  <main id="main" class="page">
+    <header class="page-head">
+      <div class="grid-bg" aria-hidden="true"></div>
+      <div class="wrap page-head-inner">
+        <div class="eyebrow">{eyebrow}</div>
+        <h1>{heading}</h1>
+        <p>{lede}</p>
+        <slot name="head" />
+      </div>
+    </header>
+    <div class={`wrap page-body ${wide ? 'wide' : ''}`}>
+      <slot />
+    </div>
+  </main>
+  <Footer />
+</Base>
+
+<style>
+  .page-head {
+    position: relative;
+    overflow: hidden;
+    padding: 72px 0 48px;
+    border-bottom: 1px solid var(--border);
+  }
+  .page-head-inner {
+    position: relative;
+  }
+  .page-head h1 {
+    font-size: clamp(34px, 5vw, 54px);
+    letter-spacing: -0.035em;
+    max-width: 20ch;
+  }
+  .page-head p {
+    color: var(--text-2);
+    font-size: 19px;
+    max-width: 680px;
+    margin: 18px 0 0;
+  }
+  .page-body {
+    padding-top: 48px;
+    padding-bottom: 96px;
+    max-width: 880px;
+  }
+  .page-body.wide {
+    max-width: var(--max);
+  }
+</style>

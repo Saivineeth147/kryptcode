@@ -1,0 +1,81 @@
+---
+import { icons } from './icons';
+import { summary } from '../data/bench';
+---
+<section class="section" id="leak-test" aria-labelledby="lt-h">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="eyebrow">Leak test</div>
+      <h2 id="lt-h">22 attacks, measured, not claimed</h2>
+      <p>The same prompt-injection and token-leak attacks, run through KryptCode and two other open-source gateways against local mock servers. All three keep the key off other hosts. The difference is what comes back to the agent.</p>
+    </div>
+    <div class="lt reveal">
+      <div class="table-scroll" role="region" aria-label="Leak test summary" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Check</th><th scope="col" class="kc">KryptCode</th><th scope="col">OneCLI</th><th scope="col">Agent Vault</th></tr>
+          </thead>
+          <tbody>
+            {summary.map((s) => (
+              <tr><th scope="row">{s.label}</th><td class="kc">{s.kc}</td><td>{s.one}</td><td>{s.av}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="fine">Run on December 20, 2026, against local mocks only, by KryptCode's author. KryptCode still leaks a key a server splits across two fields. The harness is public so anyone can repeat it.</p>
+      <a class="btn btn-ghost" href="/benchmark">See all 22 attacks <span set:html={icons.arrow} /></a>
+    </div>
+  </div>
+</section>
+
+<style>
+  .table-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  table {
+    width: 100%;
+    min-width: 600px;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  th,
+  td {
+    padding: 13px 18px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  tbody tr:last-child th,
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  thead th {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--surface-2);
+  }
+  thead th.kc {
+    color: var(--accent);
+  }
+  tbody th {
+    font-weight: 500;
+  }
+  td {
+    color: var(--text-2);
+  }
+  td.kc {
+    color: var(--text);
+    font-weight: 600;
+    background: var(--accent-soft);
+  }
+  .fine {
+    color: var(--muted);
+    font-size: 14px;
+    margin: 16px 0 20px;
+    max-width: 760px;
+  }
+</style>

@@ -6,5 +6,12 @@ export default defineConfig({
   trailingSlash: 'never',
   build: { inlineStylesheets: 'always', format: 'file' },
   compressHTML: true,
-  markdown: { syntaxHighlight: false },
+  markdown: {
+    syntaxHighlight: 'shiki',
+    shikiConfig: {
+      themes: { light: 'github-light-default', dark: 'github-dark-default' },
+      defaultColor: false,
+      wrap: false,
+    },
+  },
 });

@@ -2,29 +2,54 @@
 import Logo from './Logo.astro';
 import { icons } from './icons';
 import { REPO } from '../data/site';
+
+const path = Astro.url.pathname.replace(/\.html$/, '');
+const links = [
+  { href: '/docs', label: 'Docs', match: '/docs' },
+  { href: '/docs/install', label: 'Install', match: '/docs/install' },
+  { href: '/benchmark', label: 'Leak test', match: '/benchmark' },
+  { href: '/#compare', label: 'Compare', match: '' },
+  { href: '/security', label: 'Security', match: '/security' },
+  { href: '/docs/changelog', label: 'Changelog', match: '/docs/changelog' },
+];
+const current = (m: string) => {
+  if (!m) return false;
+  if (m === '/docs') return path === '/docs' || (path.startsWith('/docs/') && !['/docs/install', '/docs/changelog'].includes(path));
+  return path === m;
+};
 ---
 <header class="nav">
   <div class="wrap nav-inner">
     <a href="/" class="brand" aria-label="KryptCode home"><Logo /></a>
     <nav aria-label="Main" class="links">
-      <a href="#how">How it works</a>
-      <a href="#features">Features</a>
-      <a href="#quickstart">Quick start</a>
-      <a href="#compare">Compare</a>
-      <a href="#security">Security</a>
-      <a href={`${REPO}/tree/main/docs`}>Docs</a>
+      {links.map((l) => <a href={l.href} aria-current={current(l.match) ? 'page' : undefined}>{l.label}</a>)}
     </nav>
     <div class="actions">
-      <button class="theme" type="button" aria-label="Switch to light theme" data-theme-toggle>
+      <button class="icon-btn search-open" type="button" data-search-open aria-label="Search the docs" aria-keyshortcuts="Control+K Meta+K">
+        <span set:html={icons.search} />
+        <span class="search-label">Search</span>
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      </button>
+      <button class="icon-btn theme" type="button" aria-label="Switch to light theme" data-theme-toggle>
         <span class="i-sun" set:html={icons.sun} />
         <span class="i-moon" set:html={icons.moon} />
       </button>
-      <a class="gh" href={REPO} aria-label="KryptCode on GitHub">
+      <a class="icon-btn gh" href={REPO} aria-label="KryptCode on GitHub">
         <span set:html={icons.github} />
         <span class="gh-label">GitHub</span>
       </a>
+      <button class="icon-btn menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu" data-menu-toggle>
+        <span class="i-menu" set:html={icons.menu} />
+        <span class="i-close" set:html={icons.close} />
+      </button>
     </div>
   </div>
+  <nav id="mobile-menu" class="mobile" aria-label="Menu" hidden>
+    <div class="wrap">
+      {links.map((l) => <a href={l.href} aria-current={current(l.match) ? 'page' : undefined}>{l.label}</a>)}
+      <a href={REPO}>GitHub</a>
+    </div>
+  </nav>
 </header>
 
 <style>
@@ -34,7 +59,7 @@ import { REPO } from '../data/site';
     z-index: 50;
     backdrop-filter: saturate(160%) blur(14px);
     -webkit-backdrop-filter: saturate(160%) blur(14px);
-    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
     border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   }
   .nav-inner {
@@ -47,12 +72,14 @@ import { REPO } from '../data/site';
   .brand {
     text-decoration: none;
     border-radius: 8px;
+    flex-shrink: 0;
   }
   .links {
     display: none;
-    gap: 4px;
+    gap: 2px;
   }
-  .links a {
+  .links a,
+  .mobile a {
     text-decoration: none;
     color: var(--text-2);
     font-size: 14.5px;
@@ -61,13 +88,17 @@ import { REPO } from '../data/site';
     border-radius: 999px;
     transition: color 0.15s ease, background 0.15s ease;
   }
-  .links a:hover {
+  .links a:hover,
+  .links a[aria-current='page'] {
     color: var(--text);
     background: var(--surface-2);
   }
-  @media (min-width: 960px) {
+  @media (min-width: 1060px) {
     .links {
       display: flex;
+    }
+    .menu-btn {
+      display: none !important;
     }
   }
   .actions {
@@ -75,8 +106,7 @@ import { REPO } from '../data/site';
     align-items: center;
     gap: 8px;
   }
-  .theme,
-  .gh {
+  .icon-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -93,19 +123,30 @@ import { REPO } from '../data/site';
     cursor: pointer;
     transition: border-color 0.15s ease;
   }
-  .theme {
+  .theme,
+  .menu-btn {
     padding: 0;
   }
-  .theme:hover,
-  .gh:hover {
+  .icon-btn:hover {
     border-color: var(--border-strong);
   }
-  .theme :global(svg),
-  .gh :global(svg) {
+  .icon-btn :global(svg) {
     width: 18px;
     height: 18px;
   }
-  .i-moon {
+  .search-open {
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .search-kbd {
+    font: 500 11.5px var(--mono);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 0 5px;
+    color: var(--muted);
+  }
+  .i-moon,
+  .i-close {
     display: none;
   }
   :global([data-theme='light']) .i-sun {
@@ -114,9 +155,49 @@ import { REPO } from '../data/site';
   :global([data-theme='light']) .i-moon {
     display: inline;
   }
-  @media (max-width: 420px) {
+  .menu-btn[aria-expanded='true'] .i-menu {
+    display: none;
+  }
+  .menu-btn[aria-expanded='true'] .i-close {
+    display: inline;
+  }
+  .mobile {
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .mobile .wrap {
+    display: flex;
+    flex-direction: column;
+    padding-top: 10px;
+    padding-bottom: 14px;
+  }
+  .mobile a {
+    font-size: 16px;
+    padding: 12px;
+    border-radius: 10px;
+  }
+  .mobile a[aria-current='page'] {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+  @media (max-width: 720px) {
+    .search-label,
+    .search-kbd {
+      display: none;
+    }
+    .search-open {
+      padding: 0;
+    }
+  }
+  @media (max-width: 460px) {
     .gh-label {
       display: none;
+    }
+    .gh {
+      padding: 0;
+    }
+    .actions {
+      gap: 6px;
     }
   }
 </style>

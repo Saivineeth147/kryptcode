@@ -1,0 +1,52 @@
+---
+import Page from '../layouts/Page.astro';
+import { REPO } from '../data/site';
+---
+<Page
+  title="Security | KryptCode"
+  description="How to report a vulnerability in KryptCode, what to expect, what is in scope, and where KryptCode's protection stops."
+  eyebrow="Security"
+  heading="Report a vulnerability"
+  lede="KryptCode handles credentials, so security reports come first. Please report privately and never in a public issue, discussion or pull request."
+  image="/og-security.png"
+  imageAlt="KryptCode security policy"
+>
+  <div class="prose">
+    <h2 id="report">How to report</h2>
+    <p>Email <a href="mailto:security@kryptcode.com">security@kryptcode.com</a>. Once private vulnerability reporting is turned on for the repository, you can also use <strong>Report a vulnerability</strong> on its <a href={`${REPO}/security`}>Security tab</a>. Please include:</p>
+    <ul>
+      <li>what an attacker can do, and under which assumptions (for example: a prompt-injected agent with network access only);</li>
+      <li>steps or a small proof of concept, with fake secrets;</li>
+      <li>the KryptCode version (<code>kryptcode version</code>) and your OS.</li>
+    </ul>
+
+    <h2 id="expect">What to expect</h2>
+    <table>
+      <thead><tr><th>Step</th><th>Target</th></tr></thead>
+      <tbody>
+        <tr><td>We confirm we received it</td><td>3 business days</td></tr>
+        <tr><td>First assessment and severity</td><td>7 days</td></tr>
+        <tr><td>Fix or mitigation for high and critical issues</td><td>30 days</td></tr>
+        <tr><td>Public advisory and credit (if you want it)</td><td>When the fix ships, coordinated with you</td></tr>
+      </tbody>
+    </table>
+    <p>We ask for up to 90 days before public disclosure, less if a fix ships sooner. If a report is outside scope, we say why. Until 1.0, only the latest release gets security fixes.</p>
+
+    <h2 id="scope">Scope</h2>
+    <p><strong>In scope:</strong> anything that lets a real secret, access token or refresh token reach an agent, a log, or a host it is not bound to; ways around host, path, method or agent rules; certificate or TLS handling flaws; flaws in the OAuth broker (PKCE, state, DPoP, refresh-token rotation); unsafe defaults.</p>
+    <p><strong>Out of scope,</strong> because they are documented limits: an agent with a full shell as the same OS user reading KryptCode's files or process memory, or bypassing <code>HTTPS_PROXY</code>; data sent to hosts you allowed; secrets a server echoes back split across fields, hashed, or in encodings KryptCode does not scan; WebSocket messages sent by the agent. The <a href="/docs/threat-model">threat model</a> lists them all.</p>
+
+    <h2 id="safe-harbor">Safe harbor</h2>
+    <p>We will not take legal action against good-faith research that follows this policy, stays within scope, uses only accounts and data you own, and gives us reasonable time to fix before disclosure.</p>
+
+    <h2 id="how-tested">How KryptCode is tested</h2>
+    <p>The tests run a real client through the proxy to local fake servers, including a strict fake OAuth server, and check after every test that no form of any secret or token reached the audit log or the error log. The repository's checks also run static analysis, race tests and fuzzing. The <a href="/benchmark">leak test</a> runs 22 attacks against KryptCode and two other gateways. Details on the <a href="/docs/testing">testing page</a>.</p>
+
+    <h2 id="more">More</h2>
+    <ul>
+      <li><a href="/docs/threat-model">Threat model</a>: what KryptCode protects against and where it stops.</li>
+      <li><a href={`${REPO}/blob/main/SECURITY.md`}>SECURITY.md</a> in the repository.</li>
+      <li><a href="/.well-known/security.txt">security.txt</a></li>
+    </ul>
+  </div>
+</Page>

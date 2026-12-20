@@ -1,0 +1,55 @@
+---
+title: "Testing"
+description: "How KryptCode is tested: real clients, fake servers, and a check that no secret reaches a log."
+source: "docs/TESTING.md"
+---
+```sh
+make check            # format, vet, lint, staticcheck, dead code, vulnerabilities, race tests
+make fuzz FUZZTIME=60s  # every fuzz target
+```
+
+Tests pass on Go 1.22 (the minimum in go.mod) and on the current Go release. Builds and test binaries are also checked for Windows and macOS.
+
+The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with their own CA, and a normal Go HTTP client that uses KryptCode as its proxy. After every test, the harness checks that no secret, raw or URL- or JSON-escaped, appears in the audit log or the error log.
+
+## What is covered
+
+| Area | Tests |
+|---|---|
+| Swap in headers, Basic auth, query (escaped), path (escaped), fixed-length body, chunked body, gzip body | `TestHeaderSwapAndEchoRedacted`, `TestBasicAuthPlaceholder`, `TestQueryAndPathSwapAreEscaped`, `TestBodySwapFixedAndChunked`, `TestCompressedRequestBodies` |
+| Unreadable request encoding (br) passes unchanged and is noted | `TestCompressedRequestBodies` |
+| Default secrets swap only in auth headers; body, query, path and other headers refused, also mid-stream | `TestDefaultSecretOnlyInAuthHeaders` |
+| Placeholder to an allowed but unbound host refused (header, query, body, 3 MB streamed body); per-agent secrets | `TestPlaceholderToOtherHostIsRefused`, `TestPlaceholderInLargeStreamedBodyToOtherHost` |
+| Echoed secrets removed: response headers, JSON-escaped body, gzip body, server-sent events split across flushes, trailers, redirect `Location` | `TestResponseRedactionForms`, `TestResponseTrailersRedacted`, `TestRedirectsAreNotFollowedByKryptCode` |
+| Unreadable response encoding fails closed only when a secret was sent | `TestUnreadableResponseEncodingFailsClosedOnlyWithSecrets` |
+| Redirects not followed; followed redirect to a non-bound host refused; redirect to a non-allowed host refused before dialing | `TestRedirectsAreNotFollowedByKryptCode` |
+| Denied host never dialed; denied path, method; `..`, `//`, `%2F`, `%2e` paths; `ask` without approver | `TestDeniedHostsPathsMethods` |
+| IPv6 literal tunnel, odd host casing, wildcard subdomain binding | `TestIPv6AndHostCasing` |
+| SNI for another host refused; `Host` header for another host refused; client without the CA fails and is logged | `TestTunnelIdentityChecks` |
+| Wrong token, unknown agent, no credentials | `TestAgentAuth` |
+| Secret over plain HTTP refused | `TestPlainHTTPGetsNoSecrets` |
+| Loop to KryptCode's own port; health check | `TestLoopAndHealth` |
+| 8 MB upload with placeholders at read boundaries; 13 MB streamed response with the secret split across writes | `TestHugeBodies` |
+| 64 concurrent requests under the race detector | `TestConcurrentAgents` |
+| Upstream failure logged as an upstream error, not a KryptCode denial | `TestUpstreamFailureIsNotAKryptCodeDenial` |
+| Streaming replacer equals one-shot replace for any chunking (20,000 random cases and a fuzz target) | `internal/secrets` |
+| Config errors: 20 kinds, all reported at once; secret file permissions | `internal/config` |
+| CA key mode, leaf certificates for names and IPs, cache | `internal/ca` |
+| OAuth: code exchange with PKCE, refresh, refresh token rotation, one refresh at a time per connection, access tokens per agent, scope narrowing, DPoP proofs and nonce retry at the token endpoint and the API, dead refresh token not retried, revocation, login state check | `internal/oauth` (against a strict fake authorization server in `oauthtest`) |
+| OAuth through the proxy: agent sends a placeholder, upstream sees a short-lived token, token removed from responses and logs | `internal/proxy` `TestOAuth*` |
+| Private file checks (skipped on Windows, which has no Unix modes) and atomic writes | `internal/fsutil` |
+| MCP: allowed, denied, asked and per-agent tool calls; denied calls never reach the server; notifications and batches; duplicate keys, case-variant keys, trailing data, invalid UTF-8, oversized and compressed bodies; every path on the host checked; placeholder checks still run after; denied tools hidden in JSON and event-stream lists; approver called only for `ask` | `internal/mcp`, `internal/proxy` `TestMCP*` |
+| Terminal approvals: yes, no, always (per agent and tool, or per agent, method and host), unknown answers re-asked, timeout, agent gives up, closed input, input typed before the question ignored, one question at a time, agent text cannot send control characters to the terminal | `internal/approve`; also run end to end in a pseudo-terminal with curl |
+| MCP sign-in: discovery from the 401 hint and from the well-known path, client registration, sign-in, refresh and revocation with the saved client, resource sent on every token request; metadata for another resource or issuer refused, non-https resources refused | `internal/oauth` `TestMCP*`, `internal/config` |
+| Echoed secrets in base64 (standard, URL-safe, padded or not, every offset) and hex, plain and gzip; 2,000 random secrets at every alignment; no false matches in 4 MB of random base64 and hex | `internal/secrets` `TestEncoded*`, `internal/proxy` `TestEncodedEchoesAreScrubbed` |
+| WebSocket: server messages scrubbed (text, binary, a secret split across fragments with a ping between them, 64-bit lengths, close frame kept); compression offer removed; compressed, reserved, or out-of-order frames close the connection | `internal/proxy` `TestWebSocket*` |
+| Starter config parses; `exec` removes real secrets from the agent's environment | `cmd/kryptcode` |
+
+Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort`, `FuzzCleanPath` and `FuzzParse` (MCP messages: whatever KryptCode accepts, a case-insensitive reader that keeps the last duplicate must read the same method and tool). Fuzzing found two bugs, both fixed with regression tests: IPv6 addresses ending in `::` were rejected, and a double-encoded path (`%252e%252e`) got past the `..` check.
+
+The tests were also checked by breaking the code on purpose (no response redaction, secrets bound to every host, no header redaction, no trailer redaction, wrong location check, no audit redaction, OAuth refresh not serialized, access token not removed, dead refresh token retried, no DPoP nonce retry, no scope narrowing, no MCP check, no event-stream hiding, no UTF-8 check, notifications answered as tool errors). Each break made at least one test fail.
+
+## Not covered yet
+
+- Real agents end to end (Claude Code, Codex, OpenCode, OpenClaw). Checked so far: curl, Python `requests` and Node `fetch` through `kryptcode exec`, including CA trust.
+- Memory use under many large concurrent streams.

@@ -1,0 +1,98 @@
+---
+import { icons } from './icons';
+import { REPO } from '../data/site';
+const cards = [
+  { icon: icons.github, h: 'GitHub', p: 'Read the code, star the project, and follow releases.', href: REPO, cta: 'Saivineeth147/kryptcode' },
+  { icon: icons.chat, h: 'Issues and ideas', p: 'Bug reports, questions and feature requests, in the open.', href: `${REPO}/issues`, cta: 'Open an issue' },
+  { icon: icons.book, h: 'Contribute', p: 'Small, focused pull requests are welcome. Every commit is signed off under the DCO.', href: `${REPO}/blob/main/CONTRIBUTING.md`, cta: 'Contributing guide' },
+  { icon: icons.mail, h: 'Email', p: 'For anything that does not fit an issue.', href: 'mailto:hello@kryptcode.com', cta: 'hello@kryptcode.com' },
+  { icon: icons.shield, h: 'Security reports', p: 'Found a way to leak a secret? Report it privately, never in an issue.', href: '/security', cta: 'Security policy' },
+];
+---
+<section class="section" id="community" aria-labelledby="com-h">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="eyebrow">Community</div>
+      <h2 id="com-h">Built in the open</h2>
+      <p>KryptCode is a young project under the Apache License 2.0. The best way to help is to try it on your own agents and say what broke.</p>
+    </div>
+    <div class="com reveal">
+      {cards.map((c) => (
+        <a class="card c" href={c.href}>
+          <span class="ic" set:html={c.icon} />
+          <h3>{c.h}</h3>
+          <p>{c.p}</p>
+          <span class="go">{c.cta} <span set:html={icons.arrow} /></span>
+        </a>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .com {
+    display: grid;
+    gap: 14px;
+  }
+  @media (min-width: 640px) {
+    .com {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 1000px) {
+    .com {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+  .c {
+    display: flex;
+    flex-direction: column;
+    padding: 22px;
+    text-decoration: none;
+    min-width: 0;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+  .c:hover {
+    border-color: var(--border-strong);
+    transform: translateY(-2px);
+  }
+  .ic {
+    display: inline-flex;
+    width: 38px;
+    height: 38px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    margin-bottom: 16px;
+  }
+  .ic :global(svg) {
+    width: 20px;
+    height: 20px;
+  }
+  h3 {
+    font-size: 17px;
+    margin-bottom: 6px;
+  }
+  p {
+    color: var(--text-2);
+    font-size: 14.5px;
+    margin: 0 0 16px;
+    flex: 1;
+  }
+  .go {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent);
+    overflow-wrap: anywhere;
+  }
+  .go :global(svg) {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
+</style>

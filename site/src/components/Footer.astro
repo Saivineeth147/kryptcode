@@ -1,25 +1,50 @@
 ---
 import Logo from './Logo.astro';
-import { icons } from './icons';
-import { REPO, INSTALL_GO } from '../data/site';
+import { REPO } from '../data/site';
 const year = 2026;
+const cols = [
+  {
+    h: 'Product',
+    links: [
+      ['Install', '/docs/install'],
+      ['Quick start', '/docs/quickstart'],
+      ['Leak test', '/benchmark'],
+      ['Changelog', '/docs/changelog'],
+      ['Releases', `${REPO}/releases`],
+    ],
+  },
+  {
+    h: 'Docs',
+    links: [
+      ['Documentation', '/docs'],
+      ['Configuration', '/docs/configuration'],
+      ['OAuth broker', '/docs/oauth'],
+      ['MCP tool rules', '/docs/mcp'],
+      ['Threat model', '/docs/threat-model'],
+    ],
+  },
+  {
+    h: 'Project',
+    links: [
+      ['GitHub', REPO],
+      ['Issues', `${REPO}/issues`],
+      ['Contributing', `${REPO}/blob/main/CONTRIBUTING.md`],
+      ['Code of conduct', `${REPO}/blob/main/CODE_OF_CONDUCT.md`],
+      ['License', `${REPO}/blob/main/LICENSE`],
+    ],
+  },
+  {
+    h: 'Resources',
+    links: [
+      ['Security', '/security'],
+      ['Privacy', '/privacy'],
+      ['View as Markdown', '/index.md'],
+      ['llms.txt', '/llms.txt'],
+      ['hello@kryptcode.com', 'mailto:hello@kryptcode.com'],
+    ],
+  },
+];
 ---
-<section class="final" aria-labelledby="final-h">
-  <div class="grid-bg" aria-hidden="true"></div>
-  <div class="wrap inner">
-    <h2 id="final-h">Give your agents placeholders, not keys</h2>
-    <p>Free and open source. One binary, one config file, nothing to host.</p>
-    <div class="code install">
-      <pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre>
-      <button class="copy-btn" type="button" data-copy={INSTALL_GO} aria-label="Copy install command"><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
-    </div>
-    <div class="cta">
-      <a class="btn btn-primary" href="#quickstart">Read the quick start <span set:html={icons.arrow} /></a>
-      <a class="btn btn-ghost" href={REPO}><span set:html={icons.github} /> View on GitHub</a>
-    </div>
-  </div>
-</section>
-
 <footer class="foot">
   <div class="wrap foot-inner">
     <div class="about">
@@ -28,33 +53,14 @@ const year = 2026;
       <p class="small">Apache License 2.0 &middot; &copy; {year} KryptCode contributors</p>
     </div>
     <nav aria-label="Footer" class="cols">
-      <div>
-        <h2>Project</h2>
-        <ul>
-          <li><a href={REPO}>GitHub</a></li>
-          <li><a href={`${REPO}/releases`}>Releases</a></li>
-          <li><a href={`${REPO}/blob/main/CHANGELOG.md`}>Changelog</a></li>
-          <li><a href={`${REPO}/blob/main/LICENSE`}>License</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Docs</h2>
-        <ul>
-          <li><a href={`${REPO}#readme`}>README</a></li>
-          <li><a href={`${REPO}/blob/main/docs/OAUTH.md`}>OAuth broker</a></li>
-          <li><a href={`${REPO}/blob/main/docs/MCP.md`}>MCP tool rules</a></li>
-          <li><a href={`${REPO}/blob/main/docs/THREAT_MODEL.md`}>Threat model</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Community</h2>
-        <ul>
-          <li><a href={`${REPO}/issues`}>Issues</a></li>
-          <li><a href={`${REPO}/blob/main/CONTRIBUTING.md`}>Contributing</a></li>
-          <li><a href={`${REPO}/blob/main/CODE_OF_CONDUCT.md`}>Code of conduct</a></li>
-          <li><a href={`${REPO}/blob/main/SECURITY.md`}>Security policy</a></li>
-        </ul>
-      </div>
+      {cols.map((c) => (
+        <div>
+          <h2>{c.h}</h2>
+          <ul>
+            {c.links.map(([label, href]) => <li><a href={href}>{label}</a></li>)}
+          </ul>
+        </div>
+      ))}
     </nav>
   </div>
   <div class="wrap made">
@@ -64,46 +70,6 @@ const year = 2026;
 </footer>
 
 <style>
-  .final {
-    position: relative;
-    overflow: hidden;
-    border-top: 1px solid var(--border);
-    padding: 110px 0;
-    text-align: center;
-  }
-  .inner {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }
-  .final h2 {
-    font-size: clamp(32px, 5vw, 54px);
-    letter-spacing: -0.035em;
-    max-width: 16ch;
-  }
-  .final p {
-    color: var(--text-2);
-    font-size: 18px;
-    margin: 18px 0 30px;
-  }
-  .install {
-    width: 100%;
-    max-width: 620px;
-    text-align: left;
-  }
-  .install pre {
-    padding-right: 96px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .cta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    justify-content: center;
-    margin-top: 24px;
-  }
   .foot {
     border-top: 1px solid var(--border);
     background: var(--bg-2);
@@ -116,7 +82,7 @@ const year = 2026;
   }
   @media (min-width: 860px) {
     .foot-inner {
-      grid-template-columns: 1.2fr 2fr;
+      grid-template-columns: 1fr 2.4fr;
     }
   }
   .about p {
@@ -135,7 +101,7 @@ const year = 2026;
   }
   @media (min-width: 620px) {
     .cols {
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
     }
   }
   .cols h2 {

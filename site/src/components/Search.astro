@@ -1,0 +1,113 @@
+---
+import { icons } from './icons';
+---
+<dialog class="search" aria-label="Search the docs" data-search>
+  <div class="box">
+    <div class="field">
+      <span set:html={icons.search} aria-hidden="true" />
+      <label for="search-input" class="sr-only">Search the docs</label>
+      <input id="search-input" type="search" placeholder="Search the docs" autocomplete="off" spellcheck="false" data-search-input />
+      <button type="button" class="esc" data-search-close aria-label="Close search">Esc</button>
+    </div>
+    <p class="status" role="status" aria-live="polite" data-search-status>Type to search every docs page.</p>
+    <ul class="results" data-search-results></ul>
+  </div>
+</dialog>
+
+<style>
+  .search {
+    width: min(680px, calc(100vw - 24px));
+    max-height: min(640px, calc(100vh - 48px));
+    margin: 8vh auto auto;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+  }
+  .search::backdrop {
+    background: rgba(5, 6, 9, 0.55);
+    backdrop-filter: blur(3px);
+  }
+  .box {
+    display: flex;
+    flex-direction: column;
+    max-height: inherit;
+  }
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .field :global(svg) {
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font: 500 17px var(--font);
+  }
+  input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .esc {
+    font: 500 12px var(--mono);
+    color: var(--text-2);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 7px;
+    cursor: pointer;
+  }
+  .status {
+    margin: 0;
+    padding: 10px 18px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .results {
+    list-style: none;
+    margin: 0;
+    padding: 0 8px 10px;
+    overflow-y: auto;
+  }
+  .results :global(a) {
+    display: block;
+    padding: 10px 12px;
+    border-radius: 10px;
+    text-decoration: none;
+  }
+  .results :global(a:hover),
+  .results :global(a:focus-visible) {
+    background: var(--surface-2);
+    outline: none;
+  }
+  .results :global(.t) {
+    display: block;
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .results :global(.x) {
+    display: block;
+    font-size: 13.5px;
+    color: var(--text-2);
+    line-height: 1.5;
+    margin-top: 2px;
+  }
+  .results :global(mark) {
+    background: var(--accent-soft);
+    color: var(--text);
+    border-radius: 3px;
+    padding: 0 2px;
+  }
+</style>

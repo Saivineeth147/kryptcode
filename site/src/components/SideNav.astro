@@ -1,0 +1,16 @@
+---
+import { docsNav, docHref } from '../data/docs-nav';
+const { slug } = Astro.props as { slug: string };
+---
+<nav aria-label="Docs pages" class="sidenav">
+  {docsNav.map((g) => (
+    <div class="side-group">
+      <h2>{g.label}</h2>
+      <ul>
+        {g.items.map((i) => (
+          <li><a href={docHref(i.slug)} aria-current={i.slug === slug ? 'page' : undefined}>{i.label}</a></li>
+        ))}
+      </ul>
+    </div>
+  ))}
+</nav>

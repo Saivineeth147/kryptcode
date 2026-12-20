@@ -36,7 +36,7 @@ const agents = [
     name: 'Any other agent',
     cmd: 'eval "$(kryptcode env --agent my-agent)"\n./my-agent',
     note: 'Anything that honors HTTPS_PROXY and a CA file works: Node, Python requests, Go, curl, git. Add the agent to the config first; kryptcode env prints the exports.',
-    doc: '',
+    doc: 'other',
   },
 ];
 ---
@@ -89,7 +89,7 @@ const agents = [
               <button class="copy-btn" type="button" data-copy={a.cmd} aria-label={`Copy the ${a.name} command`}><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
             </div>
             <p class="note">{a.note}</p>
-            {a.doc && <a class="doc" href={`${REPO}/blob/main/docs/agents/${a.doc}.md`}>{a.name} setup guide</a>}
+            {a.doc && <a class="doc" href={`/docs/agents/${a.doc}`}>{a.name} setup guide</a>}
           </div>
         ))}
       </div>

@@ -1,6 +1,5 @@
 ---
 import { icons } from './icons';
-import { REPO } from '../data/site';
 const features = [
   {
     icon: icons.key,
@@ -11,7 +10,7 @@ const features = [
   {
     icon: icons.mirror,
     title: 'Echoes are scrubbed',
-    body: 'Error pages, debug endpoints and redirect URLs sometimes repeat your key. KryptCode turns it back into the placeholder in headers, bodies, gzip, streamed events and trailers before the agent reads it.',
+    body: 'Error pages, debug endpoints and redirect URLs sometimes repeat your key. KryptCode turns it back into the placeholder before the agent reads it: plain, escaped, hex or base64, in headers, bodies (gzip and streamed too), trailers and WebSocket messages.',
     code: '"Authorization": "Bearer kcp_echo"\n# the server received the real value',
   },
   {
@@ -59,7 +58,7 @@ const features = [
         </article>
       ))}
     </div>
-    <p class="more reveal"><a href={`${REPO}/blob/main/docs/ARCHITECTURE.md`}>Read how a request flows through KryptCode</a></p>
+    <p class="more reveal"><a href="/docs/architecture">Read how a request flows through KryptCode</a></p>
   </div>
 </section>
 

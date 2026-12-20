@@ -1,0 +1,80 @@
+---
+import Base from './Base.astro';
+import Nav from '../components/Nav.astro';
+import Footer from '../components/Footer.astro';
+import SideNav from '../components/SideNav.astro';
+import { icons } from '../components/icons';
+import { docsNav, flatNav, docHref } from '../data/docs-nav';
+import { REPO } from '../data/site';
+import '../styles/docs.css';
+
+interface Heading {
+  depth: number;
+  slug: string;
+  text: string;
+}
+interface Props {
+  title: string;
+  description: string;
+  slug: string;
+  editPath: string;
+  headings?: Heading[];
+}
+const { title, description, slug, editPath, headings = [] } = Astro.props;
+const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const idx = flatNav.findIndex((n) => n.slug === slug);
+const prev = idx > 0 ? flatNav[idx - 1] : null;
+const next = idx >= 0 && idx < flatNav.length - 1 ? flatNav[idx + 1] : null;
+const group = docsNav.find((g) => g.items.some((i) => i.slug === slug));
+const md = `/docs/${slug || 'index'}.md`;
+---
+<Base title={`${title} | KryptCode docs`} description={description} markdown={md} image="/og-docs.png" imageAlt="KryptCode documentation">
+  <Nav />
+  <div class="docs">
+    <aside class="side" aria-label="Docs">
+      <details class="side-mobile">
+        <summary>Docs menu</summary>
+        <SideNav slug={slug} />
+      </details>
+      <div class="side-wide">
+        <SideNav slug={slug} />
+      </div>
+    </aside>
+
+    <main id="main" class="doc">
+      <article data-pagefind-body>
+        <p class="crumbs" data-pagefind-ignore>
+          <a href="/docs">Docs</a>{group && slug ? <span aria-hidden="true"> / </span><span>{group.label}</span> : null}
+        </p>
+        <h1 data-pagefind-meta="title">{title}</h1>
+        <p class="lede">{description}</p>
+        <div class="page-actions" data-pagefind-ignore>
+          <button type="button" class="pa" data-copy-page={md}><span set:html={icons.copy} /><span class="lbl">Copy page</span></button>
+          <a class="pa" href={md}><span set:html={icons.doc} />View as Markdown</a>
+          <a class="pa" href={`${REPO}/edit/main/${editPath}`}><span set:html={icons.github} />Edit on GitHub</a>
+        </div>
+        <div class="prose">
+          <slot />
+        </div>
+      </article>
+      <nav class="pager" aria-label="Previous and next page" data-pagefind-ignore>
+        {prev ? <a class="prev" href={docHref(prev.slug)}><span class="k">Previous</span><span class="l">{prev.label}</span></a> : <span />}
+        {next ? <a class="next" href={docHref(next.slug)}><span class="k">Next</span><span class="l">{next.label}</span></a> : <span />}
+      </nav>
+    </main>
+
+    <aside class="toc" aria-label="On this page">
+      {toc.length > 0 && (
+        <div class="toc-inner">
+          <h2>On this page</h2>
+          <ul>
+            {toc.map((h) => (
+              <li class={h.depth === 3 ? 'sub' : ''}><a href={`#${h.slug}`}>{h.text}</a></li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </aside>
+  </div>
+  <Footer />
+</Base>

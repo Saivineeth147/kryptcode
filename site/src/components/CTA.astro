@@ -1,0 +1,62 @@
+---
+import { icons } from './icons';
+import { REPO, INSTALL_GO } from '../data/site';
+---
+<section class="final" aria-labelledby="final-h">
+  <div class="grid-bg" aria-hidden="true"></div>
+  <div class="wrap inner">
+    <h2 id="final-h">Give your agents placeholders, not keys</h2>
+    <p>Free and open source. One binary, one config file, nothing to host.</p>
+    <div class="code install">
+      <pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre>
+      <button class="copy-btn" type="button" data-copy={INSTALL_GO} aria-label="Copy install command"><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
+    </div>
+    <div class="cta">
+      <a class="btn btn-primary" href="/docs/quickstart">Read the quick start <span set:html={icons.arrow} /></a>
+      <a class="btn btn-ghost" href={REPO}><span set:html={icons.github} /> View on GitHub</a>
+    </div>
+  </div>
+</section>
+
+<style>
+  .final {
+    position: relative;
+    overflow: hidden;
+    border-top: 1px solid var(--border);
+    padding: 110px 0;
+    text-align: center;
+  }
+  .inner {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .final h2 {
+    font-size: clamp(32px, 5vw, 54px);
+    letter-spacing: -0.035em;
+    max-width: 16ch;
+  }
+  .final p {
+    color: var(--text-2);
+    font-size: 18px;
+    margin: 18px 0 30px;
+  }
+  .install {
+    width: 100%;
+    max-width: 620px;
+    text-align: left;
+  }
+  .install pre {
+    padding-right: 96px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+    margin-top: 24px;
+  }
+</style>

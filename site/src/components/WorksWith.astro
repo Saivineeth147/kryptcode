@@ -1,0 +1,137 @@
+---
+const groups = [
+  {
+    h: 'Coding agents',
+    p: 'Started with kryptcode exec, no changes to the agent.',
+    items: [
+      { n: 'Claude Code', s: 'tested', href: '/docs/agents/claude-code' },
+      { n: 'Codex', s: 'tested', href: '/docs/agents/codex' },
+      { n: 'OpenCode', s: 'tested', href: '/docs/agents/opencode' },
+      { n: 'OpenClaw', s: 'guide', href: '/docs/agents/openclaw' },
+      { n: 'MCP Python SDK', s: 'tested', href: '/docs/mcp' },
+    ],
+  },
+  {
+    h: 'OAuth sign-in',
+    p: 'kryptcode login keeps the refresh token; agents get short-lived tokens.',
+    items: [
+      { n: 'GitHub Apps', s: 'preset', href: '/docs/oauth' },
+      { n: 'Google', s: 'preset', href: '/docs/oauth' },
+      { n: 'Remote MCP servers', s: 'discovery', href: '/docs/mcp#signing-in-to-an-mcp-server' },
+      { n: 'Any OAuth 2.0 server', s: 'generic', href: '/docs/configuration#oauth' },
+    ],
+  },
+  {
+    h: 'Anything with HTTPS_PROXY',
+    p: 'Standard proxy variables and a CA file, set for you.',
+    items: [
+      { n: 'Node.js', s: 'env', href: '/docs/agents/other' },
+      { n: 'Python', s: 'env', href: '/docs/agents/other' },
+      { n: 'Go', s: 'env', href: '/docs/agents/other' },
+      { n: 'curl', s: 'env', href: '/docs/agents/other' },
+      { n: 'git', s: 'env', href: '/docs/agents/other' },
+    ],
+  },
+];
+const label: Record<string, string> = {
+  tested: 'Tested end to end',
+  guide: 'Setup guide',
+  preset: 'Built-in preset',
+  discovery: 'Finds the sign-in server itself',
+  generic: 'Any standard server',
+  env: 'Set up by kryptcode exec',
+};
+---
+<section class="section" id="works-with" aria-labelledby="ww-h">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="eyebrow">Works with</div>
+      <h2 id="ww-h">Your agents, your APIs, no SDK</h2>
+      <p>KryptCode speaks plain HTTPS proxy, so anything that honors <code>HTTPS_PROXY</code> and a CA file works. These are the ones with guides or tests.</p>
+    </div>
+    <div class="ww reveal">
+      {groups.map((g) => (
+        <div class="card grp">
+          <h3>{g.h}</h3>
+          <p>{g.p}</p>
+          <ul>
+            {g.items.map((i) => (
+              <li>
+                <a href={i.href}>
+                  <span class="n">{i.n}</span>
+                  <span class={`s s-${i.s}`}>{label[i.s]}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+    <p class="fine reveal">"Tested end to end" means the agent was run through KryptCode for real on December 20, 2026. OpenClaw has a setup guide but was not tested end to end yet.</p>
+  </div>
+</section>
+
+<style>
+  .ww {
+    display: grid;
+    gap: 16px;
+  }
+  @media (min-width: 900px) {
+    .ww {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .grp {
+    padding: 24px;
+    min-width: 0;
+  }
+  .grp h3 {
+    font-size: 19px;
+    margin-bottom: 6px;
+  }
+  .grp p {
+    color: var(--text-2);
+    font-size: 15px;
+    margin: 0 0 16px;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  li a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    text-decoration: none;
+    transition: border-color 0.15s ease;
+  }
+  li a:hover {
+    border-color: var(--border-strong);
+  }
+  .n {
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .s {
+    font-size: 12.5px;
+    color: var(--muted);
+    text-align: right;
+  }
+  .s-tested {
+    color: var(--allow);
+    font-weight: 600;
+  }
+  .fine {
+    color: var(--muted);
+    font-size: 14px;
+    margin: 18px 0 0;
+  }
+</style>

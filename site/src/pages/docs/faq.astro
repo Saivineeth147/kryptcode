@@ -1,0 +1,15 @@
+---
+import Docs from '../../layouts/Docs.astro';
+import { faqs } from '../../data/faq';
+---
+<Docs title="FAQ" description="Short answers to the questions people ask first about KryptCode." slug="faq" editPath="site/src/data/faq.ts">
+  <div class="faq-list">
+    {faqs.map((f) => (
+      <details>
+        <summary>{f.q}</summary>
+        <p>{f.a}</p>
+      </details>
+    ))}
+  </div>
+  <p>Something missing? <a href="https://github.com/Saivineeth147/kryptcode/issues">Open an issue</a>.</p>
+</Docs>

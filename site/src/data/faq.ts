@@ -1,0 +1,42 @@
+export const faqs: { q: string; a: string }[] = [
+  {
+    q: 'Do I need to change my agent?',
+    a: 'No. KryptCode works through the standard HTTPS_PROXY setting and a local certificate authority. kryptcode exec starts your agent with both set, the placeholders in place and the real secrets removed from its environment.',
+  },
+  {
+    q: 'Is KryptCode a sandbox?',
+    a: 'No. It controls what an agent can do through its normal network tools. An agent with an unrestricted shell as your user can go around it. Run KryptCode as a separate OS user or in a container, and give the agent a network whose only way out is KryptCode, if you need hard isolation.',
+  },
+  {
+    q: 'Where do my real secrets live?',
+    a: 'In KryptCode\u2019s own process: read from its environment or from a file when it starts. OAuth sign-ins are saved in ~/.kryptcode as JSON files that only your user can read, and the refresh tokens in them never go to an agent.',
+  },
+  {
+    q: 'Does KryptCode send data anywhere?',
+    a: 'No telemetry and no account. It only connects to the hosts your agents call and your rules allow, and to the OAuth providers you sign in to.',
+  },
+  {
+    q: 'Which agents does it work with?',
+    a: 'Claude Code, Codex and OpenCode were tested end to end through KryptCode, along with the official MCP Python SDK client. OpenClaw has a setup guide too. Anything that honors HTTPS_PROXY and a CA file should work: Node, Python, Go, curl and git.',
+  },
+  {
+    q: 'What about the local certificate authority?',
+    a: 'KryptCode makes its own CA on your machine so it can read the agent\u2019s HTTPS traffic. kryptcode exec trusts it only in the agent\u2019s environment, not system-wide. Keep ~/.kryptcode/ca-key.pem private: anyone with it can impersonate sites to programs that trust the CA.',
+  },
+  {
+    q: 'Does it support local MCP servers?',
+    a: 'Not yet. KryptCode sees remote MCP servers over HTTP. Local servers that run as a subprocess over stdin and stdout never reach the network.',
+  },
+  {
+    q: 'Which platforms does it run on?',
+    a: 'It builds for macOS, Linux and Windows on amd64 and arm64. Until the first release, install it with go install or build it from source.',
+  },
+  {
+    q: 'What does it cost?',
+    a: 'Nothing. KryptCode is open source under the Apache License 2.0.',
+  },
+  {
+    q: 'How do I report a security problem?',
+    a: 'Privately, by email to security@kryptcode.com, or through the repository\u2019s private vulnerability reporting once it is turned on. The security page has the details and response times. Please do not open a public issue for it.',
+  },
+];

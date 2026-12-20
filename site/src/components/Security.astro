@@ -1,6 +1,5 @@
 ---
 import { icons } from './icons';
-import { REPO } from '../data/site';
 const does = [
   'An agent that follows an injected instruction only ever has a placeholder to send.',
   'A placeholder sent anywhere other than its bound hosts, or outside its allowed headers, is never swapped.',
@@ -12,8 +11,8 @@ const does = [
 const doesnt = [
   ['It is not a sandbox.', 'An agent with a full shell running as your user can ignore HTTPS_PROXY and read KryptCode\u2019s files. For hard isolation, run KryptCode as a separate OS user or in a container, and let the agent out only through it.'],
   ['Data can still go to allowed hosts.', 'If an agent can write to a repo or a paste site you allowed, it can send your code there. Narrow rules with paths and methods.'],
-  ['Unusual encodings are not scrubbed.', 'A server that returns a key base64-encoded, hashed or split across fields gets past the response check.'],
-  ['WebSocket frames are not read.', 'The upgrade request is checked; the frames after it pass through.'],
+  ['Some echoes get through.', 'Plain, escaped, hex and base64 echoes are scrubbed, but a key a server splits across fields, hashes or encrypts gets past the response check.'],
+  ['Agent-sent WebSocket messages are not read.', 'Messages from the server are scrubbed. Messages the agent sends pass through unread, so placeholders in them are not swapped.'],
   ['Local MCP servers are not seen.', 'Servers that run as a subprocess over stdin and stdout never touch the network.'],
   ['Rules match names, not addresses.', 'An allowed host name that resolves to a private address will be reached.'],
 ];
@@ -36,9 +35,9 @@ const doesnt = [
       </div>
     </div>
     <div class="links reveal">
-      <a class="btn btn-ghost" href={`${REPO}/blob/main/docs/THREAT_MODEL.md`}>Read the threat model</a>
-      <a class="btn btn-ghost" href={`${REPO}/blob/main/docs/TESTING.md`}>How it is tested</a>
-      <a class="btn btn-ghost" href={`${REPO}/blob/main/SECURITY.md`}>Report a vulnerability</a>
+      <a class="btn btn-ghost" href="/docs/threat-model">Read the threat model</a>
+      <a class="btn btn-ghost" href="/benchmark">See the leak test</a>
+      <a class="btn btn-ghost" href="/security">Report a vulnerability</a>
     </div>
   </div>
 </section>

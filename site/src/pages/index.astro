@@ -11,28 +11,30 @@ import Compare from '../components/Compare.astro';
 import Security from '../components/Security.astro';
 import FAQ from '../components/FAQ.astro';
 import Footer from '../components/Footer.astro';
+import WorksWith from '../components/WorksWith.astro';
+import LeakTest from '../components/LeakTest.astro';
+import Community from '../components/Community.astro';
+import CTA from '../components/CTA.astro';
 ---
 <Base
   title="KryptCode: the secrets and permissions gateway for AI coding agents"
   description="Open-source local gateway for Claude Code, Codex, OpenCode and other agents. Agents hold placeholders, real keys are added only for the hosts you allow, echoes are scrubbed, and every request is logged."
 >
-  <div id="top"></div>
   <Nav />
   <main id="main">
     <Hero />
     <Problem />
     <HowItWorks />
     <Features />
+    <WorksWith />
     <Refusals />
     <Quickstart />
     <Compare />
+    <LeakTest />
     <Security />
     <FAQ />
+    <Community />
+    <CTA />
   </main>
   <Footer />
 </Base>
-
-<script>
-  import { init } from '../scripts/site';
-  init();
-</script>

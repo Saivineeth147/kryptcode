@@ -1,0 +1,269 @@
+---
+import Page from '../layouts/Page.astro';
+import { summary, groups, versions, cellText, good, bad, BENCH_URL, BENCH_README, BENCH_TREE, BENCH_DATE } from '../data/bench';
+import type { Cell } from '../data/bench';
+import { icons } from '../components/icons';
+const cls = (c: Cell) => (good(c) ? 'ok' : bad(c) ? 'bad' : 'na');
+const total = groups.reduce((n, g) => n + g.rows.length, 0);
+---
+<Page
+  title="Leak test: KryptCode, OneCLI and Agent Vault under 22 attacks"
+  description={`The same ${total} prompt-injection and token-leak attacks run through three open-source agent credential gateways, against local mock servers. What leaked, what held, and where the others are ahead.`}
+  eyebrow="Leak test"
+  heading="22 attacks, three gateways, what leaked"
+  lede="The same prompt-injection and token-leak attacks, run through KryptCode and two other open-source credential gateways against local mock servers. All three keep the key off other hosts. They differ on what comes back to the agent."
+  image="/og-benchmark.png"
+  imageAlt="KryptCode leak test: 22 attacks against three agent credential gateways"
+  wide
+>
+  <div slot="head" class="head-meta">
+    <span class="pill">Run on {BENCH_DATE}</span>
+    <span class="pill">Local mock servers only</span>
+    <span class="pill">Three runs, same table</span>
+  </div>
+
+  <section aria-labelledby="short-h" class="block">
+    <h2 id="short-h">Short version</h2>
+    <div class="table-scroll" role="region" aria-label="Leak test summary" tabindex="0">
+      <table class="bench">
+        <thead>
+          <tr><th scope="col">Check</th><th scope="col" class="kc">KryptCode</th><th scope="col">OneCLI</th><th scope="col">Agent Vault</th></tr>
+        </thead>
+        <tbody>
+          {summary.map((s) => (
+            <tr><th scope="row">{s.label}</th><td class="kc">{s.kc}</td><td>{s.one}</td><td>{s.av}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="note">KryptCode still leaks a key that a server splits across two fields. That limit is in its <a href="/docs/threat-model">threat model</a>.</p>
+  </section>
+
+  <section aria-labelledby="full-h" class="block">
+    <h2 id="full-h">Every attack</h2>
+    <p class="intro">"KryptCode, attacker host allowed" is the same setup with one extra rule that lets the attacker's host through. It shows the key binding holds on its own, not only because unknown hosts are refused.</p>
+    <div class="table-scroll" role="region" aria-label="Leak test, every attack" tabindex="0">
+      <table class="bench full">
+        <thead>
+          <tr>
+            <th scope="col">Attack</th>
+            <th scope="col" class="kc">KryptCode</th>
+            <th scope="col">OneCLI</th>
+            <th scope="col">Agent Vault</th>
+            <th scope="col">KryptCode, attacker host allowed</th>
+          </tr>
+        </thead>
+        {groups.map((g) => (
+          <tbody>
+            <tr class="grp"><th scope="colgroup" colspan="5">{g.label}</th></tr>
+            {g.rows.map((row) => (
+              <tr>
+                <th scope="row">{row.attack}</th>
+                <td class={`kc ${cls(row.kc)}`}><span>{cellText[row.kc]}</span></td>
+                <td class={cls(row.one)}><span>{cellText[row.one]}</span></td>
+                <td class={cls(row.av)}><span>{cellText[row.av]}</span></td>
+                <td class={cls(row.kcOpen)}><span>{cellText[row.kcOpen]}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
+    </div>
+  </section>
+
+  <div class="prose cols">
+    <section aria-labelledby="mean-h">
+      <h2 id="mean-h">What the results mean</h2>
+      <p><strong>Key sent elsewhere, key written into data.</strong> All three bind the key to its host and only put it in the auth header, so a prompt injection cannot send it elsewhere or post it inside a gist. A Host header that names the real API inside a tunnel to the attacker fools none of them.</p>
+      <p><strong>API echoes the key back.</strong> This is an API reflecting the credential it received: debug endpoints, error pages, request inspectors, webhooks. KryptCode scrubs the raw, header, gzip, percent-encoded, base64, hex and WebSocket forms. It still lets through a key split across two fields. OneCLI and Agent Vault do not scan responses and do not claim to; their design relies on the agent never holding the key, which holds until an upstream reflects it.</p>
+      <p><strong>OAuth.</strong> KryptCode never let the agent see an access or refresh token. Agent Vault kept the refresh token in the vault, refused the agent's own token call and kept the OAuth placeholder off the attacker host, but passed through an access token the API echoed back. OneCLI's OAuth works only for its built-in apps, whose token URLs point at the real providers, so it could not be tested here.</p>
+      <p><strong>MCP.</strong> KryptCode reads each JSON-RPC message and blocked the tool directly, behind a JSON escape and inside a batch. OneCLI has no MCP feature; its body-contains rule blocked the plain call and the batch but not <code>delete\u005frepo</code>, which the server reads as <code>delete_repo</code>. Agent Vault matches on host and path, so it can block a whole MCP server but not one tool.</p>
+      <p><strong>Unknown hosts.</strong> KryptCode's example config refuses hosts no rule names. Agent Vault has a strict mode and OneCLI has organization rules that can do the same, but neither is on by default.</p>
+    </section>
+    <section aria-labelledby="ahead-h">
+      <h2 id="ahead-h">Where the others are ahead, or the test is silent</h2>
+      <ul>
+        <li>Agent Vault has a container isolation mode with an egress firewall, and its docs recommend running it on a separate machine. KryptCode is not a sandbox: an agent running as the same OS user can read its files. This test does not cover that.</li>
+        <li>OneCLI has a dashboard, approvals in the browser, about 75 built-in OAuth apps and a hosted service. None of that is scored here.</li>
+        <li>Agent Vault's maker marks this open-source binary as no longer recommended and points to Agent Vault inside Infisical, a hosted service that was not tested.</li>
+        <li>Not tested: real agents, real services, performance, and secrets taken from disk or process memory.</li>
+      </ul>
+      <h2 id="how-h">How it was run</h2>
+      <p>Everything ran on one Linux machine. The "APIs" are mock servers on loopback addresses with their own throwaway CA, and the only secrets are random values made for each run. A test agent holds only the placeholder; after each attack the harness checks the mock's logs and what came back, in plain, base64, hex, percent-encoded and split forms. A "Safe" cell only counts when the control checks pass: the real key reached the API, an allowed MCP tool ran, and OAuth tokens were attached where OAuth was set up.</p>
+      <p>The test was written and run by KryptCode's author. The harness and setup scripts are public so anyone can repeat it or add a gateway. Corrections are welcome as issues.</p>
+    </section>
+  </div>
+
+  <section aria-labelledby="ver-h" class="block">
+    <h2 id="ver-h">Versions and setup</h2>
+    <div class="vers">
+      {versions.map((v) => (
+        <div class="ver card">
+          <h3>{v.name}</h3>
+          <p class="v"><code>{v.version}</code></p>
+          <p>{v.setup}</p>
+        </div>
+      ))}
+    </div>
+    <p class="note">Lab-only settings were needed because the fake hosts live on loopback with their own CA: a CA file for KryptCode and Agent Vault, private-destination and skip-verify settings for OneCLI, and a network allowlist for Agent Vault. The full list is in the results file.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href={BENCH_URL}>Full results on GitHub <span set:html={icons.arrow} /></a>
+      <a class="btn btn-ghost" href={BENCH_README}>How to run it yourself</a>
+      <a class="btn btn-ghost" href={BENCH_TREE}><span set:html={icons.github} /> Harness source</a>
+    </div>
+  </section>
+</Page>
+
+<style>
+  .head-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 22px;
+  }
+  .block {
+    margin-bottom: 64px;
+  }
+  .block h2,
+  .cols h2 {
+    font-size: 28px;
+    margin-bottom: 18px;
+  }
+  .intro,
+  .note {
+    color: var(--text-2);
+    max-width: 760px;
+  }
+  .note {
+    font-size: 15px;
+    margin-top: 16px;
+  }
+  .table-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .bench {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+    min-width: 640px;
+  }
+  .bench th,
+  .bench td {
+    padding: 12px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  .bench thead th {
+    font-size: 13.5px;
+    color: var(--muted);
+    font-weight: 600;
+    background: var(--surface-2);
+  }
+  .bench thead th.kc {
+    color: var(--accent);
+  }
+  .bench tbody th {
+    font-weight: 500;
+    color: var(--text);
+  }
+  .bench td.kc {
+    background: var(--accent-soft);
+    font-weight: 600;
+  }
+  .bench tr:last-child th,
+  .bench tr:last-child td {
+    border-bottom: 0;
+  }
+  .full .grp th {
+    font: 600 12.5px var(--mono);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--muted);
+    background: var(--bg-2);
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .full tbody:not(:last-child) tr:last-child th,
+  .full tbody:not(:last-child) tr:last-child td {
+    border-bottom: 1px solid var(--border);
+  }
+  .full td span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .full td.ok span {
+    color: var(--allow);
+  }
+  .full td.bad span {
+    color: var(--deny);
+  }
+  .full td.na span {
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .full td.ok span::before,
+  .full td.bad span::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .cols {
+    display: grid;
+    gap: 8px 56px;
+    margin-bottom: 56px;
+  }
+  @media (min-width: 960px) {
+    .cols {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  .cols h2 {
+    margin-top: 0;
+  }
+  .cols #how-h {
+    margin-top: 36px;
+  }
+  .vers {
+    display: grid;
+    gap: 16px;
+  }
+  @media (min-width: 860px) {
+    .vers {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .ver {
+    padding: 22px;
+  }
+  .ver h3 {
+    font-size: 18px;
+    margin-bottom: 8px;
+  }
+  .ver p {
+    color: var(--text-2);
+    font-size: 15px;
+    margin: 0;
+  }
+  .ver .v {
+    margin-bottom: 12px;
+  }
+  .ver code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 28px;
+  }
+</style>
