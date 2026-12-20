@@ -106,3 +106,27 @@ func TestCheckJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestDetect(t *testing.T) {
+	onPath := map[string]bool{"codex": true, "openclaw": true}
+	look := func(b string) (string, error) {
+		if onPath[b] {
+			return "/usr/bin/" + b, nil
+		}
+		return "", os.ErrNotExist
+	}
+	found, keys := detect(look, func(k string) string {
+		if k == "OPENAI_API_KEY" {
+			return "sk-x"
+		}
+		return ""
+	})
+	if strings.Join(found, ",") != "codex,openclaw" || len(keys) != 1 || keys[0].secret != "openai" {
+		t.Fatalf("found %v keys %v", found, keys)
+	}
+	for b, a := range agentBinaries {
+		if !bytes.Contains(exampleConfig, []byte("name: "+a+"\n")) {
+			t.Errorf("starter config has no agent %q for %q", a, b)
+		}
+	}
+}

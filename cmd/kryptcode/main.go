@@ -293,7 +293,19 @@ func cmdInit(args []string) error {
 		}
 	}
 	fmt.Printf("Agent tokens: %s\n", agentsDir)
-	fmt.Println(`
+	found, keys := detect(exec.LookPath, os.Getenv)
+	if len(found) > 0 {
+		fmt.Printf("\nAgents found on this machine: %s\n", strings.Join(found, ", "))
+	}
+	for _, k := range keys {
+		fmt.Printf("%s is set in this shell. To keep it out of your agents too, uncomment the %q secret in the config, then start KryptCode with it.\n", k.env, k.secret)
+	}
+	agent, bin := "claude-code", "claude"
+	if len(found) > 0 {
+		bin = found[0]
+		agent = agentBinaries[bin]
+	}
+	fmt.Printf(`
 Next:
   1. Edit the config: which secrets, which hosts.
   2. Start KryptCode with the real secrets in its own environment:
@@ -301,8 +313,34 @@ Next:
   3. In another terminal, check the setup:
        kryptcode doctor
   4. Start your agent through it:
-       kryptcode exec --agent claude-code -- claude`)
+       kryptcode exec --agent %s -- %s
+`, agent, bin)
 	return nil
+}
+
+// agentBinaries maps the commands of known agents to their names in the
+// starter config.
+var agentBinaries = map[string]string{"claude": "claude-code", "codex": "codex", "opencode": "opencode", "openclaw": "openclaw"}
+
+type detectedKey struct{ env, secret string }
+
+// detect lists the known agents on PATH and the model API keys set in the
+// environment that the starter config has a (commented) secret for. It only
+// reports names; values are never read beyond checking they are set.
+func detect(lookPath func(string) (string, error), getenv func(string) string) ([]string, []detectedKey) {
+	var found []string
+	for _, b := range []string{"claude", "codex", "opencode", "openclaw"} {
+		if _, err := lookPath(b); err == nil {
+			found = append(found, b)
+		}
+	}
+	var keys []detectedKey
+	for _, k := range []detectedKey{{"ANTHROPIC_API_KEY", "anthropic"}, {"OPENAI_API_KEY", "openai"}} {
+		if getenv(k.env) != "" {
+			keys = append(keys, k)
+		}
+	}
+	return found, keys
 }
 
 // checkReport is what `kryptcode check` shows, also as JSON.

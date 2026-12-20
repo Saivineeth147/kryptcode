@@ -28,6 +28,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - `scripts/install.sh`: installs a release binary on Linux and macOS after checking its SHA-256 (and the Sigstore signature when `cosign` is installed).
 - `Dockerfile` (distroless, non-root) and `examples/docker/`, where KryptCode is an agent container's only way out.
 - More example configs: model API keys, a remote MCP server, Google OAuth, a strict setup.
+- `kryptcode init` names the agents it finds on PATH and the model API keys set in the shell, and suggests the next command for the agent it found.
+- `docs/demo/demo.sh`, a terminal demo to record for the README.
 
 - Local HTTPS gateway: agents set `HTTPS_PROXY` and trust a local CA; one binary, no services.
 - Placeholder secrets: agents hold placeholders; real values are swapped in only for bound hosts, agents and request locations (auth headers by default).
