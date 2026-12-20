@@ -377,3 +377,14 @@
 .faq-list details p {
   margin: 0 0 16px;
 }
+
+.prose td code,
+.prose th code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.side,
+.toc {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
