@@ -52,7 +52,13 @@ func VerifyProof(proof string) (*ProofClaims, error) {
 	if err1 != nil || err2 != nil {
 		return nil, errors.New("bad jwk")
 	}
-	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(xb), Y: new(big.Int).SetBytes(yb)}
+	if len(xb) != 32 || len(yb) != 32 {
+		return nil, errors.New("bad jwk")
+	}
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, xb...), yb...))
+	if err != nil {
+		return nil, errors.New("bad jwk point")
+	}
 	sig, err := b64.DecodeString(parts[2])
 	if err != nil || len(sig) != 64 {
 		return nil, errors.New("bad signature encoding")

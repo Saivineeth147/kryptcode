@@ -18,7 +18,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/url"
 	"strings"
 	"sync"
@@ -43,17 +42,17 @@ func NewKey() (*Key, error) {
 	if err != nil {
 		return nil, err
 	}
-	return keyFrom(p), nil
+	return keyFrom(p)
 }
 
-func keyFrom(p *ecdsa.PrivateKey) *Key {
-	pad := func(b *big.Int) string {
-		out := make([]byte, 32)
-		b.FillBytes(out)
-		return b64.EncodeToString(out)
+func keyFrom(p *ecdsa.PrivateKey) (*Key, error) {
+	// Uncompressed point: 0x04, then X and Y, 32 bytes each for P-256.
+	pt, err := p.PublicKey.Bytes()
+	if err != nil || len(pt) != 65 {
+		return nil, errors.New("DPoP key must be an EC P-256 key")
 	}
-	jwk := map[string]string{"kty": "EC", "crv": "P-256", "x": pad(p.X), "y": pad(p.Y)}
-	return &Key{priv: p, JWK: jwk, Thumbprint: Thumbprint(jwk), nonces: map[string]string{}}
+	jwk := map[string]string{"kty": "EC", "crv": "P-256", "x": b64.EncodeToString(pt[1:33]), "y": b64.EncodeToString(pt[33:])}
+	return &Key{priv: p, JWK: jwk, Thumbprint: Thumbprint(jwk), nonces: map[string]string{}}, nil
 }
 
 // Thumbprint computes the RFC 7638 thumbprint of an EC JWK.
@@ -86,7 +85,7 @@ func KeyFromPEM(s string) (*Key, error) {
 	if !ok || p.Curve != elliptic.P256() {
 		return nil, errors.New("DPoP key must be an EC P-256 key")
 	}
-	return keyFrom(p), nil
+	return keyFrom(p)
 }
 
 // HTU is the htu claim for a URL: scheme, host and path, no query or
