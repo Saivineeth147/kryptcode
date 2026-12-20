@@ -112,7 +112,7 @@ func (w *wsScrubber) frame() error {
 		}
 		payload = w.msg.Push(payload)
 		if fin {
-			payload = append(payload, w.msg.End(true)...)
+			payload = append(payload, w.msg.Flush()...)
 			w.msg = nil
 		}
 	}

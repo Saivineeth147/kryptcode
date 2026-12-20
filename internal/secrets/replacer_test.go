@@ -71,7 +71,7 @@ func TestReaderSplitEveryByte(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := r.ReplaceFinal(in, nil)
+	want := r.Replace(in, nil)
 	if !bytes.Equal(out, want) {
 		t.Fatalf("got %q want %q", out, want)
 	}
@@ -130,7 +130,7 @@ func TestReaderMatchesOneShotRandom(t *testing.T) {
 	for iter := 0; iter < 20000; iter++ {
 		ps, in := randomCase(rng)
 		r := NewReplacer(ps)
-		want := r.ReplaceFinal(in, nil)
+		want := r.Replace(in, nil)
 		var sizes []int
 		for i := 0; i < len(in); i++ {
 			sizes = append(sizes, 1+rng.Intn(8))
@@ -149,7 +149,7 @@ func FuzzReader(f *testing.F) {
 	f.Add([]byte("kcp_a kcp_ab"), []byte("kcp_a"), []byte("kcp_ab"), uint8(3))
 	f.Fuzz(func(t *testing.T, in, a, b []byte, chunk uint8) {
 		r := NewReplacer([]Pair{{Name: "a", From: a, To: []byte("<A>")}, {Name: "b", From: b, To: []byte("<B>")}})
-		want := r.ReplaceFinal(in, nil)
+		want := r.Replace(in, nil)
 		size := int(chunk%16) + 1
 		var sizes []int
 		for i := 0; i < len(in); i++ {
@@ -274,24 +274,31 @@ func (c *cutReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// A stream that ends inside a secret must not hand most of it out.
-func TestReaderEndsInsideSecret(t *testing.T) {
+// What comes back at the end of a stream must not depend on whether it is
+// the start of a secret: otherwise an agent could have a server echo its
+// guesses and learn a secret one character at a time.
+func TestReaderEndGivesNoGuessingOracle(t *testing.T) {
 	secret := []byte("sk-0123456789abcdefghij")
-	r := NewReplacer([]Pair{{Name: "k", From: secret, To: []byte("kcp_k")}})
+	other := []byte("sk-0123zzzzzzzzzzzzzzzz")
+	r := NewReplacer([]Pair{{Name: "k", From: secret, To: []byte("kcp_k")}, {Name: "o", From: other, To: []byte("kcp_o")}})
 	read := func(data []byte, err error) string {
 		b, _ := io.ReadAll(NewReader(&cutReader{data: data, err: err}, r, nil))
 		return string(b)
 	}
-	// Clean end, the last character missing: replaced.
-	if got := read(append([]byte("key="), secret[:len(secret)-1]...), io.EOF); got != "key=kcp_k" {
-		t.Errorf("clean end: %q", got)
-	}
-	// Clean end on a short, ordinary prefix ("sk-0"): left alone.
-	if got := read([]byte("ask sk-0"), io.EOF); got != "ask sk-0" {
-		t.Errorf("short tail: %q", got)
-	}
-	// Cut off by an error: the held part is dropped.
-	if got := read(append([]byte("key="), secret[:17]...), io.ErrUnexpectedEOF); strings.Contains(got, string(secret[:5])) {
-		t.Errorf("cut stream: %q", got)
+	for _, end := range []error{io.EOF, io.ErrUnexpectedEOF} {
+		for n := 1; n < len(secret); n++ {
+			right := "echo=" + string(secret[:n])
+			wrong := "echo=" + string(secret[:n-1]) + "!"
+			if got := read([]byte(right), end); got != right {
+				t.Fatalf("%v: a correct guess of %d chars came back as %q", end, n, got)
+			}
+			if got := read([]byte(wrong), end); got != wrong {
+				t.Fatalf("%v: a wrong guess came back as %q", end, got)
+			}
+		}
+		// A whole secret is still replaced.
+		if got := read(append([]byte("echo="), secret...), end); got != "echo=kcp_k" {
+			t.Fatalf("%v: whole secret: %q", end, got)
+		}
 	}
 }
