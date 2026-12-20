@@ -66,4 +66,9 @@ for (const [src, [slug, description]] of Object.entries(pages)) {
   mkdirSync(dirname(dest), { recursive: true });
   writeFileSync(dest, fm.join('\n') + text.trimEnd() + '\n');
 }
+// The recorded demo for the home page.
+mkdirSync(join(site, 'public/demo'), { recursive: true });
+for (const f of ['kryptcode-demo.svg', 'kryptcode-demo-still.svg']) {
+  writeFileSync(join(site, 'public/demo', f), readFileSync(join(repo, 'docs/demo', f)));
+}
 console.log(`sync-docs: ${Object.keys(pages).length} pages`);

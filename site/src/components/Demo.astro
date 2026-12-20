@@ -1,0 +1,56 @@
+---
+// The recorded demo from docs/demo (copied to public/demo by scripts/sync-docs.mjs).
+// People who ask for reduced motion get the last frame as a still image.
+const alt =
+  'Terminal recording in three panes: KryptCode, a local test API, and an agent. ' +
+  'The agent prints its DEMO_API_KEY and sees only the placeholder kcp_demo. ' +
+  'It calls the test API, which receives the real key, and the key the API echoes back reaches the agent as kcp_demo. ' +
+  'A request to send the key to paste.demo.test is refused with 403. ' +
+  'A DELETE waits until y is typed in the KryptCode pane. ' +
+  'The audit log lines that follow contain no key.';
+---
+<figure class="demo">
+  <picture>
+    <source srcset="/demo/kryptcode-demo.svg" media="(prefers-reduced-motion: no-preference)" type="image/svg+xml" />
+    <img src="/demo/kryptcode-demo-still.svg" width="1416" height="964" alt={alt} loading="lazy" decoding="async" />
+  </picture>
+  <figcaption>
+    <span>Recorded against a local test API with a made-up key. The real key reaches only the test API; the agent sees <code>kcp_demo</code>.</span>
+    <a href="/demo/kryptcode-demo.svg">Open full size</a>
+  </figcaption>
+</figure>
+
+<style>
+  .demo {
+    margin: 0;
+  }
+  picture {
+    display: block;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid #222838;
+    background: #282d35;
+    box-shadow: 0 40px 100px -40px rgba(0, 0, 0, 0.8);
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 18px;
+    margin-top: 14px;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--muted);
+    text-align: left;
+  }
+  figcaption a {
+    color: var(--text-2);
+    text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+</style>

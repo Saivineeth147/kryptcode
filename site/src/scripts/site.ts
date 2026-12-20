@@ -85,72 +85,6 @@ function copyButtons() {
   });
 }
 
-function terminal() {
-  const term = document.querySelector<HTMLElement>('[data-term]');
-  if (!term) return;
-  const lines = Array.from(term.querySelectorAll<HTMLElement>('.tl'));
-  const texts = lines.map((l) => l.querySelector<HTMLElement>('.tx')?.textContent ?? '');
-  const replay = term.querySelector<HTMLButtonElement>('[data-replay]');
-  let run = 0;
-
-  const showAll = () => {
-    run++;
-    term.classList.remove('is-anim');
-    lines.forEach((l, i) => {
-      const tx = l.querySelector<HTMLElement>('.tx');
-      if (tx) tx.textContent = texts[i];
-      l.classList.add('on');
-    });
-  };
-
-  const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
-
-  const play = async () => {
-    if (reduced()) return showAll();
-    const id = ++run;
-    term.classList.add('is-anim');
-    lines.forEach((l) => l.classList.remove('on'));
-    for (let i = 0; i < lines.length; i++) {
-      if (id !== run) return;
-      const l = lines[i];
-      const tx = l.querySelector<HTMLElement>('.tx');
-      const kind = l.dataset.k;
-      l.classList.add('on');
-      if (kind === 'cmd' && tx) {
-        const full = texts[i];
-        tx.textContent = '';
-        await sleep(380);
-        for (let c = 1; c <= full.length; c++) {
-          if (id !== run) return;
-          tx.textContent = full.slice(0, c);
-          await sleep(full.length > 60 ? 11 : 22);
-        }
-        await sleep(260);
-      } else {
-        await sleep(kind === 'note' ? 420 : 160);
-      }
-    }
-    if (id === run) term.classList.remove('is-anim');
-  };
-
-  replay?.addEventListener('click', () => {
-    play();
-  });
-
-  if (reduced()) return showAll();
-  term.classList.add('is-anim');
-  const io = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        io.disconnect();
-        play();
-      }
-    },
-    { threshold: 0.25 },
-  );
-  io.observe(term);
-}
-
 function reveal() {
   const els = document.querySelectorAll<HTMLElement>('.reveal');
   if (reduced() || !('IntersectionObserver' in window)) {
@@ -175,7 +109,6 @@ export function init() {
   themeToggle();
   tabs();
   copyButtons();
-  terminal();
   reveal();
   menu();
   search();
