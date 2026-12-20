@@ -33,7 +33,9 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - Requests that name another method in `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` or `?_method=` are checked against the rules as that method too.
 - A response cut off midway (by the server, the agent, or shutdown) is now written to the audit log, noted `response_cut_off`; at the end of the shutdown grace time open tunnels are closed and the requests in them audited.
 - `kryptcode login` no longer crashes on a malformed `WWW-Authenticate` header from an MCP server, and reads its parameters per RFC 9110.
-- Echoed secrets with punctuation are also caught as HTML entities and in fully percent-encoded forms.
+- Echoed secrets with punctuation are also caught as HTML entities and in fully percent-encoded forms, including `encodeURIComponent`.
+- A response that ends partway through a secret has that start replaced; a response cut off by an error drops the held-back bytes; `Range` is removed from requests that carry a secret.
+- An empty method override is ignored instead of refused; a request cut off before any reply at shutdown is audited as `cut_off_at_shutdown`.
 
 ### Security
 
