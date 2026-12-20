@@ -262,6 +262,9 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	for _, o := range overrides {
 		for _, m := range strings.Split(o, ",") {
 			m = strings.ToUpper(strings.TrimSpace(m))
+			if m == "" {
+				continue // an empty override names no method
+			}
 			if !policy.ValidMethod(m) {
 				s.deny(w, ev, http.StatusBadRequest, "bad_method", "")
 				return
@@ -458,6 +461,14 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	for _, u := range rc.Used {
 		st.hit(u)
 	}
+	// With a secret in the request, a server that echoes it could hand it
+	// out a few bytes at a time through Range requests, each piece too
+	// short to recognize. Ask for the whole response instead.
+	if len(st.used) > 0 && (r.Header.Get("Range") != "" || r.Header.Get("If-Range") != "") {
+		r.Header.Del("Range")
+		r.Header.Del("If-Range")
+		ev.Notes = append(ev.Notes, "range_removed")
+	}
 	// Take the redaction set now: injectors may have just obtained tokens.
 	redact = store.Redactor()
 
@@ -544,6 +555,12 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			ev.Decision = decision
 			ev.Reason = reason
 			ev.Error = store.RedactString(err.Error())
+			if s.stop.Err() != nil && r.Context().Err() != nil {
+				// Cut at the end of the shutdown grace time: the agent's
+				// connection is already gone and gets no reply.
+				ev.Reason = "cut_off_at_shutdown"
+				return
+			}
 			s.logf("%s %s://%s%s: %s", r.Method, tgt.scheme, tgt.hostPort(), ev.Path, ev.Error)
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-KryptCode-Reason", reason)

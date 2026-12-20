@@ -145,6 +145,7 @@ func Variants(v []byte) [][]byte {
 		add(percentAll(v, "", lower, true))
 		add(percentAll(v, "-._~/", lower, false))
 		add(percentAll(v, "-._~!*'();,/?:@&=+$#", lower, false))
+		add(percentAll(v, "-._~!*'()", lower, false)) // encodeURIComponent
 	}
 	// HTML entities, as in an error page that reflects its input: Go's
 	// html.EscapeString and Python's html.escape.

@@ -373,6 +373,13 @@ func (h *harness) upstreamMux() http.Handler {
 		w.(http.Flusher).Flush()
 		panic(http.ErrAbortHandler) // drop the connection midway
 	})
+	mux.HandleFunc("/hang", func(_ http.ResponseWriter, r *http.Request) {
+		h.record(r, nil)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(20 * time.Second):
+		}
+	})
 	mux.HandleFunc("/very-slow", func(w http.ResponseWriter, r *http.Request) {
 		h.record(r, nil)
 		io.WriteString(w, "start ")

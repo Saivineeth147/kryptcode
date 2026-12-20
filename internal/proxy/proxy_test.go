@@ -696,11 +696,20 @@ func TestShutdownFinishesOpenRequests(t *testing.T) {
 // A request still running when the grace time ends is cut off, and its
 // audit line is still written.
 func TestShutdownCutsAndAuditsAfterGrace(t *testing.T) {
+	for _, c := range []struct{ path, note, reason string }{
+		{"/very-slow", "cut_off_at_shutdown", ""},               // headers already sent
+		{"/hang", "cut_off_at_shutdown", "cut_off_at_shutdown"}, // nothing sent yet
+	} {
+		t.Run(c.path, func(t *testing.T) { shutdownCut(t, c.path, c.note, c.reason) })
+	}
+}
+
+func shutdownCut(t *testing.T, path, note, reason string) {
 	h := newHarness(t, baseConfig)
 	h.srv.grace = 300 * time.Millisecond
 	errc := make(chan error, 1)
 	go func() {
-		resp, err := h.client.Get("https://api.example.test/very-slow")
+		resp, err := h.client.Get("https://api.example.test" + path)
 		if err == nil {
 			_, err = io.ReadAll(resp.Body)
 			resp.Body.Close()
@@ -725,8 +734,8 @@ func TestShutdownCutsAndAuditsAfterGrace(t *testing.T) {
 	}
 	var found bool
 	for _, ev := range h.events() {
-		if ev.Path == "/very-slow" {
-			found = slices.Contains(ev.Notes, "cut_off_at_shutdown")
+		if ev.Path == path {
+			found = slices.Contains(ev.Notes, note) && ev.Reason == reason
 		}
 	}
 	if !found {
@@ -877,5 +886,41 @@ func TestMethodOverridesAreChecked(t *testing.T) {
 	}
 	if up := h.seenAt("api.example.test"); len(up) != 1 || http.Header(up[0].Header).Get("X-HTTP-Method-Override") != "PATCH" {
 		t.Fatalf("upstream %+v", up)
+	}
+}
+
+// With a secret in the request, Range is removed so an echoed secret cannot
+// be read back a few bytes at a time; without one it is kept.
+func TestRangeRemovedWhenSecretSent(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	req := mustReq(t, "GET", "https://api.example.test/echo", nil)
+	req.Header.Set("Authorization", "Bearer kcp_github")
+	req.Header.Set("Range", "bytes=0-9")
+	req.Header.Set("If-Range", `"x"`)
+	if resp, _ := h.do(req); resp.StatusCode != http.StatusOK {
+		t.Fatalf("%d", resp.StatusCode)
+	}
+	req = mustReq(t, "GET", "https://api.example.test/echo", nil)
+	req.Header.Set("Range", "bytes=0-9")
+	if resp, _ := h.do(req); resp.StatusCode != http.StatusOK {
+		t.Fatalf("%d", resp.StatusCode)
+	}
+	up := h.seenAt("api.example.test")
+	if len(up) != 2 || http.Header(up[0].Header).Get("Range") != "" || http.Header(up[0].Header).Get("If-Range") != "" || http.Header(up[1].Header).Get("Range") != "bytes=0-9" {
+		t.Fatalf("upstream saw %+v", up)
+	}
+	evs := h.events()
+	if !slices.Contains(evs[len(evs)-2].Notes, "range_removed") {
+		t.Fatalf("not noted: %+v", evs[len(evs)-2])
+	}
+}
+
+// An empty method override names no method and is ignored.
+func TestEmptyMethodOverrideIgnored(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	req := mustReq(t, "POST", "https://api.example.test/repos/x?_method=", strings.NewReader("{}"))
+	req.Header.Set("X-HTTP-Method-Override", "")
+	if resp, body := h.do(req); resp.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 }

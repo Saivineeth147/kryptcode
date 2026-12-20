@@ -8,6 +8,7 @@ package secrets
 
 import (
 	"bytes"
+	"errors"
 	"io"
 )
 
@@ -149,8 +150,9 @@ func (sr *Reader) Read(p []byte) (int, error) {
 			return n, nil
 		}
 		if sr.err != nil {
-			if out := sr.src.Flush(); len(out) > 0 {
-				// Source ended: nothing more can complete a match.
+			// Source ended: nothing more can complete a match. On an error
+			// (not a clean end) the held bytes are dropped.
+			if out := sr.src.End(errors.Is(sr.err, io.EOF)); len(out) > 0 {
 				sr.out = out
 				continue
 			}
@@ -209,11 +211,51 @@ func (s *Stream) Push(b []byte) []byte {
 	}
 }
 
-// Flush returns everything still held, with matches replaced.
-func (s *Stream) Flush() []byte {
-	out := s.r.Replace(s.pending, s.hit)
+// PartialMin is the shortest start of a secret that End replaces when the
+// input ends on it.
+const PartialMin = 8
+
+// End returns what is still held when the input ends. complete is false
+// when the input was cut off by an error: the held bytes, which may be the
+// start of a secret, are then dropped. Otherwise matches are replaced, and
+// a tail of PartialMin or more bytes that is the start of a secret is
+// replaced by its placeholder, so a response cut short inside a secret
+// does not hand most of it out.
+func (s *Stream) End(complete bool) []byte {
+	if !complete {
+		s.pending = nil
+		return nil
+	}
+	out := s.r.ReplaceFinal(s.pending, s.hit)
 	s.pending = nil
 	return out
+}
+
+// ReplaceFinal is Replace for text that ends here: a tail of PartialMin or
+// more bytes that is the start of a From is replaced by its To as well.
+func (r *Replacer) ReplaceFinal(b []byte, hit func(name string)) []byte {
+	out := r.Replace(b, hit)
+	if k, p := r.partialTail(out); k >= PartialMin {
+		if hit != nil {
+			hit(p.Name)
+		}
+		out = append(out[:len(out)-k:len(out)-k], p.To...)
+	}
+	return out
+}
+
+// partialTail returns the longest tail of b that is a proper start of a
+// pair's From, and that pair.
+func (r *Replacer) partialTail(b []byte) (int, *Pair) {
+	for k := min(r.maxFrom-1, len(b)); k > 0; k-- {
+		suffix := b[len(b)-k:]
+		for i := range r.pairs {
+			if len(r.pairs[i].From) > k && bytes.HasPrefix(r.pairs[i].From, suffix) {
+				return k, &r.pairs[i]
+			}
+		}
+	}
+	return 0, nil
 }
 
 // Close closes src if it is an io.Closer.
