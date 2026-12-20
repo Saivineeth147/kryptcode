@@ -255,7 +255,12 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			return
 		}
 	}
-	if isUpgrade(r) {
+	switch {
+	case isWebSocket(r):
+		// Compressed frames could not be scanned, so compression is not
+		// offered. Messages from the server are scrubbed below.
+		r.Header.Del("Sec-WebSocket-Extensions")
+	case isUpgrade(r):
 		ev.Notes = append(ev.Notes, "upgrade_frames_not_scanned")
 	}
 
@@ -444,6 +449,13 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 				resp.Header[k] = vs
 			}
 			if resp.StatusCode == http.StatusSwitchingProtocols {
+				if isWebSocket(r) && !redact.Empty() {
+					rwc, ok := resp.Body.(io.ReadWriteCloser)
+					if !ok {
+						return errors.New("upgraded response is not a connection")
+					}
+					resp.Body = newWSScrubber(rwc, redact, countHit, s.cfg.MaxBufferedBody)
+				}
 				return nil
 			}
 			enc := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))

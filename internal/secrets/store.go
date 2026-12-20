@@ -4,6 +4,8 @@
 package secrets
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -125,6 +127,32 @@ func Variants(v []byte) [][]byte {
 	add(url.PathEscape(raw))
 	if j, err := json.Marshal(raw); err == nil {
 		add(strings.Trim(string(j), `"`))
+	}
+	add(hex.EncodeToString(v))
+	add(strings.ToUpper(hex.EncodeToString(v)))
+	for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
+		for _, b := range base64Cores(v, enc) {
+			add(b)
+			add(url.QueryEscape(b))
+			add(strings.ReplaceAll(b, "/", `\/`)) // JSON writers that escape '/'
+		}
+	}
+	return out
+}
+
+// base64Cores returns, for each of the three byte offsets the secret can
+// have inside a longer base64 text, the characters that depend on the
+// secret's bytes alone. Such a run appears wherever the secret is encoded,
+// whatever surrounds it, with or without padding.
+func base64Cores(v []byte, enc *base64.Encoding) []string {
+	var out []string
+	for k := 0; k < 3; k++ {
+		s := enc.EncodeToString(append(make([]byte, k), v...))
+		first := (8*k + 5) / 6       // first character with no prefix bits
+		last := 8 * (k + len(v)) / 6 // characters before this one hold secret bits only
+		if last-first >= 8 {
+			out = append(out, s[first:last])
+		}
 	}
 	return out
 }

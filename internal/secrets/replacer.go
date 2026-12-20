@@ -129,18 +129,16 @@ func (r *Replacer) heldTail(b []byte) int {
 // begin a match, so streamed responses such as server-sent events still
 // arrive promptly.
 type Reader struct {
-	src     io.Reader
-	r       *Replacer
-	hit     func(string)
-	pending []byte // input not yet scanned
-	out     []byte // output ready to hand out
-	buf     []byte
-	err     error // sticky error from src
+	src Stream
+	in  io.Reader
+	out []byte // output ready to hand out
+	buf []byte
+	err error // sticky error from src
 }
 
 // NewReader returns a streaming replacer over src.
 func NewReader(src io.Reader, r *Replacer, hit func(name string)) *Reader {
-	return &Reader{src: src, r: r, hit: hit, buf: make([]byte, 32*1024)}
+	return &Reader{src: Stream{r: r, hit: hit}, in: src, buf: make([]byte, 32*1024)}
 }
 
 func (sr *Reader) Read(p []byte) (int, error) {
@@ -151,18 +149,16 @@ func (sr *Reader) Read(p []byte) (int, error) {
 			return n, nil
 		}
 		if sr.err != nil {
-			if len(sr.pending) > 0 {
-				// Source ended: flush everything, nothing more can complete a match.
-				sr.out = sr.r.Replace(sr.pending, sr.hit)
-				sr.pending = nil
+			if out := sr.src.Flush(); len(out) > 0 {
+				// Source ended: nothing more can complete a match.
+				sr.out = out
 				continue
 			}
 			return 0, sr.err
 		}
-		n, err := sr.src.Read(sr.buf)
+		n, err := sr.in.Read(sr.buf)
 		if n > 0 {
-			sr.pending = append(sr.pending, sr.buf[:n]...)
-			sr.process()
+			sr.out = sr.src.Push(sr.buf[:n])
 		}
 		if err != nil {
 			sr.err = err
@@ -170,40 +166,59 @@ func (sr *Reader) Read(p []byte) (int, error) {
 	}
 }
 
-// process moves everything that can no longer change from pending to out.
-// A match is final once no possible match (complete or still arriving)
-// starts before it or at the same byte with a longer secret. Possible
-// unfinished matches can only start in the held tail, so a complete match
-// that begins before the tail is final.
-func (sr *Reader) process() {
-	if sr.r.Empty() {
-		sr.out = append(sr.out, sr.pending...)
-		sr.pending = sr.pending[:0]
-		return
+// Stream replaces matches in data that arrives in pieces, such as a
+// response body or the frames of one WebSocket message.
+type Stream struct {
+	r       *Replacer
+	hit     func(string)
+	pending []byte // input not yet final
+}
+
+// NewStream returns an empty stream.
+func NewStream(r *Replacer, hit func(name string)) *Stream { return &Stream{r: r, hit: hit} }
+
+// Push adds b and returns the output that can no longer change. A match is
+// final once no possible match (complete or still arriving) starts before
+// it or at the same byte with a longer secret. Unfinished matches can only
+// start in the held tail, so a complete match before the tail is final.
+func (s *Stream) Push(b []byte) []byte {
+	s.pending = append(s.pending, b...)
+	if s.r.Empty() {
+		out := s.pending
+		s.pending = nil
+		return out
 	}
+	var out []byte
 	pos := 0
 	for {
-		rest := sr.pending[pos:]
-		q := len(rest) - sr.r.heldTail(rest)
-		idx, pr := sr.r.next(rest)
+		rest := s.pending[pos:]
+		q := len(rest) - s.r.heldTail(rest)
+		idx, pr := s.r.next(rest)
 		if pr != nil && idx < q {
-			sr.out = append(sr.out, rest[:idx]...)
-			sr.out = append(sr.out, pr.To...)
-			if sr.hit != nil {
-				sr.hit(pr.Name)
+			out = append(out, rest[:idx]...)
+			out = append(out, pr.To...)
+			if s.hit != nil {
+				s.hit(pr.Name)
 			}
 			pos += idx + len(pr.From)
 			continue
 		}
-		sr.out = append(sr.out, rest[:q]...)
-		sr.pending = append(sr.pending[:0:0], rest[q:]...)
-		return
+		out = append(out, rest[:q]...)
+		s.pending = append(s.pending[:0:0], rest[q:]...)
+		return out
 	}
+}
+
+// Flush returns everything still held, with matches replaced.
+func (s *Stream) Flush() []byte {
+	out := s.r.Replace(s.pending, s.hit)
+	s.pending = nil
+	return out
 }
 
 // Close closes src if it is an io.Closer.
 func (sr *Reader) Close() error {
-	if c, ok := sr.src.(io.Closer); ok {
+	if c, ok := sr.in.(io.Closer); ok {
 		return c.Close()
 	}
 	return nil

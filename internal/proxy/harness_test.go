@@ -61,6 +61,7 @@ type harness struct {
 	srv      *Server
 
 	mu     sync.Mutex
+	up     http.Handler      // what the fake upstream serves
 	dialed []string          // host:port the proxy dialed
 	seen   map[string][]echo // requests by Host header seen upstream
 }
@@ -152,7 +153,13 @@ func newHarnessWith(t *testing.T, cfgFn func(h *harness) string, hooksFn func(h 
 	h.cfg = cfg
 
 	// Fake upstream: one TLS listener and one plain listener.
-	mux := h.upstreamMux()
+	h.up = h.upstreamMux()
+	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.mu.Lock()
+		up := h.up
+		h.mu.Unlock()
+		up.ServeHTTP(w, r)
+	})
 	tlsLn, _ := net.Listen("tcp", "127.0.0.1:0")
 	tlsSrv := &http.Server{Handler: mux, TLSConfig: &tls.Config{GetCertificate: func(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		n := hi.ServerName
@@ -294,6 +301,13 @@ func (h *harness) record(r *http.Request, body []byte) echo {
 	h.seen[host] = append(h.seen[host], e)
 	h.mu.Unlock()
 	return e
+}
+
+// setUpstream replaces what the fake upstream serves.
+func (h *harness) setUpstream(up http.Handler) {
+	h.mu.Lock()
+	h.up = up
+	h.mu.Unlock()
 }
 
 func (h *harness) upstreamMux() http.Handler {

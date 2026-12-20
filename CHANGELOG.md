@@ -18,5 +18,6 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - OAuth broker: `kryptcode login` (PKCE, loopback redirect) keeps refresh tokens in KryptCode; agents get short-lived, per-agent access tokens, narrowed scopes where the provider allows, DPoP-bound where supported.
 - MCP tool policy: allow, ask or deny per tool and agent on remote MCP servers; denied tools never reach the server and are hidden from tool lists; JSON-RPC is read strictly so a server cannot read a message differently.
 - MCP sign-in: `provider: mcp` connections find the server's authorization server, register a client and sign in with PKCE; tokens are bound to the server (resource indicators) and refresh tokens stay in KryptCode.
+- Echoed secrets are also scrubbed when returned as hex or base64, and from WebSocket messages sent by the server.
 - Terminal approvals: `ask` rules hold a request until you answer in the terminal running `kryptcode run` (allow once, always for this run, or refuse; no answer means no).
 - CLI: `init`, `run`, `check`, `env`, `exec`, `login`, `logout`, `ca`, `version`.

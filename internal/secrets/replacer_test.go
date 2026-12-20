@@ -5,8 +5,11 @@ package secrets
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/hex"
 	"io"
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -159,4 +162,61 @@ func FuzzReader(f *testing.F) {
 			t.Fatalf("got %q want %q", got, want)
 		}
 	})
+}
+
+// An echoed secret in base64 (any alphabet, offset or padding) or hex is
+// scrubbed like the plain value.
+func TestEncodedSecretsAreScrubbed(t *testing.T) {
+	rng := rand.New(rand.NewSource(7))
+	encs := map[string]func([]byte) string{
+		"std":     base64.StdEncoding.EncodeToString,
+		"raw std": base64.RawStdEncoding.EncodeToString,
+		"url":     base64.URLEncoding.EncodeToString,
+		"raw url": base64.RawURLEncoding.EncodeToString,
+		"hex":     hex.EncodeToString,
+		"HEX":     func(b []byte) string { return strings.ToUpper(hex.EncodeToString(b)) },
+	}
+	for i := 0; i < 2000; i++ {
+		secret := make([]byte, 8+rng.Intn(60))
+		rng.Read(secret)
+		prefix := make([]byte, rng.Intn(9)) // every offset modulo 3
+		rng.Read(prefix)
+		suffix := make([]byte, rng.Intn(5))
+		rng.Read(suffix)
+		var pairs []Pair
+		for _, v := range Variants(secret) {
+			pairs = append(pairs, Pair{Name: "s", From: v, To: []byte("kcp_s")})
+		}
+		r := NewReplacer(pairs)
+		for name, enc := range encs {
+			text := enc(append(append(append([]byte{}, prefix...), secret...), suffix...))
+			if n := len(r.Contains([]byte(text))); n == 0 {
+				t.Fatalf("%s: secret %x with prefix %d bytes not found in %s", name, secret, len(prefix), text)
+			}
+		}
+	}
+}
+
+// Encoded forms must not match unrelated content.
+func TestEncodedFormsNoFalsePositives(t *testing.T) {
+	var pairs []Pair
+	for _, s := range []string{"ghp_REALSECRET_1234567890abcdef", "short123", "sk-ant-api03-abcdefghijklmnop"} {
+		for _, v := range Variants([]byte(s)) {
+			pairs = append(pairs, Pair{Name: s, From: v, To: []byte("kcp_x")})
+		}
+	}
+	r := NewReplacer(pairs)
+	rng := rand.New(rand.NewSource(1))
+	blob := make([]byte, 4<<20)
+	rng.Read(blob)
+	for _, text := range []string{base64.StdEncoding.EncodeToString(blob), hex.EncodeToString(blob[:1<<20]), strings.Repeat("The quick brown fox, 0123456789 ABCDEF abcdef. ", 20000)} {
+		if hits := r.Contains([]byte(text)); len(hits) != 0 {
+			t.Fatalf("false positive: %v", hits)
+		}
+	}
+	for _, v := range Variants([]byte("short123")) {
+		if len(v) < 8 {
+			t.Errorf("variant %q is too short to be safe", v)
+		}
+	}
 }
