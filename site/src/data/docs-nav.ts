@@ -34,6 +34,7 @@ export const docsNav: NavGroup[] = [
       { slug: 'oauth', label: 'OAuth broker' },
       { slug: 'mcp', label: 'MCP tool rules' },
       { slug: 'audit-log', label: 'Audit log' },
+      { slug: 'hardening', label: 'Hardening' },
     ],
   },
   {
@@ -41,6 +42,7 @@ export const docsNav: NavGroup[] = [
     items: [
       { slug: 'configuration', label: 'Configuration' },
       { slug: 'cli', label: 'CLI' },
+      { slug: 'examples', label: 'Example configs' },
       { slug: 'refusals', label: 'Refusal codes' },
       { slug: 'architecture', label: 'Architecture' },
     ],
@@ -56,6 +58,7 @@ export const docsNav: NavGroup[] = [
     label: 'Help',
     items: [
       { slug: 'troubleshooting', label: 'Troubleshooting' },
+      { slug: 'uninstall', label: 'Upgrade and uninstall' },
       { slug: 'faq', label: 'FAQ' },
       { slug: 'changelog', label: 'Changelog' },
     ],

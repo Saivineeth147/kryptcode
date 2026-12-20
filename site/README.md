@@ -11,7 +11,7 @@ npm run build   # syncs docs, builds to site/dist, builds the search index
 
 ## Docs
 
-The docs at `/docs` live in `src/content/docs`. Pages copied from the repository's `docs/` folder and `CHANGELOG.md` are written by `npm run sync-docs` (it also runs in `npm run build`); edit those in `docs/`, not here. The other pages are written for the site. The sidebar order is in `src/data/docs-nav.ts`. Every docs page is also served as Markdown (`/docs/NAME.md`), and `/llms.txt` lists them all.
+The docs at `/docs` live in `src/content/docs`. Pages copied from the repository's `docs/` folder, `examples/README.md` and `CHANGELOG.md` are written by `npm run sync-docs` (it also runs in `npm run build`); edit those in `docs/`, not here. The other pages are written for the site. The sidebar order is in `src/data/docs-nav.ts`. Every docs page is also served as Markdown (`/docs/NAME.md`), and `/llms.txt` lists them all.
 
 Search is [Pagefind](https://pagefind.app): a static index built after `astro build`, searched in the browser. Nothing is sent to a server.
 

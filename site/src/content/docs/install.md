@@ -1,15 +1,22 @@
 ---
 title: "Install"
-description: "Install KryptCode with go install or build it from source. macOS, Linux and Windows."
+description: "Install KryptCode with go install, from source, or in Docker. A one-line installer comes with the first release."
 ---
-KryptCode is a single static binary. There are no prebuilt downloads yet: checksummed binaries for macOS, Linux and Windows (amd64 and arm64) come with the first release. Until then, install it with Go.
+KryptCode is a single static binary for macOS, Linux and Windows. Checksummed, signed binaries and a one-line installer come with the first release. Until then, install it with Go, or build the Docker image from the repo.
 
-## Requirements
+## One-line installer (coming with the first release)
 
-- Go 1.22 or newer ([go.dev/dl](https://go.dev/dl/)).
-- macOS, Linux or Windows.
+Once release binaries are published, this will be the quickest way on Linux and macOS. It is not live yet:
+
+```text
+curl -fsSL https://kryptcode.com/install.sh | sh
+```
+
+The script downloads the archive for your OS and CPU from the GitHub release, checks it against the release's `checksums.txt` (and its Sigstore signature when `cosign` is installed), and puts `kryptcode` in `/usr/local/bin` or `~/.local/bin`. It changes nothing else. You can read it first in the repo: [scripts/install.sh](https://github.com/Saivineeth147/kryptcode/blob/main/scripts/install.sh).
 
 ## With go install
+
+You need Go 1.22 or newer ([go.dev/dl](https://go.dev/dl/)).
 
 ```sh
 go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
@@ -35,6 +42,16 @@ make build
 make tools && make check
 ```
 
+## In Docker
+
+The repo has a `Dockerfile` that builds KryptCode on a distroless image, running as a non-root user. Build it from a clone:
+
+```sh
+docker build -t kryptcode:latest .
+```
+
+The point of running it in a container is to give the agent no other way out. [`examples/docker/`](https://github.com/Saivineeth147/kryptcode/tree/main/examples/docker/) puts the agent on an internal network where KryptCode is its only route to the internet. The steps are in [Hardening](/docs/hardening).
+
 ## Set it up
 
 ```sh
@@ -58,15 +75,6 @@ KryptCode has to read your agents' HTTPS traffic to swap placeholders and check 
 
 Keep `~/.kryptcode/ca-key.pem` private. Anyone who has it can impersonate any site to programs that trust the KryptCode CA. `kryptcode ca` prints the CA file and its fingerprint.
 
-## Update
+## Upgrade or remove
 
-Run the same `go install` command again, or `git pull && make build` in your clone and copy the new binary over the old one. Your config and CA in `~/.kryptcode` stay as they are.
-
-## Uninstall
-
-```sh
-rm "$(go env GOPATH)/bin/kryptcode"
-rm -rf ~/.kryptcode
-```
-
-Removing `~/.kryptcode` deletes the CA, agent tokens, OAuth sign-ins and the audit log. To revoke OAuth sign-ins at the provider first, run `kryptcode logout NAME` for each connection.
+See [Upgrade and uninstall](/docs/uninstall). Removing KryptCode cleanly means signing out of OAuth connections first, so the provider revokes the refresh tokens.

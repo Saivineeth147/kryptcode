@@ -49,7 +49,17 @@ Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort`, `FuzzClean
 
 The tests were also checked by breaking the code on purpose (no response redaction, secrets bound to every host, no header redaction, no trailer redaction, wrong location check, no audit redaction, OAuth refresh not serialized, access token not removed, dead refresh token retried, no DPoP nonce retry, no scope narrowing, no MCP check, no event-stream hiding, no UTF-8 check, notifications answered as tool errors). Each break made at least one test fail.
 
+## Real agents and servers
+
+Checked by hand on a lab machine with a fake model API, the reference MCP server (`server-everything`), the MCP SDK's example OAuth server, and `oidc-provider` as a standards-strict authorization server:
+
+| Client or server | What passed |
+|---|---|
+| Claude Code, Codex CLI, OpenCode, MCP Python SDK | key swap, allow, ask (once and always), deny, hidden tools, blocked exfiltration, plain, hex and base64 echoes scrubbed |
+| MCP SDK example OAuth server | `kryptcode login` with discovery, client registration, PKCE and a resource-bound token; Claude Code calls the server's tools |
+| `oidc-provider` | DPoP-bound tokens, refresh before expiry, refresh-token rotation saved across restarts, one refresh for many parallel requests, a server that forgot the client asks for a new sign-in, a new sign-in is used without a restart |
+
 ## Not covered yet
 
-- Real agents end to end (Claude Code, Codex, OpenCode, OpenClaw). Checked so far: curl, Python `requests` and Node `fetch` through `kryptcode exec`, including CA trust.
+- Cursor and OpenClaw end to end, and hosted MCP servers that need a real account (for example GitHub or Notion).
 - Memory use under many large concurrent streams.

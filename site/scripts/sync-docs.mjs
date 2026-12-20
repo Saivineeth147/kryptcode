@@ -23,6 +23,12 @@ const pages = {
   'docs/agents/codex.md': ['agents/codex', 'Run Codex through KryptCode.'],
   'docs/agents/opencode.md': ['agents/opencode', 'Run OpenCode through KryptCode.'],
   'docs/agents/openclaw.md': ['agents/openclaw', 'Run OpenClaw through KryptCode.'],
+  'docs/CLI.md': ['cli', 'Every kryptcode command and flag, exit codes, and the environment variables it reads and sets.'],
+  'docs/CONFIG.md': ['configuration', 'Every key in kryptcode.yaml: agents, secrets, rules, OAuth connections and MCP servers.'],
+  'docs/HARDENING.md': ['hardening', 'Run KryptCode so the agent has no other way out: containers or a separate OS user, and the settings that matter.'],
+  'docs/TROUBLESHOOTING.md': ['troubleshooting', 'Fixes for connection, TLS, refusal and OAuth problems, starting with kryptcode doctor.'],
+  'docs/UNINSTALL.md': ['uninstall', 'Upgrade KryptCode, or remove it completely, including OAuth sign-ins and any CA trust you added.'],
+  'examples/README.md': ['examples', 'Complete example configs: model keys, remote MCP, Google OAuth, a strict setup and Docker.'],
   'CHANGELOG.md': ['changelog', 'Every notable change to KryptCode.'],
 };
 const slugOf = Object.fromEntries(Object.entries(pages).map(([k, [s]]) => [k, s]));

@@ -8,8 +8,8 @@ It is one Go binary and one YAML file. There is no server to host, no account an
 
 ## Start here
 
-- [Install](/docs/install): `go install` or build from source.
-- [Quick start](/docs/quickstart): from nothing to an agent running through KryptCode in four commands.
+- [Install](/docs/install): `go install`, from source, or Docker.
+- [Quick start](/docs/quickstart): from nothing to a checked setup and an agent running through KryptCode in about five minutes.
 - [Agent guides](/docs/agents/claude-code): Claude Code, Codex, OpenCode, OpenClaw, or [any other agent](/docs/agents/other).
 
 ## How it works

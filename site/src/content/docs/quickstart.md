@@ -1,66 +1,63 @@
 ---
 title: "Quick start"
-description: "Install KryptCode, create the CA and config, start the gateway with your real secrets, and run your agent through it."
+description: "About five minutes: install, start the gateway with your real secret, check the setup with kryptcode doctor, and see the swap happen."
 ---
-Four commands, about five minutes. You need Go 1.22 or newer.
+About five minutes. You need Go 1.22 or newer and a GitHub token to try it with.
 
-## 1. Install
+## 1. Install, set up and start the gateway
 
 ```sh
 go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
+
+kryptcode init                      # local CA, agent tokens, starter config in ~/.kryptcode
+GITHUB_TOKEN=ghp_... kryptcode run  # the real secret lives only in KryptCode's environment
 ```
 
-Other ways are on the [install page](/docs/install).
+Other ways to install are on the [install page](/docs/install). Keep the `run` terminal open: when an `ask` rule matches, KryptCode asks you there.
 
-## 2. Create the CA, agent tokens and config
+The starter config refuses every host no rule names, binds a `github` secret to `api.github.com` and `uploads.github.com`, blocks `DELETE` on the GitHub API, and allows the model APIs that Claude Code, Codex and OpenCode use. `kryptcode check` prints what it allows.
 
-```sh
-kryptcode init
-```
-
-This writes `~/.kryptcode/kryptcode.yaml`. The starter config refuses every host no rule names, binds a `github` secret to `api.github.com` and `uploads.github.com`, blocks `DELETE` on the GitHub API, and allows the model APIs that Claude Code, Codex and OpenCode use. Open it and adjust it to your secrets and hosts, then check it:
-
-```sh
-kryptcode check
-```
-
-`check` prints each secret with the hosts it may go to, and the rules in the order they are applied.
-
-## 3. Start the gateway with your real secrets
-
-```sh
-GITHUB_TOKEN=ghp_... kryptcode run
-```
-
-The real value lives only in KryptCode's environment. Keep this terminal open: when an `ask` rule matches, KryptCode asks you here.
-
-## 4. Start your agent through it
+## 2. Check the setup
 
 In another terminal:
+
+```sh
+kryptcode doctor
+```
+
+`doctor` checks that the config loads, the CA is valid, the gateway answers, each agent's token is accepted and each secret has a value. Every line is `ok`, `warn` or `FAIL`, with a fix where there is one. [Troubleshooting](/docs/troubleshooting) has more.
+
+## 3. See the swap happen
+
+```sh
+kryptcode exec --agent claude-code -- sh -c 'echo $GITHUB_TOKEN; curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user'
+```
+
+```text
+kcp_github    the agent only ever sees the placeholder
+200           GitHub got the real token
+```
+
+Then look at the record:
+
+```sh
+tail -n 1 ~/.kryptcode/audit.jsonl  # one line per decision; secrets are never written
+```
+
+## 4. Start your agent the same way
 
 ```sh
 kryptcode exec --agent claude-code -- claude
 ```
 
-`exec` starts the agent with `HTTPS_PROXY` pointing at KryptCode (with that agent's token), the KryptCode CA trusted in the agent's environment, each secret's placeholder under its `export_as` names (`GITHUB_TOKEN=kcp_github`), and the real secrets removed from the agent's environment.
+`exec` starts the agent with `HTTPS_PROXY` pointing at KryptCode (with that agent's token), the KryptCode CA trusted in the agent's environment, each secret's placeholder under its `export_as` names (`GITHUB_TOKEN=kcp_github`), and the real secrets removed from the agent's environment. To set things up by hand instead, `kryptcode env --agent NAME` prints the exports.
 
-The agent now holds `kcp_github`. When it calls `api.github.com`, KryptCode swaps in the real token. If it is tricked into sending the placeholder to any other host, that host gets a worthless placeholder, or nothing at all if no rule allows the host.
-
-## See what happened
-
-```sh
-tail -f ~/.kryptcode/audit.jsonl
-```
-
-One line, with some fields left out:
-
-```json
-{"agent":"claude-code","kind":"request","method":"DELETE","host":"api.github.com","path":"/repos/a/b","decision":"deny","reason":"policy","rule":"github-no-delete","status":403}
-```
+If the agent is tricked into sending the placeholder to any other host, that host gets a worthless placeholder, or nothing at all if no rule allows the host.
 
 ## Next
 
 - Set up [Codex](/docs/agents/codex), [OpenCode](/docs/agents/opencode), [OpenClaw](/docs/agents/openclaw) or [another agent](/docs/agents/other).
-- Write [rules](/docs/rules) for the hosts your agents need.
-- Use the [OAuth broker](/docs/oauth) so agents never hold a refresh token.
+- Write [rules](/docs/rules) for the hosts your agents need, or start from an [example config](/docs/examples).
+- Use the [OAuth broker](/docs/oauth) so agents never hold a refresh token: `kryptcode login github`.
 - Add [MCP tool rules](/docs/mcp).
+- For hard isolation, run the agent in a container whose only way out is KryptCode: [Hardening](/docs/hardening).

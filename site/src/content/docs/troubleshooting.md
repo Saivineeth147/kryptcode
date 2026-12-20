@@ -1,52 +1,73 @@
 ---
 title: "Troubleshooting"
-description: "Common problems when running agents through KryptCode, and how to fix them."
+description: "Fixes for connection, TLS, refusal and OAuth problems, starting with kryptcode doctor."
+source: "docs/TROUBLESHOOTING.md"
 ---
-Start with the audit log. Almost every problem shows up there with a reason:
+Start with:
 
 ```sh
-tail -n 20 ~/.kryptcode/audit.jsonl | jq -c '{agent, host, path, decision, reason, rule}'
+kryptcode doctor
 ```
 
-Then look up the reason in [refusal codes](/docs/refusals).
+It checks the config, the CA, that the gateway is running, that each agent's token is accepted, that TLS through the KryptCode CA works, and that every secret is loaded or signed in. Each failed check prints the fix.
 
-## `CONNECT tunnel failed, response 403`
+When KryptCode refuses a request, the agent gets a JSON body with `"error": "blocked by kryptcode"`, a `reason` and a request `id`, and the response carries `X-KryptCode-Reason`. The same `id` is in the audit log:
 
-No rule allows any request to that host (`host_not_allowed`). If the agent should reach it, add a rule and restart `kryptcode run`:
-
-```yaml
-rules:
-  - name: docs-site
-    hosts: [docs.example.com]
-    methods: [GET, HEAD]
-    action: allow
+```sh
+grep '"id":"REQUEST_ID"' ~/.kryptcode/audit.jsonl
+tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 ```
 
-## `CONNECT tunnel failed, response 407`
+## The agent can't connect
 
-The agent did not send a valid token (`agent_auth_failed`). Start it with `kryptcode exec --agent NAME`, or use the proxy URL from `kryptcode env --agent NAME`, which holds the token. Check that `NAME` is in `agents:` and that its token file exists.
+| What you see | Why | Fix |
+|---|---|---|
+| `connection refused` to `127.0.0.1:8787` | The gateway is not running, or listens on another port. | Start `kryptcode run` in another terminal. Check `listen` in the config. |
+| `kryptcode run` says the address is in use | Another program, or another `kryptcode run`, has the port. | Stop it, or set another `listen` port. `env` and `exec` pick the new port up from the config. |
+| `407 Proxy Authentication Required`, or `unknown agent or wrong token` | The agent's name or token does not match the running gateway's config. | Start agents with `kryptcode exec --agent NAME` or `kryptcode env`. After changing agents or tokens, restart `kryptcode run`. |
+| The agent's requests never show up in the audit log | The agent ignores `HTTPS_PROXY`, or was started outside `kryptcode exec`. | Use `kryptcode exec`. Some tools need their own proxy setting; see the pages in [agents/](https://github.com/Saivineeth147/kryptcode/tree/main/docs/agents/). |
+| Requests to `localhost` bypass KryptCode | `NO_PROXY` keeps local traffic local, on purpose. | Nothing to fix. KryptCode only handles traffic to other hosts. |
 
-## Certificate errors
+## TLS errors
 
-Messages like `self-signed certificate in certificate chain` or `unable to get local issuer certificate` mean the tool does not trust the KryptCode CA. `kryptcode exec` sets the CA for Node (`NODE_EXTRA_CA_CERTS`), Python (`REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`), curl, git and Codex. A tool that reads none of these needs the CA from `kryptcode ca` in its own setting. The agent guides list the settings for each agent.
+| What you see | Why | Fix |
+|---|---|---|
+| `certificate signed by unknown authority`, `self-signed certificate in certificate chain`, `unable to get local issuer certificate` | The agent does not trust the KryptCode CA. | `kryptcode exec` sets `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO`. A tool that reads none of these needs the CA file from `kryptcode ca` in its own setting. |
+| `kryptcode run` logs `TLS handshake failed (does the agent trust the KryptCode CA?)` | Same as above, seen from the gateway. | Same as above. |
+| A tool pins certificates | Some clients accept only the real server's certificate and will not work through any intercepting proxy. | Leave that host out of the rules, or run that tool outside KryptCode. |
 
-## The agent connects directly, not through KryptCode
+## Requests are refused
 
-There is no line in the audit log for the request. Check that the agent was started with `kryptcode exec`, or that its environment has `HTTPS_PROXY`. Node's built-in `fetch` only uses the proxy with `NODE_USE_ENV_PROXY=1`, which `exec` sets. Requests to `localhost`, `127.0.0.1` and `::1` never go through KryptCode, on purpose.
+| `reason` | Why | Fix |
+|---|---|---|
+| `host_not_allowed` (on connect) or `policy` | No rule allows this host, path or method for this agent (default deny), or a deny rule matched. | `kryptcode check` shows the rules. Add an allow rule. |
+| `needs_approval`, `not_approved` | An `ask` rule matched and nobody answered `y` in the terminal running `kryptcode run`, or the wait ran out. | Answer in that terminal, or raise `--approval-timeout`. |
+| `mcp_tool_denied` | The MCP tool policy does not allow this tool for this agent. | See [MCP.md](/docs/mcp). |
+| `placeholder_not_allowed_here` | An OAuth placeholder was sent somewhere other than the whole `Authorization` credential. | Send it as `Authorization: Bearer kcp_oauth_NAME`. |
+| `secret_over_plain_http` | A secret or OAuth token would go over plain `http://`. | Use HTTPS. Only if you must, set `secrets_over_plain_http: true`. |
+| `host_header_mismatch`, `ambiguous_path`, `bad_host` | The request looks crafted to make KryptCode and the server read it differently. | Fix the client. These are refused on purpose. |
+| `loop_to_kryptcode` | The agent sent a request to KryptCode's own address through KryptCode. | Check the agent's proxy and base URL settings. |
 
-## An `ask` rule refuses without asking
+## The API gets the placeholder, not the secret
 
-`kryptcode run` has no terminal (for example it runs under a service manager), so every `ask` is refused with `needs_approval`. KryptCode says so when it starts. Run it in a terminal, or change the rule to `allow` or `deny`.
+The server answers 401 and the audit line has `unbound_placeholders` instead of `secrets_used`. KryptCode only swaps a placeholder for the hosts, agents and request parts the secret is bound to:
 
-## The API says the token is invalid
+- The host must be in the secret's `hosts`.
+- The agent must be in the secret's `agents`, if that is set.
+- The placeholder must be in an allowed part of the request (`in`, by default the auth headers) and, if set, one of its `headers`.
 
-The real value never reached the API. Look at the audit line:
+`kryptcode check` shows each secret's bindings. `kryptcode doctor` shows which hosts get the real value. If the gateway has no value for a secret, set its `from_env` variable in the shell that runs `kryptcode run` and restart.
 
-- `secrets_used` is empty and `unbound_placeholders` lists the placeholder: the host is not in the secret's `hosts`, or the placeholder is in a part of the request the secret is not allowed in. Add the host, or add `query`, `path` or `body` to the secret's `in` if the API needs it.
-- The environment variable in `from_env` was empty when `kryptcode run` started. `kryptcode check` reports this.
+## OAuth
 
-## `kryptcode check` reports a problem
+| `reason` | Why | Fix |
+|---|---|---|
+| `oauth_login_needed` | Not signed in, or the provider no longer accepts the sign-in (revoked, expired, or the server forgot the registered client). | `kryptcode login NAME`. The running gateway picks the new sign-in up without a restart. |
+| `oauth_refresh_failed` | The token endpoint could not be reached or gave an error. | The `detail` field has the provider's answer. Retry; check your network. |
+| `oauth_agent_not_allowed` | This agent is not in the connection's `agents`. | Add it, or use another connection. |
+| `oauth_dpop_required` | `dpop: required` but the provider returned a Bearer token. | Set `dpop: auto`, or use a provider that supports DPoP. |
+| The browser shows an error during `kryptcode login` | The OAuth app's redirect URI does not allow `http://127.0.0.1:PORT/callback`. | Allow loopback redirects in the app, or set `redirect_port` to a port the app allows. |
 
-It lists every problem at once, with the field it is in. Fix them and run it again. KryptCode does not start with any of them.
+## Still stuck
 
-Still stuck? [Open an issue](https://github.com/Saivineeth147/kryptcode/issues) with the audit line (it never holds a secret) and the output of `kryptcode check`.
+Open an issue with the output of `kryptcode version` and `kryptcode doctor`, and the audit lines for the failing request. Both are safe to share: KryptCode never writes secret values to them. Report security problems privately, as [SECURITY.md](https://github.com/Saivineeth147/kryptcode/blob/main/SECURITY.md) says.
