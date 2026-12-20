@@ -32,6 +32,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - `kryptcode login` no longer crashes on a malformed `WWW-Authenticate` header from an MCP server, and reads its parameters per RFC 9110.
 - Echoed secrets with punctuation are also caught as HTML entities and in fully percent-encoded forms, including `encodeURIComponent`.
 - A response that ends partway through a secret has that start replaced; a response cut off by an error drops the held-back bytes; `Range` is removed from requests that carry a secret.
+- `examples/docker`: the agent container now gets `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO`, so curl and git in it trust the KryptCode CA.
 - An empty method override is ignored instead of refused; a request cut off before any reply at shutdown is audited as `cut_off_at_shutdown`.
 
 ### Security

@@ -36,6 +36,8 @@ services:
       https_proxy: http://agent:${KRYPTCODE_AGENT_TOKEN}@kryptcode:8787 # some tools read only lower case
       http_proxy: http://agent:${KRYPTCODE_AGENT_TOKEN}@kryptcode:8787
       SSL_CERT_FILE: /etc/kryptcode/ca.pem
+      CURL_CA_BUNDLE: /etc/kryptcode/ca.pem # curl reads this, not SSL_CERT_FILE
+      GIT_SSL_CAINFO: /etc/kryptcode/ca.pem
       NODE_EXTRA_CA_CERTS: /etc/kryptcode/ca.pem
       REQUESTS_CA_BUNDLE: /etc/kryptcode/ca.pem
       GITHUB_TOKEN: kcp_github
