@@ -6,7 +6,7 @@ const rows: [string, string, string, string][] = [
   ['How you run it', 'One Go binary and one YAML file, next to your agents', 'Self-host the stack with Docker or Helm, or use OneCLI Cloud', 'Go binary with SQLite or Postgres, meant to run on a separate machine from the agents'],
   ['License', 'Apache-2.0', 'Apache-2.0; team features are in OneCLI Cloud', 'MIT, except the ee/ folder'],
   ['How the key gets in', 'Placeholder swapped only for its bound hosts, and only in the headers you allow', 'The gateway attaches the key; a key only goes to the host its service was made for', 'Dummy values such as __anthropic_api_key__ are swapped, or auth headers replaced'],
-  ['Hosts with no rule', 'Refused (default deny)', 'Sent without a key', 'Forwarded as plain proxy traffic unless strict deny mode is on'],
+  ['Hosts with no rule', 'Refused (default deny)', ND, 'Forwarded as plain proxy traffic unless strict deny mode is on'],
   ['Keys echoed back in responses', 'Turned back into the placeholder', ND, ND],
   ['OAuth', 'Built-in broker: refresh tokens stay in KryptCode, short-lived per-agent tokens, DPoP where supported', 'About 75 connected apps sign in with OAuth; refresh token handling not described', ND],
   ['Per-tool rules and approvals', 'Allow, ask or deny per MCP tool and per agent; approvals in the terminal', 'Always allow, needs approval (up to 3 minutes) or never, per tool, answered in the dashboard', ND],

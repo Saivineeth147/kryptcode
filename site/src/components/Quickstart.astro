@@ -53,7 +53,7 @@ const agents = [
           <span class="n">1</span>
           <div>
             <h3>Install</h3>
-            <div class="code"><pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre></div>
+            <div class="code"><pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre><button class="copy-btn" type="button" data-copy={INSTALL_GO} aria-label="Copy install command"><span set:html={icons.copy} /><span class="lbl">Copy</span></button></div>
           </div>
         </li>
         <li>
@@ -127,7 +127,7 @@ const agents = [
   }
   @media (min-width: 1040px) {
     .qs {
-      grid-template-columns: 1fr 1.08fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
       gap: 56px;
       align-items: start;
     }
@@ -173,6 +173,11 @@ const agents = [
     align-items: center;
     gap: 12px;
     margin-bottom: 14px;
+  }
+  .steps pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding-right: 88px;
   }
   .hint,
   .note {

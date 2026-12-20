@@ -32,7 +32,7 @@ const lines: Line[] = [
     <span class={`tl tl-${l.k} ${l.c ? 'tl-' + l.c : ''}`} data-k={l.k}>{l.k === 'cmd' && <span class="ps" aria-hidden="true">$ </span>}<span class="tx">{l.t}</span>{'\n'}</span>
   ))}<span class="cursor" aria-hidden="true"></span></code></pre>
   <figcaption>
-    Real output from KryptCode, recorded on December 20, 2026, with curl flags trimmed. <code>echo.test</code> is a local test server that sends request headers back; it received the real secret, and the agent saw only the placeholder.
+    Real output from KryptCode, recorded on December 20, 2026, with commands shortened for width. <code>echo.test</code> is a local test server that sends request headers back; it received the real secret, and the agent saw only the placeholder.
   </figcaption>
 </figure>
 
@@ -119,10 +119,10 @@ const lines: Line[] = [
   .tl-deny .tx {
     color: #ff8f8f;
   }
-  .js .term.is-anim .tl {
+  :global(.js) .term.is-anim .tl {
     visibility: hidden;
   }
-  .js .term.is-anim .tl.on {
+  :global(.js) .term.is-anim .tl.on {
     visibility: visible;
   }
   .cursor {
