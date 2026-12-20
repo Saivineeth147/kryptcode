@@ -1,0 +1,180 @@
+---
+import Logo from './Logo.astro';
+import { icons } from './icons';
+import { REPO, INSTALL_GO } from '../data/site';
+const year = 2026;
+---
+<section class="final" aria-labelledby="final-h">
+  <div class="grid-bg" aria-hidden="true"></div>
+  <div class="wrap inner">
+    <h2 id="final-h">Give your agents placeholders, not keys</h2>
+    <p>Free and open source. One binary, one config file, nothing to host.</p>
+    <div class="code install">
+      <pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre>
+      <button class="copy-btn" type="button" data-copy={INSTALL_GO} aria-label="Copy install command"><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
+    </div>
+    <div class="cta">
+      <a class="btn btn-primary" href="#quickstart">Read the quick start <span set:html={icons.arrow} /></a>
+      <a class="btn btn-ghost" href={REPO}><span set:html={icons.github} /> View on GitHub</a>
+    </div>
+  </div>
+</section>
+
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <div class="about">
+      <Logo size={24} />
+      <p>The secrets and permissions gateway for AI coding agents.</p>
+      <p class="small">Apache License 2.0 &middot; &copy; {year} KryptCode contributors</p>
+    </div>
+    <nav aria-label="Footer" class="cols">
+      <div>
+        <h2>Project</h2>
+        <ul>
+          <li><a href={REPO}>GitHub</a></li>
+          <li><a href={`${REPO}/releases`}>Releases</a></li>
+          <li><a href={`${REPO}/blob/main/CHANGELOG.md`}>Changelog</a></li>
+          <li><a href={`${REPO}/blob/main/LICENSE`}>License</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Docs</h2>
+        <ul>
+          <li><a href={`${REPO}#readme`}>README</a></li>
+          <li><a href={`${REPO}/blob/main/docs/OAUTH.md`}>OAuth broker</a></li>
+          <li><a href={`${REPO}/blob/main/docs/MCP.md`}>MCP tool rules</a></li>
+          <li><a href={`${REPO}/blob/main/docs/THREAT_MODEL.md`}>Threat model</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Community</h2>
+        <ul>
+          <li><a href={`${REPO}/issues`}>Issues</a></li>
+          <li><a href={`${REPO}/blob/main/CONTRIBUTING.md`}>Contributing</a></li>
+          <li><a href={`${REPO}/blob/main/CODE_OF_CONDUCT.md`}>Code of conduct</a></li>
+          <li><a href={`${REPO}/blob/main/SECURITY.md`}>Security policy</a></li>
+        </ul>
+      </div>
+    </nav>
+  </div>
+  <div class="wrap made">
+    <span>Built by <a href="https://github.com/Saivineeth147">Sai Vineeth Arumalla</a>. No cookies, no tracking on this site.</span>
+    <a href="#top" class="top">Back to top</a>
+  </div>
+</footer>
+
+<style>
+  .final {
+    position: relative;
+    overflow: hidden;
+    border-top: 1px solid var(--border);
+    padding: 110px 0;
+    text-align: center;
+  }
+  .inner {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .final h2 {
+    font-size: clamp(32px, 5vw, 54px);
+    letter-spacing: -0.035em;
+    max-width: 16ch;
+  }
+  .final p {
+    color: var(--text-2);
+    font-size: 18px;
+    margin: 18px 0 30px;
+  }
+  .install {
+    width: 100%;
+    max-width: 620px;
+    text-align: left;
+  }
+  .install pre {
+    padding-right: 96px;
+  }
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: center;
+    margin-top: 24px;
+  }
+  .foot {
+    border-top: 1px solid var(--border);
+    background: var(--bg-2);
+    padding: 56px 0 28px;
+    font-size: 14.5px;
+  }
+  .foot-inner {
+    display: grid;
+    gap: 36px;
+  }
+  @media (min-width: 860px) {
+    .foot-inner {
+      grid-template-columns: 1.2fr 2fr;
+    }
+  }
+  .about p {
+    color: var(--text-2);
+    margin: 14px 0 0;
+    max-width: 34ch;
+  }
+  .about .small {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 24px;
+  }
+  @media (min-width: 620px) {
+    .cols {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+  .cols h2 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+  .cols ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+  }
+  .cols a {
+    color: var(--text-2);
+    text-decoration: none;
+    display: inline-block;
+    padding: 4px 0;
+  }
+  .cols a:hover {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .made {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 44px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .made a {
+    color: var(--text-2);
+    text-underline-offset: 3px;
+  }
+</style>

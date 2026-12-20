@@ -1,0 +1,157 @@
+---
+import { CHECKED } from '../data/site';
+const ND = 'Not described in its README';
+const rows: [string, string, string, string][] = [
+  ['What it is', 'Local gateway for agent traffic', 'Credential vault and gateway, with a dashboard, API and CLI', 'Credential proxy and vault, server and CLI in one binary'],
+  ['How you run it', 'One Go binary and one YAML file, next to your agents', 'Self-host the stack with Docker or Helm, or use OneCLI Cloud', 'Go binary with SQLite or Postgres, meant to run on a separate machine from the agents'],
+  ['License', 'Apache-2.0', 'Apache-2.0; team features are in OneCLI Cloud', 'MIT, except the ee/ folder'],
+  ['How the key gets in', 'Placeholder swapped only for its bound hosts, and only in the headers you allow', 'The gateway attaches the key; a key only goes to the host its service was made for', 'Dummy values such as __anthropic_api_key__ are swapped, or auth headers replaced'],
+  ['Hosts with no rule', 'Refused (default deny)', 'Sent without a key', 'Forwarded as plain proxy traffic unless strict deny mode is on'],
+  ['Keys echoed back in responses', 'Turned back into the placeholder', ND, ND],
+  ['OAuth', 'Built-in broker: refresh tokens stay in KryptCode, short-lived per-agent tokens, DPoP where supported', 'About 75 connected apps sign in with OAuth; refresh token handling not described', ND],
+  ['Per-tool rules and approvals', 'Allow, ask or deny per MCP tool and per agent; approvals in the terminal', 'Always allow, needs approval (up to 3 minutes) or never, per tool, answered in the dashboard', ND],
+  ['Logging', 'One JSON lines audit log; the tests check it never holds a secret', 'Agent sessions page; request log not described', 'Request logging'],
+  ['Hosted option', 'None, it runs on your machine', 'OneCLI Cloud, 5,000 free credits a month', 'Agent Vault in Infisical'],
+  ['Status', 'Before its first release', 'Active', 'Its README says it is no longer the recommended way to run Agent Vault and points to Agent Vault in Infisical'],
+];
+---
+<section class="section" id="compare" aria-labelledby="cmp-h">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="eyebrow">Compare</div>
+      <h2 id="cmp-h">How KryptCode compares</h2>
+      <p>Two good projects solve a similar problem in different ways. Here is a fair side by side, taken from each project's own README.</p>
+    </div>
+
+    <div class="table-wrap card reveal" tabindex="0" role="region" aria-labelledby="cmp-cap">
+      <table>
+        <caption id="cmp-cap" class="sr-only">KryptCode compared with OneCLI and Infisical Agent Vault (open source)</caption>
+        <thead>
+          <tr>
+            <th scope="col"><span class="sr-only">Topic</span></th>
+            <th scope="col" class="us">KryptCode</th>
+            <th scope="col"><a href="https://github.com/onecli/onecli">OneCLI</a></th>
+            <th scope="col"><a href="https://github.com/Infisical/agent-vault">Agent Vault</a> <span class="sub">open source</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([k, a, b, c]) => (
+            <tr>
+              <th scope="row">{k}</th>
+              <td class="us">{a}</td>
+              <td class={b === ND ? 'nd' : ''}>{b}</td>
+              <td class={c === ND ? 'nd' : ''}>{c}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="fair reveal">
+      <div class="card fair-card">
+        <h3>Where the others are ahead</h3>
+        <p>OneCLI has a dashboard, team features, about 75 connected apps, Bitwarden and 1Password backends, and a SOC 2 Type II report for its hosted Cloud. Agent Vault is built to run on a separate machine from your agents, which isolates the secrets by design; KryptCode gets that only when you run it as a separate user or in a container.</p>
+      </div>
+      <div class="card fair-card">
+        <h3>Where KryptCode fits</h3>
+        <p>You want one binary on the machine where your agents run, default deny, secrets tied to hosts and headers, echoes scrubbed, OAuth refresh tokens kept out of the agent, MCP tool rules, and one audit log, with nothing to host.</p>
+      </div>
+    </div>
+    <p class="src">Checked on {CHECKED} from the projects' READMEs: <a href="https://github.com/onecli/onecli">github.com/onecli/onecli</a> and <a href="https://github.com/Infisical/agent-vault">github.com/Infisical/agent-vault</a>. "{ND}" means the README does not mention it, not that the feature is missing. Corrections are welcome as issues.</p>
+  </div>
+</section>
+
+<style>
+  .table-wrap {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    min-width: 820px;
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+    line-height: 1.5;
+  }
+  thead th {
+    font-size: 15px;
+    font-weight: 650;
+    background: var(--surface-2);
+    position: sticky;
+    top: 0;
+  }
+  thead a {
+    color: var(--text);
+    text-underline-offset: 4px;
+  }
+  .sub {
+    display: block;
+    font: 500 12px var(--mono);
+    color: var(--muted);
+  }
+  tbody th {
+    font-weight: 600;
+    color: var(--text);
+    width: 17%;
+    font-size: 14px;
+  }
+  td {
+    color: var(--text-2);
+    width: 27.6%;
+  }
+  td.us,
+  th.us {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
+  thead th.us {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  }
+  td.us {
+    color: var(--text);
+  }
+  td.nd {
+    color: var(--muted);
+    font-style: italic;
+  }
+  tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+  .fair {
+    display: grid;
+    gap: 16px;
+    margin-top: 20px;
+  }
+  @media (min-width: 820px) {
+    .fair {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  .fair-card {
+    padding: 24px;
+  }
+  .fair-card h3 {
+    font-size: 17px;
+    margin-bottom: 8px;
+  }
+  .fair-card p {
+    color: var(--text-2);
+    font-size: 15px;
+    margin: 0;
+  }
+  .src {
+    margin: 20px 0 0;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .src a {
+    color: var(--text-2);
+    text-underline-offset: 3px;
+  }
+</style>

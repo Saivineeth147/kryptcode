@@ -1,0 +1,79 @@
+---
+const rows = [
+  ['Host with no allow rule', 'Tunnel refused before any TLS', 'deny'],
+  ['Path or method a rule denies', '403, reason policy', 'deny'],
+  ['Placeholder in a body, query, path or header the secret is not allowed in', '403, reason placeholder_not_allowed_here', 'deny'],
+  ['Placeholder sent to a host its secret is not bound to', 'Passed on unchanged (it is worthless) and noted in the audit log. Set unbound_placeholder: deny to refuse it.', 'note'],
+  ['Placeholder over plain HTTP', '403, reason secret_over_plain_http', 'deny'],
+  ['Paths with .., //, or encoded slashes and dots', '400, reason ambiguous_path', 'deny'],
+  ['Host header or TLS name that differs from the tunnel', 'Refused', 'deny'],
+  ['A response it cannot read, on a request that carried a secret', '502, fails closed', 'deny'],
+  ['A redirect to another site', 'Goes back to the agent; the next request is checked like any other', 'note'],
+];
+---
+<section class="section" aria-labelledby="ref-h">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="eyebrow">What it refuses</div>
+      <h2 id="ref-h">When in doubt, the answer is no</h2>
+      <p>The cases that usually slip through a proxy are handled on purpose. This is the same table as in the README.</p>
+    </div>
+    <div class="table-wrap card reveal">
+      <table>
+        <caption class="sr-only">Requests KryptCode refuses and what happens</caption>
+        <thead>
+          <tr><th scope="col">Request</th><th scope="col">Result</th></tr>
+        </thead>
+        <tbody>
+          {rows.map(([req, res, kind]) => (
+            <tr>
+              <td>{req}</td>
+              <td><span class={kind === 'deny' ? 'tag-deny' : 'pill'}>{kind === 'deny' ? 'refused' : 'by design'}</span> <span class="res">{res}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<style>
+  .table-wrap {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+    min-width: 560px;
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 15px 20px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: var(--surface-2);
+  }
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  td:first-child {
+    width: 46%;
+    color: var(--text);
+  }
+  td:last-child {
+    color: var(--text-2);
+  }
+  .res {
+    display: inline;
+    margin-left: 6px;
+  }
+</style>

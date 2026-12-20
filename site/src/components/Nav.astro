@@ -1,0 +1,122 @@
+---
+import Logo from './Logo.astro';
+import { icons } from './icons';
+import { REPO } from '../data/site';
+---
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a href="/" class="brand" aria-label="KryptCode home"><Logo /></a>
+    <nav aria-label="Main" class="links">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="#compare">Compare</a>
+      <a href="#security">Security</a>
+      <a href={`${REPO}/tree/main/docs`}>Docs</a>
+    </nav>
+    <div class="actions">
+      <button class="theme" type="button" aria-label="Switch to light theme" data-theme-toggle>
+        <span class="i-sun" set:html={icons.sun} />
+        <span class="i-moon" set:html={icons.moon} />
+      </button>
+      <a class="gh" href={REPO}>
+        <span set:html={icons.github} />
+        <span class="gh-label">GitHub</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<style>
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    backdrop-filter: saturate(160%) blur(14px);
+    -webkit-backdrop-filter: saturate(160%) blur(14px);
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  }
+  .nav-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 64px;
+    gap: 16px;
+  }
+  .brand {
+    text-decoration: none;
+    border-radius: 8px;
+  }
+  .links {
+    display: none;
+    gap: 4px;
+  }
+  .links a {
+    text-decoration: none;
+    color: var(--text-2);
+    font-size: 14.5px;
+    font-weight: 500;
+    padding: 8px 12px;
+    border-radius: 999px;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+  .links a:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+  @media (min-width: 960px) {
+    .links {
+      display: flex;
+    }
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .theme,
+  .gh {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    min-width: 40px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+    font: 600 14px var(--font);
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+  .theme {
+    padding: 0;
+  }
+  .theme:hover,
+  .gh:hover {
+    border-color: var(--border-strong);
+  }
+  .theme :global(svg),
+  .gh :global(svg) {
+    width: 18px;
+    height: 18px;
+  }
+  .i-moon {
+    display: none;
+  }
+  :global([data-theme='light']) .i-sun {
+    display: none;
+  }
+  :global([data-theme='light']) .i-moon {
+    display: inline;
+  }
+  @media (max-width: 420px) {
+    .gh-label {
+      display: none;
+    }
+  }
+</style>

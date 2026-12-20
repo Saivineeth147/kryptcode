@@ -1,0 +1,180 @@
+---
+import Terminal from './Terminal.astro';
+import { icons } from './icons';
+import { REPO, INSTALL_GO, INSTALL_SRC } from '../data/site';
+const agents = ['Claude Code', 'Codex', 'OpenCode', 'OpenClaw', 'Your own agent'];
+---
+<section class="hero">
+  <div class="grid-bg" aria-hidden="true"></div>
+  <div class="glow" aria-hidden="true"></div>
+  <div class="wrap hero-inner">
+    <a class="badge" href={REPO}>
+      <span class="badge-dot" aria-hidden="true"></span>
+      Open source &middot; Apache-2.0 &middot; one Go binary
+      <span class="badge-arrow" set:html={icons.arrow} />
+    </a>
+    <h1>
+      The secrets and permissions gateway for <span class="accent">AI coding agents</span>
+    </h1>
+    <p class="lede">
+      Your agents hold placeholders, never real keys. KryptCode adds the real key on the way out, only for the hosts you allow, blocks everything else, and writes down every request.
+    </p>
+
+    <div class="install tabs" data-tabs>
+      <div role="tablist" aria-label="Install method">
+        <button role="tab" id="t-go" aria-controls="p-go" aria-selected="true" tabindex="0">go install</button>
+        <button role="tab" id="t-src" aria-controls="p-src" aria-selected="false" tabindex="-1">From source</button>
+      </div>
+      <div role="tabpanel" id="p-go" aria-labelledby="t-go" class="code">
+        <pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre>
+        <button class="copy-btn" type="button" data-copy={INSTALL_GO} aria-label="Copy install command"><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
+      </div>
+      <div role="tabpanel" id="p-src" aria-labelledby="t-src" class="code" hidden>
+        <pre><code><span class="c-prompt">$ </span>git clone {REPO}.git{'\n'}<span class="c-prompt">$ </span>cd kryptcode &amp;&amp; make build</code></pre>
+        <button class="copy-btn" type="button" data-copy={INSTALL_SRC} aria-label="Copy build commands"><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
+      </div>
+      <p class="install-note">Needs Go 1.22 or newer. Prebuilt, checksummed binaries for macOS, Linux and Windows come with the first release.</p>
+    </div>
+
+    <div class="cta">
+      <a class="btn btn-primary" href="#quickstart">Get started <span set:html={icons.arrow} /></a>
+      <a class="btn btn-ghost" href={REPO}><span set:html={icons.star} /> Star on GitHub</a>
+    </div>
+
+    <ul class="agents" aria-label="Works with">
+      <li class="agents-label">Works with</li>
+      {agents.map((a) => <li class="pill">{a}</li>)}
+    </ul>
+  </div>
+
+  <div class="wrap term-wrap">
+    <Terminal />
+  </div>
+</section>
+
+<style>
+  .hero {
+    padding: 72px 0 96px;
+    overflow: hidden;
+  }
+  @media (min-width: 900px) {
+    .hero {
+      padding: 104px 0 120px;
+    }
+  }
+  .glow {
+    position: absolute;
+    left: 50%;
+    top: -280px;
+    width: 1100px;
+    height: 700px;
+    transform: translateX(-50%);
+    background: radial-gradient(closest-side, var(--glow), transparent 70%);
+    pointer-events: none;
+  }
+  .hero-inner {
+    position: relative;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px 6px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    font-size: 13.5px;
+    color: var(--text-2);
+    text-decoration: none;
+    margin-bottom: 28px;
+    transition: border-color 0.15s ease;
+  }
+  .badge:hover {
+    border-color: var(--border-strong);
+  }
+  .badge-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  .badge-arrow :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+  h1 {
+    font-size: clamp(38px, 7vw, 76px);
+    letter-spacing: -0.04em;
+    line-height: 1.02;
+    max-width: 15ch;
+    font-weight: 680;
+  }
+  .accent {
+    background: linear-gradient(100deg, var(--accent) 10%, var(--text) 95%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .lede {
+    margin: 26px auto 0;
+    max-width: 640px;
+    font-size: clamp(17px, 2.1vw, 20px);
+    color: var(--text-2);
+    line-height: 1.55;
+  }
+  .install {
+    width: 100%;
+    max-width: 640px;
+    margin-top: 36px;
+    text-align: left;
+  }
+  .install [role='tablist'] {
+    justify-content: center;
+  }
+  .install .code pre {
+    padding-right: 96px;
+    font-size: 14.2px;
+  }
+  .install-note {
+    margin: 12px 0 0;
+    font-size: 13.5px;
+    color: var(--muted);
+    text-align: center;
+  }
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 28px;
+  }
+  .agents {
+    list-style: none;
+    padding: 0;
+    margin: 36px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+  }
+  .agents-label {
+    font-size: 13px;
+    color: var(--muted);
+    margin-right: 4px;
+  }
+  .agents .pill {
+    font-size: 12.5px;
+    padding: 5px 11px;
+  }
+  .term-wrap {
+    position: relative;
+    margin-top: 64px;
+    max-width: 980px;
+  }
+</style>

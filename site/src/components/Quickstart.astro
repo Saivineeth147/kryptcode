@@ -1,0 +1,214 @@
+---
+import { icons } from './icons';
+import { REPO, INSTALL_GO } from '../data/site';
+
+const agents = [
+  {
+    id: 'claude',
+    name: 'Claude Code',
+    cmd: 'kryptcode exec --agent claude-code -- claude',
+    note: 'Claude Code reads the standard proxy variables and trusts the KryptCode CA through NODE_EXTRA_CA_CERTS. For background agents, put the output of kryptcode env --agent claude-code in the env block of ~/.claude/settings.json.',
+    doc: 'claude-code',
+  },
+  {
+    id: 'codex',
+    name: 'Codex',
+    cmd: 'kryptcode exec --agent codex -- codex',
+    note: 'Codex takes the CA bundle from CODEX_CA_CERTIFICATE. Commands Codex runs in its sandbox inherit the setup, so git, curl and Python go through KryptCode too.',
+    doc: 'codex',
+  },
+  {
+    id: 'opencode',
+    name: 'OpenCode',
+    cmd: 'kryptcode exec --agent opencode -- opencode',
+    note: 'OpenCode reads HTTPS_PROXY and NODE_EXTRA_CA_CERTS. If you run it as a background service, set the variables with opencode service set env.',
+    doc: 'opencode',
+  },
+  {
+    id: 'openclaw',
+    name: 'OpenClaw',
+    cmd: 'eval "$(kryptcode env --agent openclaw)"\nexport OPENCLAW_PROXY_URL="$HTTPS_PROXY"\nopenclaw gateway run',
+    note: 'OpenClaw uses its own proxy setting, so point OPENCLAW_PROXY_URL at KryptCode. NODE_EXTRA_CA_CERTS must be set before Node starts.',
+    doc: 'openclaw',
+  },
+  {
+    id: 'any',
+    name: 'Any other agent',
+    cmd: 'eval "$(kryptcode env --agent my-agent)"\n./my-agent',
+    note: 'Anything that honors HTTPS_PROXY and a CA file works: Node, Python requests, Go, curl, git. Add the agent to the config first; kryptcode env prints the exports.',
+    doc: '',
+  },
+];
+---
+<section class="section" id="quickstart" aria-labelledby="qs-h">
+  <div class="wrap qs">
+    <div class="left">
+      <div class="section-head reveal">
+        <div class="eyebrow">Quick start</div>
+        <h2 id="qs-h">Up and running in four commands</h2>
+        <p>Install, create the local CA and config, start KryptCode with your real secrets in its own environment, then start your agent through it.</p>
+      </div>
+      <ol class="steps reveal">
+        <li>
+          <span class="n">1</span>
+          <div>
+            <h3>Install</h3>
+            <div class="code"><pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre></div>
+          </div>
+        </li>
+        <li>
+          <span class="n">2</span>
+          <div>
+            <h3>Create the CA, agent tokens and config</h3>
+            <div class="code"><pre><code><span class="c-prompt">$ </span>kryptcode init{'\n'}<span class="c-com"># edit ~/.kryptcode/kryptcode.yaml, then check it</span>{'\n'}<span class="c-prompt">$ </span>kryptcode check</code></pre></div>
+          </div>
+        </li>
+        <li>
+          <span class="n">3</span>
+          <div>
+            <h3>Start the gateway with your real secrets</h3>
+            <div class="code"><pre><code><span class="c-prompt">$ </span>GITHUB_TOKEN=ghp_... kryptcode run</code></pre></div>
+            <p class="hint">The real value lives only in KryptCode's environment. Keep this terminal open: <code>ask</code> rules show up here.</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+
+    <div class="right reveal">
+      <h3 class="pick"><span class="n">4</span> Start your agent through it</h3>
+      <div class="tabs" data-tabs>
+        <div role="tablist" aria-label="Agent">
+          {agents.map((a, i) => (
+            <button role="tab" id={`qt-${a.id}`} aria-controls={`qp-${a.id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>{a.name}</button>
+          ))}
+        </div>
+        {agents.map((a, i) => (
+          <div role="tabpanel" id={`qp-${a.id}`} aria-labelledby={`qt-${a.id}`} hidden={i !== 0} class="panel">
+            <div class="code">
+              <pre><code>{a.cmd.split('\n').map((line, j) => (<Fragment><span class="c-prompt">$ </span>{line}{j < a.cmd.split('\n').length - 1 ? '\n' : ''}</Fragment>))}</code></pre>
+              <button class="copy-btn" type="button" data-copy={a.cmd} aria-label={`Copy the ${a.name} command`}><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
+            </div>
+            <p class="note">{a.note}</p>
+            {a.doc && <a class="doc" href={`${REPO}/blob/main/docs/agents/${a.doc}.md`}>{a.name} setup guide</a>}
+          </div>
+        ))}
+      </div>
+      <div class="card config">
+        <div class="config-head"><span>~/.kryptcode/kryptcode.yaml</span><span class="pill">excerpt</span></div>
+        <div class="code"><pre><code><span class="c-key">default</span>: deny                 <span class="c-com"># anything no rule allows is refused</span>
+<span class="c-key">require_agent_auth</span>: true      <span class="c-com"># each agent has its own token</span>
+
+<span class="c-key">secrets</span>:
+  - <span class="c-key">name</span>: github
+    <span class="c-key">from_env</span>: GITHUB_TOKEN
+    <span class="c-key">hosts</span>: [api.github.com, uploads.github.com]
+    <span class="c-key">export_as</span>: [GITHUB_TOKEN, GH_TOKEN]
+
+<span class="c-key">rules</span>:                         <span class="c-com"># first match wins</span>
+  - <span class="c-key">name</span>: github-no-delete
+    <span class="c-key">hosts</span>: [api.github.com]
+    <span class="c-key">methods</span>: [DELETE]
+    <span class="c-key">action</span>: <span class="c-deny">deny</span>
+  - <span class="c-key">name</span>: github
+    <span class="c-key">hosts</span>: [api.github.com, github.com]
+    <span class="c-key">action</span>: allow
+  - <span class="c-key">name</span>: model-apis
+    <span class="c-key">hosts</span>: [api.anthropic.com, api.openai.com]
+    <span class="c-key">action</span>: allow</code></pre></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .qs {
+    display: grid;
+    gap: 40px;
+  }
+  @media (min-width: 1040px) {
+    .qs {
+      grid-template-columns: 1fr 1.08fr;
+      gap: 56px;
+      align-items: start;
+    }
+    .right {
+      position: sticky;
+      top: 90px;
+    }
+  }
+  .steps {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 26px;
+  }
+  .steps li {
+    display: grid;
+    grid-template-columns: 30px 1fr;
+    gap: 14px;
+    min-width: 0;
+  }
+  .steps li > div {
+    min-width: 0;
+  }
+  .n {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 600 13px var(--mono);
+    background: var(--accent-soft);
+    color: var(--accent);
+    flex: none;
+  }
+  h3 {
+    font-size: 17px;
+    margin: 3px 0 10px;
+  }
+  .pick {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .hint,
+  .note {
+    font-size: 14.5px;
+    color: var(--text-2);
+    margin: 10px 0 0;
+  }
+  .panel .code pre {
+    padding-right: 96px;
+  }
+  .doc {
+    display: inline-block;
+    margin-top: 8px;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--accent);
+    text-underline-offset: 4px;
+  }
+  .config {
+    margin-top: 24px;
+    overflow: hidden;
+  }
+  .config-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    font: 500 12.5px var(--mono);
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+  }
+  .config .code {
+    border: 0;
+    border-radius: 0;
+  }
+  .config pre {
+    font-size: 12.8px;
+  }
+</style>

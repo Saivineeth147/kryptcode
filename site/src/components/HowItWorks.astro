@@ -1,0 +1,273 @@
+---
+const steps = [
+  { n: '1', t: 'Check the rule', d: 'Host, path, method and agent. First match wins, anything else is denied.' },
+  { n: '2', t: 'Swap the placeholder', d: 'kcp_github becomes the real token, only for its bound hosts and only in the auth header.' },
+  { n: '3', t: 'Scrub the response', d: 'If the server echoes the key back, it turns back into the placeholder.' },
+  { n: '4', t: 'Write one audit line', d: 'Agent, host, decision, reason and which secrets were used. Never the secret itself.' },
+];
+---
+<section class="section" id="how" aria-labelledby="how-h">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="eyebrow">How it works</div>
+      <h2 id="how-h">A gate between your agents and the internet</h2>
+      <p>Agents send their traffic through KryptCode with the standard <code>HTTPS_PROXY</code> setting and a local certificate authority. No SDK, no code changes. <code>kryptcode exec</code> sets it all up for you.</p>
+    </div>
+
+    <div class="flow reveal" role="img" aria-label="Diagram: the agent holds the placeholder kcp_github and sends requests to KryptCode. KryptCode checks the rule, swaps in the real token, scrubs echoes and writes an audit line. api.github.com is allowed and gets the real token in the Authorization header. paste.example.com has no allow rule and is refused before any TLS.">
+      <div class="node agent">
+        <div class="node-k">Agent</div>
+        <div class="node-t">Claude Code, Codex, OpenCode, OpenClaw</div>
+        <div class="env"><span>GITHUB_TOKEN=</span><b>kcp_github</b></div>
+      </div>
+
+      <div class="link" aria-hidden="true"><span class="dash"></span><span class="lbl">HTTPS_PROXY</span></div>
+
+      <div class="node gate">
+        <div class="node-k">KryptCode <span class="local">on your machine</span></div>
+        <ol>
+          {steps.map((s) => (
+            <li><span class="n">{s.n}</span><div><b>{s.t}</b><span>{s.d}</span></div></li>
+          ))}
+        </ol>
+      </div>
+
+      <div class="out" aria-hidden="true">
+        <div class="dest ok">
+          <span class="link2"><span class="dash"></span></span>
+          <div class="dest-box">
+            <span class="tag-allow">allow</span>
+            <code>api.github.com</code>
+            <small>gets the real token, only in Authorization</small>
+          </div>
+        </div>
+        <div class="dest no">
+          <span class="link2"><span class="dash dash-no"></span></span>
+          <div class="dest-box">
+            <span class="tag-deny">deny</span>
+            <code>paste.example.com</code>
+            <small>no allow rule: refused before TLS</small>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .flow {
+    display: grid;
+    gap: 0;
+    align-items: center;
+    grid-template-columns: 1fr;
+  }
+  @media (min-width: 1000px) {
+    .flow {
+      grid-template-columns: 1fr 96px 1.35fr 1.1fr;
+    }
+  }
+  .node {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 22px;
+    box-shadow: var(--shadow);
+  }
+  .node-k {
+    font-weight: 650;
+    font-size: 17px;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .local {
+    font: 500 11.5px var(--mono);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 1px 8px;
+  }
+  .node-t {
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .env {
+    margin-top: 16px;
+    font: 13px var(--mono);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: var(--text-2);
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .env b {
+    color: var(--accent);
+    font-weight: 500;
+  }
+  .gate {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow);
+  }
+  .gate ol {
+    list-style: none;
+    padding: 0;
+    margin: 16px 0 0;
+    display: grid;
+    gap: 12px;
+  }
+  .gate li {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .gate .n {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 600 12px var(--mono);
+    background: var(--accent-soft);
+    color: var(--accent);
+    margin-top: 1px;
+  }
+  .gate li b {
+    display: block;
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .gate li span {
+    color: var(--text-2);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .link {
+    position: relative;
+    height: 56px;
+    display: flex;
+    justify-content: center;
+  }
+  .link .dash,
+  .link2 .dash {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    transform: translateX(-50%);
+    background-image: linear-gradient(var(--accent) 50%, transparent 50%);
+    background-size: 2px 10px;
+    animation: flowv 1s linear infinite;
+    opacity: 0.8;
+  }
+  .lbl {
+    position: relative;
+    align-self: center;
+    font: 500 11.5px var(--mono);
+    color: var(--muted);
+    background: var(--bg);
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+  }
+  @keyframes flowv {
+    to {
+      background-position: 0 10px;
+    }
+  }
+  @keyframes flowh {
+    to {
+      background-position: 10px 0;
+    }
+  }
+  .out {
+    display: grid;
+    gap: 0;
+  }
+  .dest {
+    display: grid;
+  }
+  .link2 {
+    position: relative;
+    height: 40px;
+  }
+  .dash-no {
+    background-image: linear-gradient(var(--deny) 50%, transparent 50%) !important;
+    opacity: 0.6 !important;
+  }
+  .dest-box {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: grid;
+    gap: 6px;
+    justify-items: start;
+  }
+  .dest-box code {
+    font-size: 14px;
+    border: 0;
+    background: none;
+    padding: 0;
+  }
+  .dest-box small {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .no .dest-box {
+    opacity: 0.85;
+    border-style: dashed;
+  }
+  @media (min-width: 1000px) {
+    .link {
+      height: auto;
+      align-self: stretch;
+    }
+    .link .dash {
+      top: 50%;
+      bottom: auto;
+      left: 0;
+      right: 0;
+      width: auto;
+      height: 2px;
+      transform: translateY(-50%);
+      background-image: linear-gradient(90deg, var(--accent) 50%, transparent 50%);
+      background-size: 10px 2px;
+      animation-name: flowh;
+    }
+    .lbl {
+      transform: translateY(-22px);
+    }
+    .out {
+      gap: 18px;
+    }
+    .dest {
+      grid-template-columns: 44px 1fr;
+      align-items: center;
+    }
+    .link2 {
+      height: 2px;
+    }
+    .link2 .dash {
+      top: 0;
+      bottom: auto;
+      left: 0;
+      right: 0;
+      width: auto;
+      height: 2px;
+      transform: none;
+      background-image: linear-gradient(90deg, var(--accent) 50%, transparent 50%);
+      background-size: 10px 2px;
+      animation-name: flowh;
+    }
+    .dash-no {
+      background-image: linear-gradient(90deg, var(--deny) 50%, transparent 50%) !important;
+    }
+  }
+</style>

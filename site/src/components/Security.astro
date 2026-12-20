@@ -1,0 +1,122 @@
+---
+import { icons } from './icons';
+import { REPO } from '../data/site';
+const does = [
+  'An agent that follows an injected instruction only ever has a placeholder to send.',
+  'A placeholder sent anywhere other than its bound hosts, or outside its allowed headers, is never swapped.',
+  'At a bound host, the real secret goes only into the headers you allow, so it cannot be stored in content there.',
+  'Keys a server echoes back are replaced before the agent sees them.',
+  'MCP tool calls you did not allow never reach the server.',
+  'Unknown hosts are refused, which closes most ways out that do not involve secrets at all.',
+];
+const doesnt = [
+  ['It is not a sandbox.', 'An agent with a full shell running as your user can ignore HTTPS_PROXY and read KryptCode\u2019s files. For hard isolation, run KryptCode as a separate OS user or in a container, and let the agent out only through it.'],
+  ['Data can still go to allowed hosts.', 'If an agent can write to a repo or a paste site you allowed, it can send your code there. Narrow rules with paths and methods.'],
+  ['Unusual encodings are not scrubbed.', 'A server that returns a key base64-encoded, hashed or split across fields gets past the response check.'],
+  ['WebSocket frames are not read.', 'The upgrade request is checked; the frames after it pass through.'],
+  ['Local MCP servers are not seen.', 'Servers that run as a subprocess over stdin and stdout never touch the network.'],
+  ['Rules match names, not addresses.', 'An allowed host name that resolves to a private address will be reached.'],
+];
+---
+<section class="section" id="security" aria-labelledby="sec-h">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="eyebrow">Security model</div>
+      <h2 id="sec-h">What it protects, and what it does not</h2>
+      <p>A security tool should say where it stops. This is the short version of the threat model.</p>
+    </div>
+    <div class="cols">
+      <div class="card col reveal">
+        <h3><span class="ic ok" set:html={icons.shield} /> Protects against</h3>
+        <ul>{does.map((d) => <li>{d}</li>)}</ul>
+      </div>
+      <div class="card col reveal">
+        <h3><span class="ic warn" set:html={icons.alert} /> Does not do (yet)</h3>
+        <ul class="limits">{doesnt.map(([t, d]) => <li><b>{t}</b> {d}</li>)}</ul>
+      </div>
+    </div>
+    <div class="links reveal">
+      <a class="btn btn-ghost" href={`${REPO}/blob/main/docs/THREAT_MODEL.md`}>Read the threat model</a>
+      <a class="btn btn-ghost" href={`${REPO}/blob/main/docs/TESTING.md`}>How it is tested</a>
+      <a class="btn btn-ghost" href={`${REPO}/blob/main/SECURITY.md`}>Report a vulnerability</a>
+    </div>
+  </div>
+</section>
+
+<style>
+  .cols {
+    display: grid;
+    gap: 16px;
+  }
+  @media (min-width: 900px) {
+    .cols {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  .col {
+    padding: 28px;
+  }
+  h3 {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 19px;
+    margin-bottom: 18px;
+  }
+  .ic {
+    display: inline-flex;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    align-items: center;
+    justify-content: center;
+  }
+  .ic :global(svg) {
+    width: 20px;
+    height: 20px;
+  }
+  .ok {
+    background: var(--accent-soft);
+    color: var(--allow);
+  }
+  .warn {
+    background: color-mix(in srgb, var(--ask) 14%, transparent);
+    color: var(--ask);
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 12px;
+  }
+  li {
+    position: relative;
+    padding-left: 22px;
+    color: var(--text-2);
+    font-size: 15.5px;
+  }
+  li::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 0.62em;
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    background: var(--allow);
+  }
+  .limits li::before {
+    background: var(--ask);
+  }
+  li b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 24px;
+  }
+</style>

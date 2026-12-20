@@ -1,0 +1,24 @@
+---
+import Base from '../layouts/Base.astro';
+import Nav from '../components/Nav.astro';
+---
+<Base title="Page not found | KryptCode" description="This page does not exist." path="/404">
+  <Nav />
+  <main id="main" class="wrap nf">
+    <p class="code-404">403 <span>reason: host_not_allowed</span></p>
+    <h1>This page is not on the allow list</h1>
+    <p>It may have moved, or it never existed.</p>
+    <a class="btn btn-primary" href="/">Back to the home page</a>
+  </main>
+</Base>
+<style>
+  .nf { padding: 120px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; }
+  .code-404 { font: 500 14px var(--mono); color: var(--deny); margin-bottom: 18px; }
+  .code-404 span { color: var(--muted); margin-left: 8px; }
+  h1 { font-size: clamp(30px, 5vw, 48px); margin-bottom: 14px; }
+  p { color: var(--text-2); }
+</style>
+<script>
+  import { init } from '../scripts/site';
+  init();
+</script>

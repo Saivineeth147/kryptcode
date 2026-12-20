@@ -1,0 +1,134 @@
+---
+import { icons } from './icons';
+import { REPO } from '../data/site';
+const features = [
+  {
+    icon: icons.key,
+    title: 'Placeholders, not keys',
+    body: 'The agent gets kcp_github. The real token goes only to the hosts that secret is bound to, and only in the auth headers you allow, so it cannot be written into a gist body on a host it is allowed to reach.',
+    code: 'secrets:\n  - name: github\n    from_env: GITHUB_TOKEN\n    hosts: [api.github.com]\n    export_as: [GITHUB_TOKEN]',
+  },
+  {
+    icon: icons.mirror,
+    title: 'Echoes are scrubbed',
+    body: 'Error pages, debug endpoints and redirect URLs sometimes repeat your key. KryptCode turns it back into the placeholder in headers, bodies, gzip, streamed events and trailers before the agent reads it.',
+    code: '"Authorization": "Bearer kcp_echo"\n# the server received the real value',
+  },
+  {
+    icon: icons.sliders,
+    title: 'Allow, ask or deny',
+    body: 'Rules per host, path, method and agent. Default deny. An ask rule holds the request until you answer in the terminal running KryptCode: allow once, always for this run, or no.',
+    code: 'rules:\n  - name: github-no-delete\n    hosts: [api.github.com]\n    methods: [DELETE]\n    action: deny',
+  },
+  {
+    icon: icons.token,
+    title: 'OAuth without refresh tokens in the agent',
+    body: 'kryptcode login github keeps the refresh token in KryptCode. Each agent gets short-lived access tokens, with narrower scopes where the provider allows it and DPoP-bound where the provider supports it.',
+    code: '$ kryptcode login github\n# opens your browser, PKCE + state checked\n# the refresh token stays in ~/.kryptcode',
+  },
+  {
+    icon: icons.plug,
+    title: 'Rules per MCP tool',
+    body: 'Allow, ask or deny each tool on remote MCP servers, per agent. Denied calls never reach the server and are hidden from the tool list. KryptCode can also sign in to MCP servers that use OAuth.',
+    code: 'mcp:\n  - name: notion\n    url: https://mcp.notion.com/mcp\n    tools:\n      - match: ["notion-create-*"]\n        action: ask',
+  },
+  {
+    icon: icons.log,
+    title: 'One audit log',
+    body: 'Every decision, from every agent, in one JSON lines file: what was called, what was refused and why, and which secrets were used. Tests check that no form of any secret ever lands in it.',
+    code: '{"agent":"claude-code","host":"api.github.com",\n "decision":"deny","reason":"policy",\n "rule":"github-no-delete"}',
+  },
+];
+---
+<section class="section" id="features" aria-labelledby="features-h">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <div class="eyebrow">Features</div>
+      <h2 id="features-h">Strict by default, one binary to run</h2>
+      <p>No server, database or dashboard. KryptCode is a single static Go binary with one YAML file, and it refuses anything it is not sure about.</p>
+    </div>
+    <div class="grid">
+      {features.map((f) => (
+        <article class="card feat reveal">
+          <div class="head">
+            <span class="ic" set:html={f.icon} />
+            <h3>{f.title}</h3>
+          </div>
+          <p>{f.body}</p>
+          <div class="code"><pre><code>{f.code}</code></pre></div>
+        </article>
+      ))}
+    </div>
+    <p class="more reveal"><a href={`${REPO}/blob/main/docs/ARCHITECTURE.md`}>Read how a request flows through KryptCode</a></p>
+  </div>
+</section>
+
+<style>
+  .grid {
+    display: grid;
+    gap: 16px;
+  }
+  @media (min-width: 760px) {
+    .grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+  @media (min-width: 1080px) {
+    .grid {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+  .feat {
+    padding: 26px;
+    display: flex;
+    flex-direction: column;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+  .feat:hover {
+    border-color: var(--border-strong);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .ic {
+    flex: none;
+    display: inline-flex;
+    width: 38px;
+    height: 38px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .ic :global(svg) {
+    width: 20px;
+    height: 20px;
+  }
+  h3 {
+    font-size: 18px;
+  }
+  p {
+    color: var(--text-2);
+    font-size: 15.5px;
+    margin: 0 0 18px;
+  }
+  .code {
+    margin-top: auto;
+  }
+  .code pre {
+    font-size: 12.8px;
+    padding: 14px 16px;
+  }
+  .more {
+    margin: 28px 0 0;
+  }
+  .more a {
+    color: var(--accent);
+    font-weight: 600;
+    text-underline-offset: 4px;
+  }
+</style>

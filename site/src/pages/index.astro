@@ -1,0 +1,38 @@
+---
+import Base from '../layouts/Base.astro';
+import Nav from '../components/Nav.astro';
+import Hero from '../components/Hero.astro';
+import Problem from '../components/Problem.astro';
+import HowItWorks from '../components/HowItWorks.astro';
+import Features from '../components/Features.astro';
+import Refusals from '../components/Refusals.astro';
+import Quickstart from '../components/Quickstart.astro';
+import Compare from '../components/Compare.astro';
+import Security from '../components/Security.astro';
+import FAQ from '../components/FAQ.astro';
+import Footer from '../components/Footer.astro';
+---
+<Base
+  title="KryptCode: the secrets and permissions gateway for AI coding agents"
+  description="Open-source local gateway for Claude Code, Codex, OpenCode and other agents. Agents hold placeholders, real keys are added only for the hosts you allow, echoes are scrubbed, and every request is logged."
+>
+  <div id="top"></div>
+  <Nav />
+  <main id="main">
+    <Hero />
+    <Problem />
+    <HowItWorks />
+    <Features />
+    <Refusals />
+    <Quickstart />
+    <Compare />
+    <Security />
+    <FAQ />
+  </main>
+  <Footer />
+</Base>
+
+<script>
+  import { init } from '../scripts/site';
+  init();
+</script>

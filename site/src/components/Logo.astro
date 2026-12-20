@@ -1,0 +1,20 @@
+---
+interface Props { size?: number; label?: boolean }
+const { size = 28, label = true } = Astro.props;
+---
+<span class="logo">
+  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+    <rect width="32" height="32" rx="8.5" fill="var(--accent)" />
+    <g fill="none" stroke="var(--accent-ink)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.5 8v16" />
+      <path d="M11.5 16.5 20.5 24" />
+      <path d="M11.5 15.5 18.2 9.4" />
+    </g>
+    <circle cx="21.4" cy="8.6" r="2.6" fill="none" stroke="var(--accent-ink)" stroke-width="2.4" />
+  </svg>
+  {label && <span class="logo-text">KryptCode</span>}
+</span>
+<style>
+  .logo { display: inline-flex; align-items: center; gap: 10px; }
+  .logo-text { font-weight: 680; font-size: 18px; letter-spacing: -0.02em; }
+</style>
