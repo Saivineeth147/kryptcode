@@ -120,7 +120,11 @@ func (s *Server) mcpDeny(w http.ResponseWriter, ev *audit.Event, single bool, c 
 		"needs_approval":             "needs approval, and no approver is running",
 		"not_approved":               "was not approved",
 		"arguments_too_long_to_show": "has arguments too long to show for approval",
+		"shutting_down":              "was not approved before KryptCode stopped",
 	}[reason]
+	if why == "" {
+		why = "was refused (" + reason + ")"
+	}
 	text := fmt.Sprintf("KryptCode blocked this call: tool %q %s. Ask the user to change the policy if this tool is needed.", clip(c.Tool, 128), why)
 	body, _ := json.Marshal(map[string]any{ // plain values; cannot fail
 		"jsonrpc": "2.0",

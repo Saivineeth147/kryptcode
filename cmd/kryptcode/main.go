@@ -708,6 +708,8 @@ var bypassVars = map[string]bool{
 	"yarn_proxy": true, "yarn_https_proxy": true, "yarn_http_proxy": true,
 	"global_agent_http_proxy": true, "global_agent_https_proxy": true, "global_agent_no_proxy": true,
 	"socks_proxy": true, "socks5_proxy": true,
+	"pip_proxy": true, "cargo_http_proxy": true, "bundle_http_proxy": true, "bundle_https_proxy": true,
+	"git_proxy_command": true,
 }
 
 // dropped is a variable kept from the agent, and why (never its value).
@@ -792,8 +794,31 @@ func cmdExec(args []string) error {
 		}
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	signal.Ignore(os.Interrupt) // the child gets Ctrl-C from the terminal
-	if err := cmd.Run(); err != nil {
+	// Catch (not ignore) these signals: an ignored signal stays ignored in
+	// the child, while a caught one is reset to its default there. Ctrl-C
+	// reaches the agent from the terminal, as it shares the process group;
+	// SIGTERM and SIGHUP sent to exec alone are passed on to the agent.
+	sigs := make(chan os.Signal, 4)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sigs)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case sig := <-sigs:
+				if sig != os.Interrupt {
+					_ = cmd.Process.Signal(sig) // the agent may already be gone
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+	if err := cmd.Wait(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			return exitError(ee.ExitCode())

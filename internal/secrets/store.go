@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -137,6 +138,18 @@ func Variants(v []byte) [][]byte {
 	}
 	add(uEscapePunct(raw, false))
 	add(uEscapePunct(raw, true))
+	// Other percent-encoders: every byte (upper and lower case hex), all
+	// but unreserved characters and '/' (Python's quote), and JavaScript's
+	// encodeURI.
+	for _, lower := range []bool{false, true} {
+		add(percentAll(v, "", lower, true))
+		add(percentAll(v, "-._~/", lower, false))
+		add(percentAll(v, "-._~!*'();,/?:@&=+$#", lower, false))
+	}
+	// HTML entities, as in an error page that reflects its input: Go's
+	// html.EscapeString and Python's html.escape.
+	add(html.EscapeString(raw))
+	add(strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#x27;").Replace(raw))
 	add(hex.EncodeToString(v))
 	add(strings.ToUpper(hex.EncodeToString(v)))
 	for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
@@ -163,6 +176,26 @@ func jsonForms(raw string) []string {
 		out = append(out, strings.Trim(strings.TrimSpace(b.String()), `"`))
 	}
 	return out
+}
+
+// percentAll percent-encodes the bytes of v: with every set, all of them;
+// otherwise all but ASCII letters, digits and the characters in keep.
+func percentAll(v []byte, keep string, lower, every bool) string {
+	digits := "0123456789ABCDEF"
+	if lower {
+		digits = "0123456789abcdef"
+	}
+	var b strings.Builder
+	for _, c := range v {
+		if !every && c < 0x80 && (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte(keep, c) >= 0) {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteByte(digits[c>>4])
+		b.WriteByte(digits[c&15])
+	}
+	return b.String()
 }
 
 // lowerPercent writes the hex digits of %XX escapes in lower case.

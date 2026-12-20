@@ -48,6 +48,30 @@ type Server struct {
 	stop     context.Context
 	stopNow  context.CancelFunc
 	inflight inflight
+	grace    time.Duration // ShutdownGrace, shorter in tests
+
+	tunnelsMu sync.Mutex
+	tunnels   map[net.Conn]bool // open CONNECT tunnels, closed at the end of the grace time
+}
+
+func (s *Server) trackTunnel(c net.Conn, open bool) {
+	s.tunnelsMu.Lock()
+	defer s.tunnelsMu.Unlock()
+	if open {
+		s.tunnels[c] = true
+	} else {
+		delete(s.tunnels, c)
+	}
+}
+
+// closeTunnels cuts every open tunnel, so the requests still running in
+// them end (and write their audit lines) before the process exits.
+func (s *Server) closeTunnels() {
+	s.tunnelsMu.Lock()
+	defer s.tunnelsMu.Unlock()
+	for c := range s.tunnels {
+		_ = c.Close()
+	}
 }
 
 // inflight counts requests being handled, including those inside CONNECT
@@ -115,6 +139,8 @@ func New(o Options) *Server {
 	}
 	s.selfAddrs = map[string]bool{}
 	s.stop, s.stopNow = context.WithCancel(context.Background())
+	s.grace = ShutdownGrace
+	s.tunnels = map[net.Conn]bool{}
 	return s
 }
 
@@ -348,6 +374,8 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 	} else {
 		tgt.scheme = "http"
 	}
+	s.trackTunnel(inner, true)
+	defer s.trackTunnel(inner, false)
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.handleRequest(w, r, tgt, agent)
@@ -392,7 +420,7 @@ func (s *Server) ListenAndServe(ctx context.Context, ln net.Listener) error {
 	go func() {
 		defer close(done)
 		<-ctx.Done()
-		deadline := time.Now().Add(ShutdownGrace)
+		deadline := time.Now().Add(s.grace)
 		s.stopNow()
 		idle := s.inflight.close()
 		sctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
@@ -402,8 +430,18 @@ func (s *Server) ListenAndServe(ctx context.Context, ln net.Listener) error {
 		}
 		select {
 		case <-idle:
+			return
 		case <-sctx.Done():
-			s.logf("shutting down with requests still open")
+		}
+		// Out of time: cut what is left, and give the cut requests a moment
+		// to write their audit lines.
+		_ = srv.Close()
+		s.closeTunnels()
+		select {
+		case <-idle:
+			s.logf("requests still open at the end of the grace time were cut off")
+		case <-time.After(time.Second):
+			s.logf("requests still open at the end of the grace time were cut off; some may be missing from the audit log")
 		}
 	}()
 	err := srv.Serve(ln)

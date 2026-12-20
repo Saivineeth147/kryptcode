@@ -167,6 +167,20 @@ func ValidMethod(m string) bool {
 	return true
 }
 
+// Stricter returns the stricter of two decisions: deny before ask before
+// allow. On a tie, a is kept.
+func Stricter(a, b Decision) Decision {
+	rank := map[Action]int{Deny: 2, Ask: 1, Allow: 0}
+	if rank[b.Action] > rank[a.Action] {
+		return b
+	}
+	return a
+}
+
+// OverrideHeaders are headers many servers and frameworks read as the real
+// method of a POST (Google APIs, Rails, Express, Laravel, Spring).
+var OverrideHeaders = []string{"X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override"}
+
 // Decide applies the policy to one request.
 func (p *Policy) Decide(req Request) Decision {
 	loose := Loosen(req.Path)

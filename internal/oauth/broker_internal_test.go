@@ -56,3 +56,39 @@ func TestRefusedStoredTokenRereadsGrant(t *testing.T) {
 		t.Fatal("re-read of an unchanged grant")
 	}
 }
+
+func TestAuthParam(t *testing.T) {
+	const u = "https://mcp.example/.well-known/oauth-protected-resource"
+	for _, c := range []struct{ h, want string }{
+		{`Bearer resource_metadata="` + u + `"`, u},
+		{`Bearer realm="x", resource_metadata="` + u + `", error="invalid_token"`, u},
+		{`Bearer RESOURCE_Metadata="` + u + `"`, u},
+		{`Bearer resource_metadata = "` + u + `"`, u},
+		{`Bearer resource_metadata=` + u + `, error=x`, u},
+		{`Basic realm="a, resource_metadata=\"https://evil.example/\"", Bearer resource_metadata="` + u + `"`, u},
+		{`Bearer realm="İİİİ", resource_metadata="` + u + `"`, u},
+		{`Bearer xresource_metadata="https://evil.example/"`, ""},
+		{`Bearer error_description="resource_metadata=https://evil.example/"`, ""},
+		{`Bearer resource_metadata="unterminated`, ""},
+		{`Negotiate abc123==, Bearer resource_metadata="` + u + `"`, u},
+		{"\xa6resourCe_metAdAtA=", ""},
+		{"resource_metadata=", ""},
+		{``, ""},
+	} {
+		if got := authParam(c.h, "resource_metadata"); got != c.want {
+			t.Errorf("authParam(%q) = %q, want %q", c.h, got, c.want)
+		}
+	}
+}
+
+func FuzzAuthParam(f *testing.F) {
+	f.Add(`Bearer resource_metadata="https://a.example/x", error="x"`)
+	f.Add("\xa6resourCe_metAdAtA=") // crashed the earlier parser
+	f.Add(`Bearer realm="İİİİ", resource_metadata="https://a.example/"`)
+	f.Fuzz(func(t *testing.T, h string) {
+		v := authParam(h, "resource_metadata")
+		if len(v) > len(h) {
+			t.Fatalf("value longer than the header: %q from %q", v, h)
+		}
+	})
+}

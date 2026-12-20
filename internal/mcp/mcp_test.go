@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"math/rand"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -36,6 +38,20 @@ func TestParse(t *testing.T) {
 		{
 			`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"\u006eame":"del"}}`,
 			[]Call{{Method: "tools/call", Tool: "del", ID: "1"}},
+		},
+		// What agents send: a nested object followed by more keys, at
+		// several depths, and _meta after the arguments.
+		{
+			`{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"echo","arguments":{"message":"m"},"_meta":{"progressToken":3}}}`,
+			[]Call{{Method: "tools/call", Tool: "echo", ID: "20", Args: `{"message":"m"}`}},
+		},
+		{
+			`{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"_meta":{"a":{"b":[]},"c":[{},{"d":1}],"e":"x"},"name":"echo","arguments":{"o":{"p":{}},"q":[[1],[2]],"r":null}}}`,
+			[]Call{{Method: "tools/call", Tool: "echo", ID: "21", Args: `{"o":{"p":{}},"q":[[1],[2]],"r":null}`}},
+		},
+		{
+			`{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"echo","arguments":{"k":"v","nested":{"k":"v"}}}}`,
+			[]Call{{Method: "tools/call", Tool: "echo", ID: "22", Args: `{"k":"v","nested":{"k":"v"}}`}},
 		},
 		// The same key in separate objects is fine.
 		{
@@ -98,6 +114,8 @@ func TestParse(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"o":{"deep":[{"k":1,"\u212a":2}]}}}}`,
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"cmd":"ls","\u0063md":"rm -rf ~"}}}`,
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","_meta":{"a":1,"A":2}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"o":{"z":1},"p":2,"o":3}}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"x","arguments":{"a":[{"k":1}],"b":{},"B":1}}}`,
 	}
 	for _, b := range badBodies {
 		if got, err := Parse([]byte(b)); err == nil {
@@ -330,4 +348,43 @@ func FuzzParse(f *testing.F) {
 			}
 		}
 	})
+}
+
+// Any JSON that encoding/json writes from a map has unique keys, so every
+// such tool call, however nested, must be accepted.
+func TestParseAcceptsRandomNestedArguments(t *testing.T) {
+	rng := rand.New(rand.NewSource(3))
+	var gen func(depth int) any
+	gen = func(depth int) any {
+		switch n := rng.Intn(6); {
+		case depth > 3 || n == 0:
+			return rng.Intn(100)
+		case n == 1:
+			return "s"
+		case n == 2:
+			return nil
+		case n == 3:
+			arr := make([]any, rng.Intn(4))
+			for i := range arr {
+				arr[i] = gen(depth + 1)
+			}
+			return arr
+		default:
+			m := map[string]any{}
+			for i := rng.Intn(5); i > 0; i-- {
+				m[fmt.Sprintf("k%d", rng.Intn(50))] = gen(depth + 1)
+			}
+			return m
+		}
+	}
+	for i := 0; i < 3000; i++ {
+		params := map[string]any{"name": "t", "arguments": gen(0), "_meta": gen(0)}
+		b, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Parse(b); err != nil {
+			t.Fatalf("refused %s: %v", b, err)
+		}
+	}
 }

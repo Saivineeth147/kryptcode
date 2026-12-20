@@ -366,6 +366,22 @@ func (h *harness) upstreamMux() http.Handler {
 		}
 		io.WriteString(w, "\n\ndata: done\n\n")
 	})
+	mux.HandleFunc("/cut", func(w http.ResponseWriter, r *http.Request) {
+		h.record(r, nil)
+		w.Header().Set("Content-Length", "100")
+		io.WriteString(w, "part")
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler) // drop the connection midway
+	})
+	mux.HandleFunc("/very-slow", func(w http.ResponseWriter, r *http.Request) {
+		h.record(r, nil)
+		io.WriteString(w, "start ")
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(20 * time.Second):
+		}
+	})
 	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
 		h.record(r, nil)
 		time.Sleep(time.Second)

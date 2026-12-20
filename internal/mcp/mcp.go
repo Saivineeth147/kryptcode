@@ -261,12 +261,11 @@ func object(raw []byte) (map[string]json.RawMessage, error) {
 func uniqueKeys(raw []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	type frame struct {
-		obj    bool
-		folded map[string]bool
-		key    bool // next string token in an object is a key
-	}
-	var stack []*frame
+	// One entry per open object or array: the folded keys seen so far for
+	// an object, nil for an array. expectKey is true when the next token of
+	// the innermost object is a key (or its closing brace).
+	var stack []map[string]bool
+	expectKey := false
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -275,33 +274,31 @@ func uniqueKeys(raw []byte) error {
 		if err != nil {
 			return bad("%v", err)
 		}
-		var top *frame
-		if len(stack) > 0 {
-			top = stack[len(stack)-1]
-		}
-		if top != nil && top.obj && top.key {
-			k, _ := tok.(string) // keys are strings
+		inObj := len(stack) > 0 && stack[len(stack)-1] != nil
+		if k, isKey := tok.(string); isKey && inObj && expectKey {
 			f := foldKey(k)
-			if top.folded[f] {
+			if stack[len(stack)-1][f] {
 				return bad("arguments repeat key %q (or a key that differs only in case)", k)
 			}
-			top.folded[f] = true
-			top.key = false
+			stack[len(stack)-1][f] = true
+			expectKey = false
 			continue
 		}
 		switch tok {
 		case json.Delim('{'):
-			stack = append(stack, &frame{obj: true, folded: map[string]bool{}, key: true})
+			stack = append(stack, map[string]bool{})
+			expectKey = true
 			continue
 		case json.Delim('['):
-			stack = append(stack, &frame{})
+			stack = append(stack, nil)
+			expectKey = false
 			continue
 		case json.Delim('}'), json.Delim(']'):
 			stack = stack[:len(stack)-1]
 		}
-		if len(stack) > 0 && stack[len(stack)-1].obj {
-			stack[len(stack)-1].key = true // a value ended; a key comes next
-		}
+		// A value (scalar or a closed object or array) ended: in an object,
+		// a key comes next.
+		expectKey = len(stack) > 0 && stack[len(stack)-1] != nil
 	}
 }
 

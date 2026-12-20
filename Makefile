@@ -19,7 +19,8 @@ FUZZ_TARGETS := \
 	./internal/secrets:FuzzReader \
 	./internal/policy:FuzzSplitHostPort \
 	./internal/policy:FuzzCleanPath \
-	./internal/mcp:FuzzParse
+	./internal/mcp:FuzzParse \
+	./internal/oauth:FuzzAuthParam
 
 .PHONY: help
 help: ## Show the targets

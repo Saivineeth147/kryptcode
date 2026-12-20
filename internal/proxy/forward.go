@@ -252,6 +252,24 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	fullURL := tgt.scheme + "://" + tgt.authority() + r.URL.EscapedPath()
 	rc := &RequestContext{Agent: agent, Scheme: tgt.scheme, Host: tgt.host, Port: tgt.port, Method: r.Method, Path: cleaned, URL: fullURL, Event: ev}
 	d := s.cfg.Policy.Decide(policy.Request{Agent: agent, Method: r.Method, Host: tgt.host, Port: tgt.port, Path: cleaned})
+	// A method override (header or _method parameter) can make the server
+	// run another method: the rules must hold for that method too.
+	var overrides []string
+	for _, h := range policy.OverrideHeaders {
+		overrides = append(overrides, r.Header.Values(h)...)
+	}
+	overrides = append(overrides, r.URL.Query()["_method"]...)
+	for _, o := range overrides {
+		for _, m := range strings.Split(o, ",") {
+			m = strings.ToUpper(strings.TrimSpace(m))
+			if !policy.ValidMethod(m) {
+				s.deny(w, ev, http.StatusBadRequest, "bad_method", "")
+				return
+			}
+			ev.Notes = append(ev.Notes, "method_override:"+m)
+			d = policy.Stricter(d, s.cfg.Policy.Decide(policy.Request{Agent: agent, Method: m, Host: tgt.host, Port: tgt.port, Path: cleaned}))
+		}
+	}
 	ev.Rule = d.Rule
 	switch d.Action {
 	case policy.Deny:
@@ -535,8 +553,28 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		},
 	}
 	rec := &recorder{ResponseWriter: w}
-	rp.ServeHTTP(rec, r)
-
+	// ReverseProxy aborts the handler with a panic when the response is cut
+	// off midway (upstream or agent gone, or shutdown). Write the audit
+	// line first, then abort as it would have.
+	aborted := false
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				if p != http.ErrAbortHandler { //nolint:errorlint // ReverseProxy panics with this exact value
+					panic(p)
+				}
+				aborted = true
+			}
+		}()
+		rp.ServeHTTP(rec, r)
+	}()
+	if aborted {
+		defer panic(http.ErrAbortHandler)
+		ev.Notes = append(ev.Notes, "response_cut_off")
+	}
+	if s.stop.Err() != nil && r.Context().Err() != nil {
+		ev.Notes = append(ev.Notes, "cut_off_at_shutdown")
+	}
 	if ev.Decision == "" {
 		ev.Decision = "allow"
 	}

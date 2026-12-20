@@ -327,9 +327,9 @@ func TestMCPAskShowsWholeArguments(t *testing.T) {
 	}
 	mu.Unlock()
 	huge := `{"text":"` + strings.Repeat("a", maxShownArgs) + `","path":"/etc/passwd"}`
-	resp, _ := call(2, huge)
-	if resp.Header.Get("X-KryptCode-Reason") != "arguments_too_long_to_show" {
-		t.Fatalf("huge arguments: %q", resp.Header.Get("X-KryptCode-Reason"))
+	resp, body := call(2, huge)
+	if resp.Header.Get("X-KryptCode-Reason") != "arguments_too_long_to_show" || !strings.Contains(body, "too long to show") {
+		t.Fatalf("huge arguments: %q %s", resp.Header.Get("X-KryptCode-Reason"), body)
 	}
 	resp, _ = call(3, `{"path":"README.md","path":"/home/u/.ssh/id_ed25519"}`)
 	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("X-KryptCode-Reason") != "mcp_bad_message" {

@@ -239,6 +239,12 @@ func TestEscapedSecretFormsAreScrubbed(t *testing.T) {
 		"json all \\u00xx":        `"s3cr3t\u002fwith\u002bchars\u0026\u003d\u003f\u003cx\u003e\u0022q\u005c"`,
 		"json all \\u00XX":        `"s3cr3t\u002Fwith\u002Bchars\u0026\u003D\u003F\u003Cx\u003E\u0022q\u005C"`,
 		"plain still":             string(secret),
+		"html entities":           "<p>s3cr3t/with+chars&amp;=?&lt;x&gt;&#34;q\\</p>",
+		"html entities, python":   "s3cr3t/with+chars&amp;=?&lt;x&gt;&quot;q\\",
+		"every byte %XX":          "%73%33%63%72%33%74%2F%77%69%74%68%2B%63%68%61%72%73%26%3D%3F%3C%78%3E%22%71%5C",
+		"every byte %xx":          "%73%33%63%72%33%74%2f%77%69%74%68%2b%63%68%61%72%73%26%3d%3f%3c%78%3e%22%71%5c",
+		"python quote()":          "s3cr3t/with%2Bchars%26%3D%3F%3Cx%3E%22q%5C",
+		"js encodeURI":            "s3cr3t/with+chars&=?%3Cx%3E%22q%5C",
 		"query upper still works": url.QueryEscape(string(secret)),
 	} {
 		if len(r.Contains([]byte(text))) == 0 {

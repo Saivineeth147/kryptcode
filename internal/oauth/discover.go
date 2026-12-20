@@ -210,23 +210,80 @@ func metadataFromChallenge(ctx context.Context, hc *http.Client, resource string
 	return ""
 }
 
-// authParam reads one parameter of a WWW-Authenticate challenge.
+// authParam reads one parameter of a WWW-Authenticate header (RFC 9110
+// section 11.6.1): auth-params are token = token or quoted-string, names
+// compared without regard to ASCII case. Scheme names and token68 values
+// are skipped. Malformed input gives "", never a panic.
 func authParam(h, name string) string {
-	i := strings.Index(strings.ToLower(h), name+"=")
-	if i < 0 {
-		return ""
-	}
-	v := h[i+len(name)+1:]
-	if strings.HasPrefix(v, `"`) {
-		if end := strings.Index(v[1:], `"`); end >= 0 {
-			return v[1 : end+1]
+	i := 0
+	for i < len(h) {
+		for i < len(h) && (h[i] == ' ' || h[i] == '\t' || h[i] == ',') {
+			i++
 		}
-		return ""
+		start := i
+		for i < len(h) && isTokenChar(h[i]) {
+			i++
+		}
+		tok := h[start:i]
+		if tok == "" {
+			i++ // a stray character: skip it
+			continue
+		}
+		j := i
+		for j < len(h) && (h[j] == ' ' || h[j] == '\t') {
+			j++
+		}
+		if j >= len(h) || h[j] != '=' {
+			continue // a scheme name or token68
+		}
+		j++
+		for j < len(h) && (h[j] == ' ' || h[j] == '\t') {
+			j++
+		}
+		var val string
+		if j < len(h) && h[j] == '"' {
+			var b strings.Builder
+			closed := false
+			for j++; j < len(h); j++ {
+				c := h[j]
+				if c == '\\' && j+1 < len(h) {
+					j++
+					b.WriteByte(h[j])
+					continue
+				}
+				if c == '"' {
+					closed = true
+					j++
+					break
+				}
+				b.WriteByte(c)
+			}
+			if !closed {
+				return ""
+			}
+			val = b.String()
+		} else {
+			k := j
+			for j < len(h) && h[j] != ',' && h[j] != ' ' && h[j] != '\t' {
+				j++
+			}
+			val = h[k:j]
+		}
+		i = j
+		if strings.EqualFold(tok, name) {
+			return val
+		}
 	}
-	if end := strings.IndexAny(v, ", "); end >= 0 {
-		v = v[:end]
+	return ""
+}
+
+// isTokenChar reports whether c may appear in an RFC 9110 token.
+func isTokenChar(c byte) bool {
+	switch {
+	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		return true
 	}
-	return v
+	return strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
 }
 
 // asURLs lists where an issuer's metadata may be (RFC 8414 section 3.1,

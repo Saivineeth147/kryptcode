@@ -18,6 +18,7 @@ import (
 	"net/http/httptrace"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -692,6 +693,72 @@ func TestShutdownFinishesOpenRequests(t *testing.T) {
 	}
 }
 
+// A request still running when the grace time ends is cut off, and its
+// audit line is still written.
+func TestShutdownCutsAndAuditsAfterGrace(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	h.srv.grace = 300 * time.Millisecond
+	errc := make(chan error, 1)
+	go func() {
+		resp, err := h.client.Get("https://api.example.test/very-slow")
+		if err == nil {
+			_, err = io.ReadAll(resp.Body)
+			resp.Body.Close()
+		}
+		errc <- err
+	}()
+	for len(h.seenAt("api.example.test")) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	start := time.Now()
+	h.stop()
+	select {
+	case <-h.stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ListenAndServe did not return")
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("shutdown took %s", took)
+	}
+	if err := <-errc; err == nil {
+		t.Fatal("the cut request looked complete to the agent")
+	}
+	var found bool
+	for _, ev := range h.events() {
+		if ev.Path == "/very-slow" {
+			found = slices.Contains(ev.Notes, "cut_off_at_shutdown")
+		}
+	}
+	if !found {
+		t.Fatalf("no audit line marked cut_off_at_shutdown: %+v", h.events())
+	}
+}
+
+// A response the upstream cuts off midway is still audited.
+func TestCutResponseIsAudited(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	resp, err := h.client.Get("https://api.example.test/cut")
+	if err == nil {
+		_, err = io.ReadAll(resp.Body)
+		resp.Body.Close()
+	}
+	if err == nil {
+		t.Fatal("a cut response looked complete")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		for _, ev := range h.events() {
+			if ev.Path == "/cut" && slices.Contains(ev.Notes, "response_cut_off") && ev.Status == http.StatusOK {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no audit line for the cut response: %+v", h.events())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // Informational responses skip response redaction in the reverse proxy, so
 // they are not passed on at all.
 func TestEarlyHintsAreNotPassedOn(t *testing.T) {
@@ -772,5 +839,43 @@ func TestDenyRulesHoldForOtherSpellings(t *testing.T) {
 	resp, _ := h.do(mustReq(t, "GET", "https://api.example.test/adminx", nil))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("/adminx: %d", resp.StatusCode)
+	}
+}
+
+// Method overrides are checked against the rules as the method they name.
+func TestMethodOverridesAreChecked(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	for _, c := range []struct{ hdr, val, query string }{
+		{"X-HTTP-Method-Override", "DELETE", ""},
+		{"X-HTTP-Method", "delete", ""},
+		{"X-Method-Override", "GET, DELETE", ""},
+		{"", "", "?_method=DELETE"},
+		{"", "", "?a=1&_method=delete"},
+	} {
+		req := mustReq(t, "POST", "https://api.example.test/repos/x"+c.query, strings.NewReader("{}"))
+		if c.hdr != "" {
+			req.Header.Set(c.hdr, c.val)
+		}
+		resp, _ := h.do(req)
+		if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-KryptCode-Reason") != "policy" {
+			t.Fatalf("%+v: %d %q", c, resp.StatusCode, resp.Header.Get("X-KryptCode-Reason"))
+		}
+	}
+	req := mustReq(t, "POST", "https://api.example.test/repos/x", strings.NewReader("{}"))
+	req.Header.Set("X-HTTP-Method-Override", "DEL ETE")
+	if resp, _ := h.do(req); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unreadable override: %d", resp.StatusCode)
+	}
+	if len(h.seenAt("api.example.test")) != 0 {
+		t.Fatal("a refused request reached upstream")
+	}
+	// An override to an allowed method goes through, unchanged.
+	req = mustReq(t, "POST", "https://api.example.test/repos/x", strings.NewReader("{}"))
+	req.Header.Set("X-HTTP-Method-Override", "PATCH")
+	if resp, body := h.do(req); resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH override: %d %s", resp.StatusCode, body)
+	}
+	if up := h.seenAt("api.example.test"); len(up) != 1 || http.Header(up[0].Header).Get("X-HTTP-Method-Override") != "PATCH" {
+		t.Fatalf("upstream %+v", up)
 	}
 }
