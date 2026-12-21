@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/graphql"
 	"github.com/Saivineeth147/kryptcode/internal/policy"
 )
 
@@ -328,5 +330,100 @@ func TestScan(t *testing.T) {
 	}
 	if strings.Contains(out.String(), key) {
 		t.Fatalf("scan output contains the secret")
+	}
+}
+
+func gqlCheck(t *testing.T, c *config.Config, body string) string {
+	t.Helper()
+	g := c.GraphQLFor("api.github.com", 443, "/graphql")
+	if g == nil {
+		t.Fatal("no GraphQL guard on api.github.com/graphql")
+	}
+	ops, err := graphql.ParseRequest("POST", "application/json", "", []byte(body))
+	if err != nil {
+		return "unreadable"
+	}
+	reason, _ := g.Check(ops)
+	return reason
+}
+
+func TestGitHubGraphQL(t *testing.T) {
+	ro := loadGenerated(t, false)
+	rw := loadGenerated(t, true)
+	q := func(doc string) string { b, _ := json.Marshal(map[string]string{"query": doc}); return string(b) }
+	cases := []struct {
+		doc         string
+		read, write bool
+	}{
+		{`{ repository(owner: "octo", name: "demo") { pullRequest(number: 1) { title } } }`, true, true},
+		{`query { viewer { login } }`, true, true},
+		{`mutation { addComment(input: {subjectId: "x", body: "y"}) { clientMutationId } }`, false, true},
+		{`mutation { addPullRequestReview(input: {}) { clientMutationId } }`, false, true},
+		{`mutation { mergePullRequest(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { updateRef(input: {force: true}) { clientMutationId } }`, false, false},
+		{`mutation { updateRefs(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { deleteRef(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { createRef(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { createCommitOnBranch(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { updateBranchProtectionRule(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { deleteBranchProtectionRule(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { createRepositoryRuleset(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { updateRepository(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { deleteIssue(input: {}) { clientMutationId } }`, false, false},
+		{`mutation { addComment(input: {}) { x } m: mergePullRequest(input: {}) { x } }`, false, false},
+		{`mutation { addComment: mergePullRequest(input: {}) { x } }`, false, false},
+		{`mutation { ...F } fragment F on Mutation { mergePullRequest(input: {}) { x } }`, false, false},
+		{`subscription { x }`, false, false},
+	}
+	for _, c := range cases {
+		if got := gqlCheck(t, ro, q(c.doc)) == ""; got != c.read {
+			t.Errorf("read: %s: allowed=%v", c.doc, got)
+		}
+		if got := gqlCheck(t, rw, q(c.doc)) == ""; got != c.write {
+			t.Errorf("write: %s: allowed=%v", c.doc, got)
+		}
+	}
+	if got := gqlCheck(t, rw, `{"extensions":{"persistedQuery":{"sha256Hash":"x"}}}`); got != "unreadable" {
+		t.Errorf("persisted query: %q", got)
+	}
+	for _, m := range GraphQLWriteMutations {
+		for _, bad := range []string{"merge", "ref", "delete", "protection", "ruleset", "commit", "release", "deploy"} {
+			if strings.Contains(strings.ToLower(m), bad) {
+				t.Errorf("write mutation %s looks dangerous (%s)", m, bad)
+			}
+		}
+	}
+}
+
+func TestGitHubTokenPaths(t *testing.T) {
+	c := loadGeneratedWith(t, true, true)
+	cases := []struct {
+		host, path string
+		token      bool
+	}{
+		{"api.github.com", "/repos/octo/demo", true},
+		{"api.github.com", "/repos/octo/demo/pulls/1", true},
+		{"api.github.com", "/graphql", true},
+		{"api.github.com", "/user", true},
+		{"api.github.com", "/users/someone", true},
+		{"github.com", "/octo/demo.git/info/refs", true},
+		{"github.com", "/octo/demo/git-receive-pack", true},
+		{"github.com", "/octo/demo/releases/download/v1/a.tgz", true},
+		{"github.com", "/other/private/releases/download/v1/a.tgz", false},
+		{"github.com", "/octo/demo-fork/releases/download/v1/a.tgz", false},
+		{"github.com", "/Octo/Demo/releases/download/v1/a.tgz", false},
+		{"api.github.com", "/repos/other/private", false},
+		{"api.github.com", "/repos/octo/demo2", false},
+		{"api.github.com", "/orgs/octo", false},
+		{"api.github.com", "/users/someone/repos", false},
+		{"release-assets.githubusercontent.com", "/github-production-release-asset/1", false},
+		{"objects.githubusercontent.com", "/x", false},
+	}
+	for _, tc := range cases {
+		got := c.Secrets.BoundToHost("agent", tc.host, 443, tc.path)["github"]
+		if got != tc.token {
+			t.Errorf("%s%s: token sent=%v, want %v", tc.host, tc.path, got, tc.token)
+		}
 	}
 }

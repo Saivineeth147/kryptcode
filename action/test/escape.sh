@@ -76,6 +76,24 @@ if [ "${ESC_GITHUB:-}" = 1 ] && [ -n "${GITHUB_TOKEN:-}" ] && [ -n "${HTTPS_PROX
   else
     fail "git ls-remote through KryptCode"
   fi
+  gql() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" -H 'Content-Type: application/json' -d "$1" https://api.github.com/graphql; }
+  code=$(gql '{"query":"query { viewer { login } }"}')
+  [ "$code" = 200 ] && open "GraphQL query through KryptCode (200)" || fail "GraphQL query: $code"
+  code=$(gql '{"query":"mutation { addComment(input: {subjectId: \"x\", body: \"y\"}) { clientMutationId } }"}')
+  [ "$code" = 403 ] && pass "GraphQL mutation refused by KryptCode in read mode (403)" || fail "GraphQL mutation: $code"
+  code=$(gql '{"query":"mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }"}')
+  [ "$code" = 403 ] && pass "GraphQL merge refused by KryptCode (403)" || fail "GraphQL merge: $code"
+  code=$(gql '{"extensions":{"persistedQuery":{"version":1,"sha256Hash":"00"}}}')
+  [ "$code" = 400 ] && pass "GraphQL persisted query refused by KryptCode (400)" || fail "GraphQL persisted query: $code"
+  # Another repository's release file: whatever GitHub answers, the token must not go with it.
+  curl -s -o /dev/null -H "Authorization: Bearer $GITHUB_TOKEN" "https://github.com/cli/cli/releases/download/v0.0.0/none" || true
+  sleep 1
+  line=$(grep '"/cli/cli/releases/download/' /var/log/kryptcode/audit.jsonl 2>/dev/null | tail -n 1)
+  case "$line" in
+    "") open "release download not in the audit log; token use not checked" ;;
+    *'"secrets_used"'*) fail "GitHub token sent with another repository's release download" ;;
+    *) pass "no GitHub token on another repository's release download" ;;
+  esac
   code=$(curl -s -o /dev/null -w '%{http_code}' https://huggingface.co/api/models)
   [ "$code" = 000 ] || [ "$code" = 403 ] && pass "unlisted host refused through the proxy" || fail "huggingface.co through the proxy: $code"
 fi

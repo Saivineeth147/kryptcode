@@ -10,6 +10,8 @@ In August 2026 one issue from a stranger got Claude Code Action, Gemini CLI and 
 
 How it works and what it does not cover: [DESIGN.md](../docs/ci/DESIGN.md).
 
+Put this action first in the job, right after `actions/checkout`, and before any step that runs code from the pull request or the issue (an `npm install`, a build, a test). The setup step holds the real keys for a moment as the runner user, and a process left running by an earlier step as that same user could read them.
+
 ## Run mode (recommended)
 
 The action runs the agent itself.
@@ -114,10 +116,11 @@ Outputs: the placeholders (`anthropic-api-key`, `openai-api-key`, `gemini-api-ke
 
 The workflow's `permissions:` block still sets what the token itself can do; KryptCode narrows it further:
 
-- Only this repository, through its REST API and git over HTTPS. Other repositories are refused even where the token would reach them.
+- The real token is only sent to this repository: its REST API, git over HTTPS and its release files, plus GraphQL and who the caller is (`/user`, `/users/NAME`). Other repositories' REST paths are refused, and a request to anything else (for example another repository's release files with `github-downloads` on) gets the placeholder, not the token.
 - Read only, unless `github-write: true`. Then comments, issues, pull requests, file contents and `git push` are allowed.
 - Always refused: deletes, settings, secrets, workflows, Actions, webhooks, deploy keys, collaborators, environments, rulesets, branch protection, merges, releases, deployments, commit statuses and check runs, and `repository_dispatch`.
-- GraphQL cannot be narrowed by path, so set `permissions:` as narrowly as the job allows. `git push` cannot be narrowed by branch: protect your default branch.
+- GraphQL: KryptCode reads each request. Queries are allowed. Without `github-write` every mutation is refused; with it, only comments, reviews, labels, reactions, assignees, and opening, editing and closing issues and pull requests (the list is `GraphQLWriteMutations` in `action/cmd/kcci/main.go`). Merges, ref and branch changes, commits, branch protection and rulesets are refused in both modes, as are subscriptions, persisted queries and any request KryptCode cannot read. GraphQL queries are not limited to this repository: they read whatever the token can read, which for the default `github.token` is this repository. Use the default token, or one scoped to this repository.
+- `git push` cannot be narrowed by branch: protect your default branch.
 
 ## Where it runs
 

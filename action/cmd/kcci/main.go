@@ -86,6 +86,14 @@ type cfgFile struct {
 	Agents             []agentFile `yaml:"agents"`
 	Secrets            []secFile   `yaml:"secrets"`
 	Rules              []ruleFile  `yaml:"rules"`
+	GraphQL            []gqlFile   `yaml:"graphql,omitempty"`
+}
+
+type gqlFile struct {
+	Name      string   `yaml:"name"`
+	Hosts     []string `yaml:"hosts"`
+	Paths     []string `yaml:"paths"`
+	Mutations []string `yaml:"mutations,omitempty"`
 }
 
 type agentFile struct {
@@ -100,6 +108,7 @@ type secFile struct {
 	Hosts       []string `yaml:"hosts"`
 	ExportAs    []string `yaml:"export_as"`
 	Headers     []string `yaml:"headers,omitempty"`
+	Paths       []string `yaml:"paths,omitempty"`
 }
 
 type ruleFile struct {
@@ -231,9 +240,14 @@ func BuildConfig(o ConfigOptions) (*cfgFile, error) {
 		c.Secrets = append(c.Secrets, secFile{
 			Name: "github", Placeholder: PlaceholderGitHub, FromFile: o.GitHubFile,
 			Hosts: []string{"api.github.com", "github.com"}, ExportAs: []string{"GITHUB_TOKEN", "GH_TOKEN"},
-			Headers: []string{"Authorization"},
+			Headers: []string{"Authorization"}, Paths: githubTokenPaths(o.Repo),
 		})
 		c.Rules = append(c.Rules, githubRules(o.Repo, o.GitHubWrite)...)
+		g := gqlFile{Name: "github-graphql", Hosts: []string{"api.github.com"}, Paths: []string{"/graphql"}}
+		if o.GitHubWrite {
+			g.Mutations = GraphQLWriteMutations
+		}
+		c.GraphQL = append(c.GraphQL, g)
 	}
 	type model struct {
 		name, file, host, ph, header string
@@ -283,6 +297,45 @@ func hostOnly(h string) string {
 	return h
 }
 
+// githubTokenPaths are the only paths the real GitHub token is sent to:
+// this repository's REST API, git and release files, GraphQL, and who
+// the caller is. A request anywhere else that carries the placeholder
+// gets the placeholder, so a wider token (a personal access token, an
+// app token for several repositories) is never sent to another
+// repository's release files.
+func githubTokenPaths(repo string) []string {
+	return []string{
+		"/repos/" + repo, "/repos/" + repo + "/**",
+		"/graphql", "/user", "/users/*", "/rate_limit", "/meta",
+		"/" + repo + ".git/info/refs", "/" + repo + "/info/refs",
+		"/" + repo + ".git/git-upload-pack", "/" + repo + "/git-upload-pack",
+		"/" + repo + ".git/git-receive-pack", "/" + repo + "/git-receive-pack",
+		"/" + repo + "/releases/download/**",
+	}
+}
+
+// GraphQLWriteMutations are the GitHub GraphQL mutations allowed with
+// github-write: comments, reviews, labels, reactions, assignees, and
+// opening, editing and closing issues and pull requests. Everything else
+// is refused, including merges (mergePullRequest,
+// enablePullRequestAutoMerge), refs (createRef, updateRef, updateRefs,
+// deleteRef), commits (createCommitOnBranch), branch protection, rulesets,
+// releases, deployments, repository settings and deletes. Without
+// github-write no mutation is allowed.
+var GraphQLWriteMutations = []string{
+	"addComment", "updateIssueComment", "minimizeComment", "unminimizeComment",
+	"addReaction", "removeReaction",
+	"addLabelsToLabelable", "removeLabelsFromLabelable",
+	"addAssigneesToAssignable", "removeAssigneesFromAssignable",
+	"createIssue", "updateIssue", "closeIssue", "reopenIssue",
+	"createPullRequest", "updatePullRequest", "closePullRequest", "reopenPullRequest",
+	"markPullRequestReadyForReview", "convertPullRequestToDraft", "requestReviews",
+	"addPullRequestReview", "submitPullRequestReview", "updatePullRequestReview",
+	"addPullRequestReviewComment", "updatePullRequestReviewComment",
+	"addPullRequestReviewThread", "addPullRequestReviewThreadReply",
+	"resolveReviewThread", "unresolveReviewThread",
+}
+
 // githubRules keeps the GitHub token to one repository. First match wins.
 func githubRules(repo string, write bool) []ruleFile {
 	r := "/repos/" + repo
@@ -307,7 +360,9 @@ func githubRules(repo string, write bool) []ruleFile {
 		{Name: "github-read", Hosts: api, Paths: []string{r, r + "/**", "/rate_limit", "/meta"}, Methods: []string{"GET", "HEAD"}, Action: "allow"},
 		// Who someone is (vendor actions check the actor before they start).
 		{Name: "github-users", Hosts: api, Paths: []string{"/user", "/users/*"}, Methods: []string{"GET", "HEAD"}, Action: "allow"},
-		// GraphQL cannot be limited by path; the workflow's permissions: bound it.
+		// GraphQL: the github-graphql guard reads each request and allows
+		// queries, and mutations only from GraphQLWriteMutations with
+		// github-write.
 		{Name: "github-graphql", Hosts: api, Paths: []string{"/graphql"}, Methods: []string{"POST"}, Action: "allow"},
 		{Name: "git-fetch", Hosts: gh, Action: "allow", Methods: []string{"GET", "POST"}, Paths: []string{
 			"/" + repo + ".git/info/refs", "/" + repo + "/info/refs",
