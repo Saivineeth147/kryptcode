@@ -32,7 +32,9 @@ function limited(ip) {
   return false;
 }
 
-function reply(status, body) {
+function reply(status, body, form = '-') {
+  // Outcome only: never the message, the sender or the address.
+  console.log(`submit: form=${form} status=${status} result=${body.ok ? 'ok' : body.error}`);
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -84,13 +86,13 @@ export async function POST(request) {
   const form = FORMS[data.form];
 
   // Honeypot: people never see this field. Drop the message quietly.
-  if (typeof data.website === 'string' && data.website !== '') return reply(200, { ok: true });
+  if (typeof data.website === 'string' && data.website !== '') return reply(200, { ok: true }, `${data.form}:trap`);
 
   const checked = validate(form, data.fields);
-  if (!checked.ok) return reply(400, { ok: false, error: checked.error, field: checked.field });
+  if (!checked.ok) return reply(400, { ok: false, error: checked.error, field: checked.field }, data.form);
 
   const key = process.env.RESEND_API_KEY;
-  if (!key) return reply(503, { ok: false, error: 'not_configured' });
+  if (!key) return reply(503, { ok: false, error: 'not_configured' }, data.form);
 
   const idem = typeof data.id === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(data.id) ? data.id : null;
   const email = {
@@ -114,13 +116,10 @@ export async function POST(request) {
       signal: AbortSignal.timeout(10000),
     });
   } catch {
-    return reply(502, { ok: false, error: 'send_failed' });
+    return reply(502, { ok: false, error: 'send_failed' }, `${data.form}:unreachable`);
   }
-  if (!res.ok) {
-    console.error(`resend: status ${res.status} for form ${data.form}`);
-    return reply(502, { ok: false, error: 'send_failed' });
-  }
-  return reply(200, { ok: true });
+  if (!res.ok) return reply(502, { ok: false, error: 'send_failed' }, `${data.form}:resend_${res.status}`);
+  return reply(200, { ok: true }, data.form);
 }
 
 export function GET() {

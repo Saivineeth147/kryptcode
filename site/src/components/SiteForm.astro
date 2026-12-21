@@ -157,6 +157,10 @@ const id = (n: string) => `${form}-${n}`;
         return;
       }
       show('This could not be sent, and nothing was delivered. Please try again, or email', 'err', true);
+      const code = document.createElement('span');
+      code.className = 'sf-code';
+      code.textContent = ` (${body.error || (res ? `status ${res.status}` : 'network')})`;
+      status.append(code);
     });
   }
 </script>
@@ -265,6 +269,10 @@ const id = (n: string) => `${form}-${n}`;
   }
   .sf-status.err {
     border-color: var(--deny);
+  }
+  .sf-code {
+    color: var(--muted);
+    font-size: 13px;
   }
   button[aria-busy='true'] {
     cursor: progress;
