@@ -295,3 +295,24 @@ def test_litellm_secret_manager(alpha):
         assert m.sync_read_secret("os.environ/SOME_REAL_KEY_FOR_TEST") is None
     finally:
         del os.environ["SOME_REAL_KEY_FOR_TEST"]
+
+
+# ----- CrewAI -----
+
+@pytest.mark.parametrize("model,env", [("openai/m", "OPENAI_API_KEY"), ("anthropic/m", "ANTHROPIC_API_KEY")])
+def test_crewai_llm(alpha, upstream, seen, model, env):
+    pytest.importorskip("crewai")
+    from kryptcode.integrations.crewai import llm
+
+    base = f"{upstream}/v1" if model.startswith("openai") else upstream
+    m = llm(alpha, model, base_url=base, max_tokens=16)
+    assert m.call("ping").strip() == "pong from lab"
+    assert seen.all() and all(x["key_ok"] for x in seen.all())
+
+
+def test_crewai_other_provider_is_refused(alpha):
+    pytest.importorskip("crewai")
+    from kryptcode.integrations.crewai import llm
+
+    with pytest.raises(ValueError, match="litellm"):
+        llm(alpha, "gemini/flash")

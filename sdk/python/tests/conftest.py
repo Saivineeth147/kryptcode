@@ -13,6 +13,11 @@ from lab import Lab  # noqa: E402
 
 import kryptcode  # noqa: E402
 
+# Frameworks under test must not send telemetry from the test run.
+os.environ.setdefault("CREWAI_DISABLE_TELEMETRY", "true")
+os.environ.setdefault("OTEL_SDK_DISABLED", "true")
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+
 
 @pytest.fixture(scope="session")
 def lab():
