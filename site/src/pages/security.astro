@@ -1,6 +1,7 @@
 ---
 import Page from '../layouts/Page.astro';
 import { REPO } from '../data/site';
+import SiteForm from '../components/SiteForm.astro';
 ---
 <Page
   title="Security | KryptCode"
@@ -13,12 +14,16 @@ import { REPO } from '../data/site';
 >
   <div class="prose">
     <h2 id="report">How to report</h2>
-    <p>Use GitHub's private form: <a href={`${REPO}/security/advisories/new`}>Report a vulnerability</a>. Only you and the maintainers see the report. If you can't use GitHub, email <a href="mailto:security@kryptcode.com">security@kryptcode.com</a> instead. Please include:</p>
-    <ul>
-      <li>what an attacker can do, and under which assumptions (for example: a prompt-injected agent with network access only);</li>
-      <li>steps or a small proof of concept, with fake secrets;</li>
-      <li>the KryptCode version (<code>kryptcode version</code>) and your OS.</li>
-    </ul>
+    <p>Use whichever of these suits you. All three reach the maintainer privately.</p>
+    <ol>
+      <li><strong>GitHub:</strong> <a href={`${REPO}/security/advisories/new`}>open a private vulnerability report</a> on the repository. Only you and the maintainers see it, and it keeps the discussion, the fix and the advisory in one place.</li>
+      <li><strong>The form below:</strong> it is emailed straight to security@kryptcode.com and is not stored on this site.</li>
+      <li><strong>Email:</strong> <a href="mailto:security@kryptcode.com">security@kryptcode.com</a>.</li>
+    </ol>
+    <p>Please include what an attacker can do and under which assumptions (for example: a prompt-injected agent with network access only), steps or a small proof of concept with fake secrets, and the KryptCode version (<code>kryptcode version</code>) and your OS.</p>
+
+    <h3 id="form">Report form</h3>
+    <SiteForm form="security" submit="Send report" sent="Thanks. Your report was sent to security@kryptcode.com. If you gave an email address, we confirm receipt within 3 business days." />
 
     <h2 id="expect">What to expect</h2>
     <table>

@@ -1,0 +1,272 @@
+---
+import { FORMS } from '../forms/schema.js';
+
+interface Props {
+  form: 'security' | 'contact' | 'conduct';
+  submit: string;
+  sent: string;
+}
+const { form, submit, sent } = Astro.props;
+const def = FORMS[form];
+const id = (n: string) => `${form}-${n}`;
+---
+<form class="sf card" data-site-form={form} data-to={def.to} data-sent={sent} novalidate>
+  <fieldset disabled data-sf-fields>
+    <legend class="sr-only">{def.title}</legend>
+    {def.fields.map((f) => (
+      <div class="sf-row">
+        <label for={id(f.name)}>
+          {f.label}
+          {f.required ? <span class="req" aria-hidden="true"> *</span> : <span class="opt"> (optional)</span>}
+        </label>
+        {f.hint && <p class="sf-hint" id={id(`${f.name}-hint`)}>{f.hint}</p>}
+        {f.options ? (
+          <select id={id(f.name)} name={f.name} required={f.required} aria-describedby={f.hint ? id(`${f.name}-hint`) : undefined}>
+            <option value="">Choose one</option>
+            {f.options.map((o) => <option value={o}>{o}</option>)}
+          </select>
+        ) : f.kind === 'text' ? (
+          <textarea id={id(f.name)} name={f.name} rows={f.rows ?? 5} maxlength={f.max} required={f.required} aria-describedby={f.hint ? id(`${f.name}-hint`) : undefined} />
+        ) : (
+          <input
+            id={id(f.name)}
+            name={f.name}
+            type={f.kind === 'email' ? 'email' : 'text'}
+            autocomplete={f.kind === 'email' ? 'email' : f.name === 'name' ? 'name' : 'off'}
+            maxlength={f.max}
+            required={f.required}
+            aria-describedby={f.hint ? id(`${f.name}-hint`) : undefined}
+          />
+        )}
+      </div>
+    ))}
+    <div class="sf-trap" aria-hidden="true">
+      <label for={id('website')}>Leave this empty</label>
+      <input id={id('website')} name="website" type="text" tabindex="-1" autocomplete="off" />
+    </div>
+    <div class="sf-actions">
+      <button class="btn btn-primary" type="submit" data-sf-submit>{submit}</button>
+      <p class="sf-alt">Or email <a href={`mailto:${def.to}`}>{def.to}</a></p>
+    </div>
+  </fieldset>
+  <p class="sf-status" role="status" aria-live="polite" data-sf-status></p>
+  <noscript>
+    <p class="sf-status show">This form needs JavaScript. Please email <a href={`mailto:${def.to}`}>{def.to}</a> instead.</p>
+  </noscript>
+</form>
+
+<script>
+  import { initBotId } from 'botid/client/core';
+
+  initBotId({ protect: [{ path: '/api/submit', method: 'POST' }] });
+
+  const messages: Record<string, string> = {
+    required: 'Please fill in this field.',
+    too_long: 'This is longer than the form allows.',
+    email: 'Please enter a valid email address, or leave it empty if it is optional.',
+    invalid: 'Please check this field.',
+  };
+
+  for (const formEl of document.querySelectorAll<HTMLFormElement>('[data-site-form]')) {
+    const fields = formEl.querySelector<HTMLFieldSetElement>('[data-sf-fields]')!;
+    const status = formEl.querySelector<HTMLElement>('[data-sf-status]')!;
+    const button = formEl.querySelector<HTMLButtonElement>('[data-sf-submit]')!;
+    const to = formEl.dataset.to!;
+    const kind = formEl.dataset.siteForm!;
+    let id = crypto.randomUUID();
+    let busy = false;
+    fields.disabled = false;
+
+    const show = (text: string, tone: 'ok' | 'err' | '' = '', linkAddress = false) => {
+      status.className = `sf-status show ${tone}`;
+      status.textContent = text;
+      if (linkAddress) {
+        status.append(' ');
+        const a = document.createElement('a');
+        a.href = `mailto:${to}`;
+        a.textContent = to;
+        status.append(a, '.');
+      }
+    };
+    const clearMarks = () => formEl.querySelectorAll('[aria-invalid]').forEach((el) => el.removeAttribute('aria-invalid'));
+    const markField = (name: string, code: string) => {
+      const el = formEl.querySelector<HTMLElement>(`[name="${CSS.escape(name)}"]`);
+      if (el && name !== 'website') {
+        el.setAttribute('aria-invalid', 'true');
+        el.focus();
+      }
+      show(messages[code] || 'Please check the form.', 'err');
+    };
+
+    formEl.addEventListener('input', () => {
+      // Any edit makes it a new message, so it is not mistaken for a repeat.
+      if (!busy) id = crypto.randomUUID();
+    });
+
+    formEl.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (busy) return;
+      clearMarks();
+      const firstBad = [...formEl.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input:not([name="website"]), textarea, select')].find(
+        (el) => !el.checkValidity() || (el.required && !el.value.trim()),
+      );
+      if (firstBad) {
+        markField(firstBad.name, firstBad.validity.typeMismatch ? 'email' : 'required');
+        return;
+      }
+      const data = new FormData(formEl);
+      const payload: Record<string, string> = {};
+      for (const [k, v] of data) if (k !== 'website' && typeof v === 'string') payload[k] = v;
+
+      busy = true;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      show('Sending\u2026');
+      let res: Response | null = null;
+      try {
+        res = await fetch('/api/submit', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ form: kind, id, fields: payload, website: String(data.get('website') || '') }),
+        });
+      } catch {
+        res = null;
+      }
+      let body: { ok?: boolean; error?: string; field?: string } = {};
+      try {
+        body = res ? await res.json() : {};
+      } catch {
+        body = {};
+      }
+      busy = false;
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+
+      if (res && res.ok && body.ok) {
+        formEl.reset();
+        id = crypto.randomUUID();
+        show(formEl.dataset.sent!, 'ok');
+        return;
+      }
+      if (res && res.status === 400 && body.field && body.error) {
+        markField(body.field, body.error);
+        return;
+      }
+      if (res && res.status === 429) {
+        show('Too many messages from your network in a short time. Please wait a few minutes, or email', 'err', true);
+        return;
+      }
+      show('This could not be sent, and nothing was delivered. Please try again, or email', 'err', true);
+    });
+  }
+</script>
+
+<style>
+  .sf {
+    padding: 24px;
+    margin: 8px 0 32px;
+  }
+  .sf fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .sf fieldset:disabled {
+    opacity: 0.55;
+  }
+  .sf-row {
+    margin-bottom: 18px;
+  }
+  .sf label {
+    display: block;
+    color: var(--text);
+    font-weight: 600;
+    font-size: 15px;
+    margin-bottom: 4px;
+  }
+  .sf .req {
+    color: var(--deny);
+  }
+  .sf .opt {
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .sf-hint {
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.5;
+    margin: 0 0 6px;
+  }
+  .sf input,
+  .sf textarea,
+  .sf select {
+    width: 100%;
+    font: 400 15.5px var(--font);
+    color: var(--text);
+    background: var(--bg-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    min-height: 44px;
+  }
+  .sf textarea {
+    resize: vertical;
+    line-height: 1.55;
+    font-family: var(--mono);
+    font-size: 14px;
+  }
+  .sf input:focus-visible,
+  .sf textarea:focus-visible,
+  .sf select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+    border-color: var(--accent);
+  }
+  .sf [aria-invalid='true'] {
+    border-color: var(--deny);
+  }
+  .sf-trap {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .sf-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 18px;
+    margin-top: 6px;
+  }
+  .sf-alt {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .sf-alt a,
+  .sf-status a {
+    color: var(--accent);
+  }
+  .sf-status {
+    margin: 0;
+    font-size: 15px;
+  }
+  .sf-status.show {
+    margin-top: 16px;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .sf-status.ok {
+    border-color: var(--allow);
+  }
+  .sf-status.err {
+    border-color: var(--deny);
+  }
+  button[aria-busy='true'] {
+    cursor: progress;
+  }
+</style>

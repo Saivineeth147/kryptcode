@@ -37,6 +37,6 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: 'How do I report a security problem?',
-    a: 'Privately, with the Report a vulnerability form on the repository\u2019s Security tab. If you can\u2019t use GitHub, email security@kryptcode.com. The security page has the details and response times. Please do not open a public issue for it.',
+    a: 'Privately, with the Report a vulnerability form on the repository\u2019s Security tab or the form on the security page. If you prefer email, write to security@kryptcode.com. The security page has the details and response times. Please do not open a public issue for it.',
   },
 ];

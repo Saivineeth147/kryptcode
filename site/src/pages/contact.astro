@@ -1,0 +1,17 @@
+---
+import Page from '../layouts/Page.astro';
+import SiteForm from '../components/SiteForm.astro';
+import { REPO } from '../data/site';
+---
+<Page
+  title="Contact | KryptCode"
+  description="Send a message to the KryptCode maintainer, or email hello@kryptcode.com."
+  eyebrow="Contact"
+  heading="Get in touch"
+  lede="For anything that does not fit a GitHub issue. Messages are emailed to hello@kryptcode.com and are not stored on this site."
+>
+  <div class="prose">
+    <p>Bug reports and feature requests are best as a <a href={`${REPO}/issues`}>GitHub issue</a>, where others can find them. For a security problem, use the <a href="/security">security page</a> instead, so it stays private. For a conduct concern, use the <a href="/conduct">code of conduct report</a>.</p>
+    <SiteForm form="contact" submit="Send message" sent="Thanks. Your message was sent to hello@kryptcode.com, and we reply by email." />
+  </div>
+</Page>

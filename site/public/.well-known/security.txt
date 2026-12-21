@@ -1,4 +1,5 @@
 Contact: https://github.com/Saivineeth147/kryptcode/security/advisories/new
+Contact: https://kryptcode.com/security#form
 Contact: mailto:security@kryptcode.com
 Policy: https://github.com/Saivineeth147/kryptcode/blob/main/SECURITY.md
 Preferred-Languages: en

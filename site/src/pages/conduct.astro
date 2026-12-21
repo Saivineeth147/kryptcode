@@ -1,0 +1,18 @@
+---
+import Page from '../layouts/Page.astro';
+import SiteForm from '../components/SiteForm.astro';
+import { REPO } from '../data/site';
+---
+<Page
+  title="Report a conduct concern | KryptCode"
+  description="Report behavior that breaks the KryptCode code of conduct. Reports are confidential."
+  eyebrow="Code of conduct"
+  heading="Report a conduct concern"
+  lede="If someone in a KryptCode space treated you or others in a way the code of conduct does not allow, tell us here. Reports are confidential."
+>
+  <div class="prose">
+    <p>The <a href={`${REPO}/blob/main/CODE_OF_CONDUCT.md`}>code of conduct</a> applies in the repository, its issues and pull requests, and anywhere someone represents the project. Every report is reviewed promptly and fairly, and the people handling it keep the reporter's identity private. You can report without giving an email address, but then we cannot follow up with you.</p>
+    <p>The form is emailed straight to conduct@kryptcode.com and is not stored on this site. If you are in danger, contact local emergency services first.</p>
+    <SiteForm form="conduct" submit="Send report" sent="Thanks. Your report was sent to conduct@kryptcode.com and will be handled confidentially." />
+  </div>
+</Page>
