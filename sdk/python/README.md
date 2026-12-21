@@ -1,1 +1,132 @@
-# kryptcode (Python)
+# kryptcode for Python
+
+Use [KryptCode](https://kryptcode.com) from agent code: the model SDK or framework you already use sends its requests through the KryptCode gateway, holding only placeholders. KryptCode puts the real key in on the way out, only for the hosts your config allows, and logs every request under the agent's name.
+
+```sh
+pip install kryptcode            # no dependencies of its own
+kryptcode run                    # the gateway, in another terminal
+```
+
+```python
+import kryptcode
+from kryptcode.integrations.openai import client
+
+gw = kryptcode.connect("researcher")          # an agent from the KryptCode config
+oai = client(gw)                               # api_key is the placeholder kcp_openai
+oai.chat.completions.create(model="gpt-5", messages=[{"role": "user", "content": "hi"}])
+```
+
+`connect` runs `kryptcode env --agent NAME`, so the binary stays the only thing that reads the config and the agent's token. Inside `kryptcode exec`, with no binary on `PATH`, it reads the same settings from the environment.
+
+## Why a library, when `kryptcode exec` works without one
+
+- **Scoped.** Only the clients you hand out go through the gateway. The rest of your app (database, internal services) is untouched, and no environment variable changes.
+- **One process, many agents.** Each `connect("name")` carries that agent's token. A crew or graph can give every member its own KryptCode agent, with its own rules and its own lines in the audit log.
+- **Fails closed.** Clients ignore `HTTPS_PROXY`, `NO_PROXY` and the like, and never connect directly. A stopped gateway raises `GatewayUnavailable`; a TLS failure raises `UntrustedCertificate`.
+- **Refusals you can read.** `kryptcode.denial(err)` gives the reason, rule and audit id from an SDK error or a response. A refused host comes back as a final 403, so SDKs do not retry it.
+
+## Integrations
+
+| Framework | Module | Entry points |
+|---|---|---|
+| OpenAI SDK | `kryptcode.integrations.openai` | `client`, `async_client`, `http_client` |
+| Anthropic SDK | `kryptcode.integrations.anthropic` | `client`, `async_client`, `http_client` |
+| OpenAI Agents SDK | `kryptcode.integrations.openai_agents` | `use_kryptcode`, `model`, `mcp_params` |
+| LangChain, LangGraph | `kryptcode.integrations.langchain` | `chat_openai`, `chat_anthropic` |
+| Pydantic AI | `kryptcode.integrations.pydantic_ai` | `openai_provider`, `anthropic_provider`, `http_client` |
+| Claude Agent SDK | `kryptcode.integrations.claude_agent_sdk` | `options`, `env` |
+| Google ADK, google-genai | `kryptcode.integrations.google_adk` | `gemini`, `genai_client` |
+| CrewAI | `kryptcode.integrations.crewai` | `llm` |
+| LiteLLM SDK and proxy | `kryptcode.integrations.litellm` | `configure`, `KryptCodeSecretManager` |
+| MCP SDK (remote servers) | `kryptcode.integrations.mcp` | `client_factory` |
+
+Each module imports its framework only when used. Install the extra you need, for example `pip install "kryptcode[openai-agents]"`.
+
+### A different KryptCode agent per framework agent
+
+```python
+from agents import Agent
+from kryptcode.integrations.openai_agents import model
+
+researcher = Agent(name="researcher", model=model(kryptcode.connect("researcher"), "gpt-5"))
+writer = Agent(name="writer", model=model(kryptcode.connect("writer"), "gpt-5"))
+```
+
+### LangGraph
+
+```python
+from langgraph.prebuilt import create_react_agent
+from kryptcode.integrations.langchain import chat_anthropic
+
+graph = create_react_agent(chat_anthropic("my-agent", model="claude-sonnet-4-5"), tools)
+```
+
+### Claude Agent SDK
+
+The SDK starts the Claude Code CLI. `options` starts it the way `kryptcode exec` would: through the gateway, trusting the KryptCode CA, with placeholders, and with real secrets and proxy bypass settings blanked out.
+
+```python
+from claude_agent_sdk import query
+from kryptcode.integrations.claude_agent_sdk import options
+
+async for message in query(prompt="Fix the failing test", options=options("claude-code", max_turns=5)):
+    ...
+```
+
+### LiteLLM proxy with placeholders only
+
+A leaked LiteLLM config, database or memory dump then gives away nothing that works. Next to your `config.yaml`, add `kryptcode_litellm.py`:
+
+```python
+from kryptcode.integrations.litellm import KryptCodeSecretManager
+```
+
+```yaml
+general_settings:
+  key_management_system: custom
+  key_management_settings:
+    custom_secret_manager: kryptcode_litellm.KryptCodeSecretManager
+model_list:
+  - model_name: gpt-5
+    litellm_params: {model: openai/gpt-5, api_key: os.environ/OPENAI_API_KEY}
+```
+
+```sh
+kryptcode exec --agent litellm -- litellm --config config.yaml
+```
+
+The secret manager answers `os.environ/NAME` with the placeholder KryptCode exports as `NAME`, and with nothing for a name KryptCode does not export, so it never falls back to a real key.
+
+### Your own HTTP calls (tools)
+
+```python
+gh = gw.httpx_client()        # also httpx2_client, async_httpx_client, requests_session
+gh.get("https://api.github.com/user", headers={"Authorization": f"Bearer {gw.placeholder('GITHUB_TOKEN')}"})
+```
+
+### Child processes
+
+`gw.env()` is the environment `kryptcode exec` would give a child: real secrets and bypass settings removed, gateway settings and placeholders added. `127.0.0.1` and `localhost` are in `NO_PROXY` there, as with `kryptcode exec`.
+
+## Errors
+
+| Situation | What you get |
+|---|---|
+| A rule refuses the request | the 403 response; `kryptcode.denial(resp_or_err)` gives reason, rule, audit id |
+| Host not allowed, wrong agent token | a 403 or 407 response with KryptCode's headers (not retried) |
+| Gateway not running | `GatewayUnavailable` (also the HTTP library's `ConnectError`) |
+| KryptCode CA not trusted | `UntrustedCertificate` (also a `ConnectError`) |
+| Binary missing, unknown agent, no CA yet | `GatewayNotFound` from `connect` |
+| Placeholder not exported | `KeyError` naming what is exported |
+
+Inside SDK errors, `kryptcode.kryptcode_error(err)` finds the `GatewayUnavailable` or `UntrustedCertificate` in the cause chain. A server behind KryptCode could send KryptCode's headers itself; check the audit id against KryptCode's audit log when it matters.
+
+## Tests
+
+The tests run every integration against a real `kryptcode run` in front of a fake model API that only answers when the real key arrives (`sdk/testlab`). They need Go (or `KRYPTCODE_BIN`), openssl, and the frameworks you want covered; tests for missing frameworks are skipped.
+
+```sh
+pip install -e ".[test]" openai anthropic openai-agents langchain-openai langchain-anthropic \
+  "pydantic-ai-slim[openai,anthropic]" claude-agent-sdk google-adk crewai "litellm[proxy]"
+pytest
+```
