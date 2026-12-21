@@ -124,19 +124,22 @@ var (
 
 // ConfigOptions are the inputs of the generated config.
 type ConfigOptions struct {
-	Repo          string
-	Port          int
-	Home          string
-	AuditLog      string
-	GitHubFile    string
-	GitHubWrite   bool
-	AnthropicFile string
-	AnthropicHost string
-	OpenAIFile    string
-	OpenAIHost    string
-	GeminiFile    string
-	GeminiHost    string
-	AllowHosts    []string
+	Repo        string
+	Port        int
+	Home        string
+	AuditLog    string
+	GitHubFile  string
+	GitHubWrite bool
+	// GitHubDownloads allows reading public release downloads of any
+	// repository (setup actions fetch tools this way).
+	GitHubDownloads bool
+	AnthropicFile   string
+	AnthropicHost   string
+	OpenAIFile      string
+	OpenAIHost      string
+	GeminiFile      string
+	GeminiHost      string
+	AllowHosts      []string
 }
 
 func cmdConfig(args []string, w io.Writer) error {
@@ -149,6 +152,7 @@ func cmdConfig(args []string, w io.Writer) error {
 	fl.StringVar(&o.AuditLog, "audit-log", "", "audit log path (default HOME/audit.jsonl)")
 	fl.StringVar(&o.GitHubFile, "github-token-file", "", "file holding the GitHub token")
 	fl.BoolVar(&o.GitHubWrite, "github-write", false, "allow writes to this repository")
+	fl.BoolVar(&o.GitHubDownloads, "github-downloads", false, "allow GET of release downloads from any repository")
 	fl.StringVar(&o.AnthropicFile, "anthropic-key-file", "", "file holding the Anthropic API key")
 	fl.StringVar(&o.AnthropicHost, "anthropic-host", "api.anthropic.com", "host the Anthropic key may go to")
 	fl.StringVar(&o.OpenAIFile, "openai-key-file", "", "file holding the OpenAI API key")
@@ -254,6 +258,12 @@ func BuildConfig(o ConfigOptions) (*cfgFile, error) {
 			Hosts: []string{m.host}, ExportAs: m.export, Headers: headers,
 		})
 		c.Rules = append(c.Rules, ruleFile{Name: "model-" + m.name, Hosts: []string{m.host}, Action: "allow"})
+	}
+	if o.GitHubDownloads {
+		c.Rules = append(c.Rules,
+			ruleFile{Name: "github-release-downloads", Hosts: []string{"github.com"}, Paths: []string{"/*/*/releases/download/**"}, Methods: []string{"GET", "HEAD"}, Action: "allow"},
+			ruleFile{Name: "github-release-assets", Hosts: []string{"release-assets.githubusercontent.com", "objects.githubusercontent.com"}, Methods: []string{"GET", "HEAD"}, Action: "allow"},
+		)
 	}
 	if len(o.AllowHosts) > 0 {
 		hs := append([]string(nil), o.AllowHosts...)

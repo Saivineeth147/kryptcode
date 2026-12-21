@@ -23,6 +23,11 @@ import (
 // loads it the way kryptcode run does.
 func loadGenerated(t *testing.T, write bool, allow ...string) *config.Config {
 	t.Helper()
+	return loadGeneratedWith(t, write, false, allow...)
+}
+
+func loadGeneratedWith(t *testing.T, write, downloads bool, allow ...string) *config.Config {
+	t.Helper()
 	dir := t.TempDir()
 	for name, v := range map[string]string{"gh": "ghp_realtoken0123456789", "an": "sk-ant-real-0123456789", "oa": "sk-real-openai-0123456789", "ge": "AIzaRealGemini0123456789"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(v), 0o600); err != nil {
@@ -37,7 +42,7 @@ func loadGenerated(t *testing.T, write bool, allow ...string) *config.Config {
 		AnthropicFile: filepath.Join(dir, "an"), AnthropicHost: "api.anthropic.com",
 		OpenAIFile: filepath.Join(dir, "oa"), OpenAIHost: "api.openai.com",
 		GeminiFile: filepath.Join(dir, "ge"), GeminiHost: "generativelanguage.googleapis.com",
-		AllowHosts: allow,
+		AllowHosts: allow, GitHubDownloads: downloads,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +128,33 @@ func TestGitHubRules(t *testing.T) {
 		}
 		if got := decide(rw, tc.method, tc.host, tc.path); got != tc.write {
 			t.Errorf("github-write: %s %s%s = %v, want %v", tc.method, tc.host, tc.path, got, tc.write)
+		}
+	}
+}
+
+func TestGitHubDownloads(t *testing.T) {
+	off := loadGenerated(t, false)
+	on := loadGeneratedWith(t, false, true)
+	cases := []struct {
+		method, host, path string
+		off, on            policy.Action
+	}{
+		{"GET", "github.com", "/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-x64.zip", policy.Deny, policy.Allow},
+		{"HEAD", "github.com", "/oven-sh/bun/releases/download/v1/x", policy.Deny, policy.Allow},
+		{"POST", "github.com", "/oven-sh/bun/releases/download/v1/x", policy.Deny, policy.Deny},
+		{"GET", "github.com", "/oven-sh/bun/releases", policy.Deny, policy.Deny},
+		{"GET", "github.com", "/oven-sh/bun.git/info/refs", policy.Deny, policy.Deny},
+		{"GET", "release-assets.githubusercontent.com", "/github-production-release-asset/1", policy.Deny, policy.Allow},
+		{"PUT", "release-assets.githubusercontent.com", "/x", policy.Deny, policy.Deny},
+		{"GET", "objects.githubusercontent.com", "/x", policy.Deny, policy.Allow},
+		{"DELETE", "github.com", "/octo/demo/releases/download/v1/x", policy.Deny, policy.Deny},
+	}
+	for _, tc := range cases {
+		if got := decide(off, tc.method, tc.host, tc.path); got != tc.off {
+			t.Errorf("off: %s %s%s = %v, want %v", tc.method, tc.host, tc.path, got, tc.off)
+		}
+		if got := decide(on, tc.method, tc.host, tc.path); got != tc.on {
+			t.Errorf("on: %s %s%s = %v, want %v", tc.method, tc.host, tc.path, got, tc.on)
 		}
 	}
 }

@@ -42,6 +42,9 @@ inputs:
   github-write:
     description: "true lets the agent comment, open pull requests and push branches in this repository. Settings, workflows, releases, deletes and merges stay refused."
     default: "false"
+  github-downloads:
+    description: "Let the agent download public GitHub release files (GET only), which setup actions such as setup-bun use. auto: on in wrap mode, off in run mode."
+    default: auto
   allow-hosts:
     description: Other hosts the agent may read from (GET and HEAD only, no secrets), one per line, such as registry.npmjs.org.
     default: ""
@@ -110,6 +113,7 @@ runs:
         KC_GITHUB_TOKEN: ${{ inputs.github-token }}
         KC_GITHUB_WRITE: ${{ inputs.github-write }}
         KC_ALLOW_HOSTS: ${{ inputs.allow-hosts }}
+        KC_GITHUB_DOWNLOADS: ${{ inputs.github-downloads }}
         KC_ANTHROPIC_HOST: ${{ inputs.anthropic-host }}
         KC_OPENAI_HOST: ${{ inputs.openai-host }}
         KC_GEMINI_HOST: ${{ inputs.gemini-host }}

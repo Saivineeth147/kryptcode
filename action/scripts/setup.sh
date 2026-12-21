@@ -29,6 +29,12 @@ fi
 port=${KC_PORT:-8787}
 [[ "$port" =~ ^[0-9]{4,5}$ ]] && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || die "port must be a number from 1024 to 65535"
 case "${KC_GITHUB_WRITE:-false}" in true|false) ;; *) die "github-write must be true or false" ;; esac
+downloads=${KC_GITHUB_DOWNLOADS:-auto}
+case "$downloads" in
+  auto) downloads=false; [ "$mode" = wrap ] && downloads=true ;;
+  true|false) ;;
+  *) die "github-downloads must be auto, true or false" ;;
+esac
 
 if [ "$mode" = wrap ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ "${KC_ALLOW_ID_TOKEN:-false}" != true ]; then
   die "this job has id-token: write, so a later step could mint a token KryptCode never sees (Claude Code Action does this for its GitHub App). Remove id-token: write from the job, or set allow-id-token: true if you know why it is there"
@@ -97,6 +103,7 @@ args=(--repo "${GITHUB_REPOSITORY:?}" --port "$port" --home "$KC_HOME")
 # Keep the real values out of everything this script starts from here on.
 unset KC_GITHUB_TOKEN KC_ANTHROPIC_API_KEY KC_OPENAI_API_KEY KC_GEMINI_API_KEY
 [ "${KC_GITHUB_WRITE:-false}" = true ] && args+=(--github-write)
+[ "$downloads" = true ] && args+=(--github-downloads)
 args+=(--anthropic-host "${KC_ANTHROPIC_HOST:-api.anthropic.com}" --openai-host "${KC_OPENAI_HOST:-api.openai.com}" --gemini-host "${KC_GEMINI_HOST:-generativelanguage.googleapis.com}")
 while IFS= read -r h; do args+=(--allow-host "$h"); done < <(printf '%s\n' "${KC_ALLOW_HOSTS:-}" | tr ', \t' '\n\n\n' | sed 's/#.*//' | grep -v '^[[:space:]]*$' || true)
 
