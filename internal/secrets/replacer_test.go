@@ -12,6 +12,7 @@ import (
 	"math/rand"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -466,5 +467,81 @@ func TestReaderPauseAfterGuess(t *testing.T) {
 		if fmt.Sprint(a) != fmt.Sprint(b) {
 			t.Fatalf("guess of %d chars: right %v, wrong %v", n, a, b)
 		}
+	}
+}
+
+// blockingSource counts reads; each blocks until Close.
+type blockingSource struct {
+	mu     sync.Mutex
+	reads  int
+	closed chan struct{}
+}
+
+func (b *blockingSource) Read([]byte) (int, error) {
+	b.mu.Lock()
+	b.reads++
+	b.mu.Unlock()
+	<-b.closed
+	return 0, io.ErrClosedPipe
+}
+
+func (b *blockingSource) Close() error {
+	close(b.closed)
+	return nil
+}
+
+func (b *blockingSource) count() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.reads
+}
+
+// A live reader reads nothing before its first Read (reading a response
+// body can fill in shared state, such as its trailers), Close waits for its
+// goroutine, and Read after Close fails instead of hanging.
+func TestLiveReaderStartsOnReadAndStopsOnClose(t *testing.T) {
+	r := NewReplacer(pairs("SECRETVALUE", "kcp_x"))
+	src := &blockingSource{closed: make(chan struct{})}
+	sr := NewLiveReader(src, r, nil, 20*time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	if n := src.count(); n != 0 {
+		t.Fatalf("source read %d times before the first Read", n)
+	}
+	got := make(chan error, 1)
+	go func() { _, err := sr.Read(make([]byte, 10)); got <- err }()
+	for src.count() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := sr.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-sr.pumped:
+	default:
+		t.Fatal("Close returned before the read goroutine stopped")
+	}
+	select {
+	case err := <-got:
+		if err == nil {
+			t.Fatal("pending Read got no error after Close")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("pending Read hangs after Close")
+	}
+	if _, err := sr.Read(make([]byte, 10)); err == nil {
+		t.Fatal("Read after Close got no error")
+	}
+
+	// closed before any Read: no goroutine, no wait, Read fails
+	src = &blockingSource{closed: make(chan struct{})}
+	sr = NewLiveReader(src, r, nil, 20*time.Millisecond)
+	if err := sr.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sr.Read(make([]byte, 10)); err == nil {
+		t.Fatal("Read after Close got no error")
+	}
+	if n := src.count(); n != 0 {
+		t.Fatalf("source read %d times after Close", n)
 	}
 }

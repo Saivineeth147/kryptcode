@@ -8,6 +8,7 @@ package secrets
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"sync"
 	"time"
@@ -137,7 +138,9 @@ type Reader struct {
 	chunks chan chunk
 	done   chan struct{}
 	stop   sync.Once
-	last   time.Time // when the last input arrived
+	start  sync.Once
+	pumped chan struct{} // closed when the pump goroutine has returned
+	last   time.Time     // when the last input arrived
 }
 
 type chunk struct {
@@ -154,17 +157,20 @@ func NewReader(src io.Reader, r *Replacer, hit func(name string)) *Reader {
 
 // NewLiveReader is NewReader for responses that may stay open, such as
 // server-sent events: when src pauses for idle, the held bytes go out. It
-// reads src in a goroutine; Close stops it.
+// reads src in a goroutine from the first Read on; Close stops it. Reading
+// src can change shared state when src ends (an HTTP response body fills in
+// the response's trailers), so nothing reads ahead before the first Read,
+// and Close returns only once that goroutine is done.
 func NewLiveReader(src io.Reader, r *Replacer, hit func(name string), idle time.Duration) *Reader {
 	sr := NewReader(src, r, hit)
 	if !r.Empty() && idle > 0 {
-		sr.idle, sr.chunks, sr.done = idle, make(chan chunk), make(chan struct{})
-		go sr.pump()
+		sr.idle, sr.chunks, sr.done, sr.pumped = idle, make(chan chunk), make(chan struct{}), make(chan struct{})
 	}
 	return sr
 }
 
 func (sr *Reader) pump() {
+	defer close(sr.pumped)
 	for {
 		buf := make([]byte, 32*1024)
 		n, err := sr.in.Read(buf)
@@ -201,6 +207,7 @@ func (sr *Reader) Read(p []byte) (int, error) {
 			n, err = sr.in.Read(sr.buf)
 			b = sr.buf[:n]
 		} else {
+			sr.start.Do(func() { go sr.pump() })
 			var wait <-chan time.Time
 			var t *time.Timer
 			if sr.src.Holding() {
@@ -214,6 +221,11 @@ func (sr *Reader) Read(p []byte) (int, error) {
 				sr.last = time.Now()
 			case <-wait:
 				released = true
+			case <-sr.done:
+				if t != nil {
+					t.Stop()
+				}
+				return 0, errReaderClosed
 			}
 			if t != nil {
 				t.Stop()
@@ -333,11 +345,33 @@ func (sr *Reader) Close() error {
 	if sr.done != nil {
 		sr.stop.Do(func() { close(sr.done) })
 	}
-	if c, ok := sr.in.(io.Closer); ok {
-		return c.Close()
+	var err error
+	c, closer := sr.in.(io.Closer)
+	if closer {
+		err = c.Close()
 	}
-	return nil
+	if sr.pumped != nil {
+		started := true
+		sr.start.Do(func() { started = false }) // no pump from here on
+		if started && closer {
+			// The source is closed, so the pump's read returns. Wait a bounded
+			// time in case a source does not unblock on Close.
+			t := time.NewTimer(pumpStopWait)
+			select {
+			case <-sr.pumped:
+			case <-t.C:
+			}
+			t.Stop()
+		}
+	}
+	return err
 }
+
+// errReaderClosed is what Read returns after Close.
+var errReaderClosed = errors.New("secrets: read after close")
+
+// pumpStopWait bounds how long Close waits for the read goroutine.
+var pumpStopWait = 5 * time.Second
 
 // Pairs returns a copy of the replacer's pairs.
 func (r *Replacer) Pairs() []Pair {
