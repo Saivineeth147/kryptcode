@@ -155,7 +155,7 @@ A path glob starts with `/` and is matched one segment at a time:
 - `**`, as a whole segment, matches any number of segments, including none. `/repos/**` matches `/repos`, `/repos/a` and `/repos/a/b/c`.
 - The query string is not part of the path.
 
-Before any rule is checked, KryptCode refuses (with `ambiguous_path`) a path that a server could read differently: dot segments (`/a/../b`), doubled slashes, encoded slashes, backslashes or dots (`%2f`, `%5c`, `%2e`, also double encoded), and NUL bytes.
+Before any rule is checked, KryptCode refuses (with `ambiguous_path`) a path that a server could read differently: dot segments (`/a/../b`), doubled slashes, encoded slashes, backslashes or dots (`%2f`, `%5c`, `%2e`, also double encoded), and NUL bytes. One exception: an encoded slash alone, as npm sends for scoped packages (`/@scope%2fname`), is passed on a host where no rule that applies to the agent has `paths`, because there the path cannot change the decision.
 
 ## oauth
 

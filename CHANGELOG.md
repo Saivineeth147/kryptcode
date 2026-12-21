@@ -10,6 +10,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- npm scoped packages (`/@scope%2fname`) were refused as `ambiguous_path` on every host; an encoded slash alone now passes on hosts where no rule looks at the path. Dot segments, double encoding and other encoded separators are still refused everywhere.
 - `kryptcode exec` now also removes agent tokens (`token_env`) and OAuth client secrets (`client_secret_env`) from the agent's environment, not only `from_env` secrets.
 - `env`, `exec` and `doctor` connect over loopback when `listen` has an empty or unspecified host.
 - `--help` on a command prints its usage and an example and exits 0; a bad flag exits 2 without repeating the error.

@@ -988,3 +988,40 @@ func TestEmptyMethodOverrideIgnored(t *testing.T) {
 		t.Fatalf("%d %s", resp.StatusCode, body)
 	}
 }
+
+func TestEncodedSlashOnPathFreeHost(t *testing.T) {
+	h := newHarness(t, baseConfig)
+	// npm asks for scoped packages as /@scope%2fname. No rule for
+	// other.example.test looks at the path, so it goes through as sent.
+	resp, body := h.do(mustReq(t, "GET", "https://other.example.test/@google%2fgemini-cli", nil))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d %s", resp.StatusCode, body)
+	}
+	up := h.seenAt("other.example.test")
+	if len(up) != 1 || !strings.EqualFold(up[0].RawPath, "/@google%2fgemini-cli") {
+		t.Fatalf("upstream saw %+v", up)
+	}
+	if ev := h.lastEvent(); !strings.Contains(strings.Join(ev.Notes, ","), "encoded_slash_in_path") {
+		t.Fatalf("event %+v", ev)
+	}
+	// Still refused: dot segments behind the encoded slash, double
+	// encoding, other encoded separators, and any host with a path rule.
+	for _, u := range []string{
+		"https://other.example.test/a%2f..%2fb",
+		"https://other.example.test/a/..%2fb",
+		"https://other.example.test/a%252fb",
+		"https://other.example.test/a%2f%2e%2e/b",
+		"https://other.example.test/a%5cb",
+		"https://other.example.test/a%2f/b",
+		"https://api.example.test/ok%2fadmin",
+		"https://api.example.test/@scope%2fname",
+	} {
+		resp, _ := h.do(mustReq(t, "GET", u, nil))
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status %d", u, resp.StatusCode)
+		}
+	}
+	if n := len(h.seenAt("api.example.test")); n != 0 {
+		t.Fatalf("%d refused requests reached api.example.test", n)
+	}
+}

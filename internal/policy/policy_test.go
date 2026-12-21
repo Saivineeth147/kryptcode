@@ -3,7 +3,10 @@
 
 package policy
 
-import "testing"
+import (
+	"net/url"
+	"testing"
+)
 
 func TestNormalizeHost(t *testing.T) {
 	ok := map[string]string{
@@ -240,4 +243,62 @@ func TestValidMethod(t *testing.T) {
 			t.Errorf("%q accepted", m)
 		}
 	}
+}
+
+func TestEncodedSlashOnly(t *testing.T) {
+	for _, c := range []struct {
+		raw  string
+		want bool
+	}{
+		{"/@google%2fgemini-cli", true},
+		{"/@types%2Fnode", true},
+		{"/@google%2fgemini-cli/-/gemini-cli-1.0.0.tgz", true},
+		{"/plain", false},        // nothing encoded: not this case
+		{"/a%2f..%2fb", false},   // a dot segment once decoded
+		{"/a/..%2fb", false},     // same
+		{"/a%252fb", false},      // double encoding
+		{"/a%2f%2e%2e/b", false}, // encoded dots
+		{"/a%5cb%2fc", false},    // encoded backslash
+		{"/a%2f/b", false},       // empty segment once decoded
+		{"/a%2f%00b", false},     // NUL
+		{"/a/../b%2fc", false},   // dot segment as sent
+	} {
+		d, err := url.PathUnescape(c.raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := EncodedSlashOnly(d, c.raw); got != c.want {
+			t.Errorf("%s: %v, want %v", c.raw, got, c.want)
+		}
+	}
+}
+
+func TestPathFree(t *testing.T) {
+	p := &Policy{Default: Deny, Rules: []Rule{
+		{Name: "a", Hosts: mustHosts(t, "a.test"), Paths: []string{"/x/**"}, Action: Deny},
+		{Name: "b", Hosts: mustHosts(t, "a.test", "b.test"), Action: Allow},
+		{Name: "c", Hosts: mustHosts(t, "*"), Agents: []string{"other"}, Paths: []string{"/y"}, Action: Allow},
+	}}
+	if p.PathFree("agent", "a.test", 443) {
+		t.Error("a.test has a path rule")
+	}
+	if !p.PathFree("agent", "b.test", 443) {
+		t.Error("b.test has no path rule for this agent")
+	}
+	if p.PathFree("other", "b.test", 443) {
+		t.Error("rule c looks at the path for agent other")
+	}
+}
+
+func mustHosts(t *testing.T, raw ...string) []HostPattern {
+	t.Helper()
+	var out []HostPattern
+	for _, r := range raw {
+		hp, err := ParseHostPattern(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, hp)
+	}
+	return out
 }

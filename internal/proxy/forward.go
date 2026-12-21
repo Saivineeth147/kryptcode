@@ -246,8 +246,17 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	}
 	cleaned, ok := policy.CleanPath(r.URL.Path, r.URL.EscapedPath())
 	if !ok {
-		s.deny(w, ev, http.StatusBadRequest, "ambiguous_path", "")
-		return
+		// An encoded slash (npm asks for /@scope%2fname) is refused only
+		// where some rule for this host looks at the path; elsewhere the
+		// path cannot change the decision. MCP servers are matched by path,
+		// so they keep the strict check.
+		esc := r.URL.EscapedPath()
+		if !policy.EncodedSlashOnly(r.URL.Path, esc) || !s.cfg.Policy.PathFree(agent, tgt.host, tgt.port) || s.cfg.MCPFor(tgt.host, tgt.port) != nil {
+			s.deny(w, ev, http.StatusBadRequest, "ambiguous_path", "")
+			return
+		}
+		cleaned = esc
+		ev.Notes = append(ev.Notes, "encoded_slash_in_path")
 	}
 	fullURL := tgt.scheme + "://" + tgt.authority() + r.URL.EscapedPath()
 	rc := &RequestContext{Agent: agent, Scheme: tgt.scheme, Host: tgt.host, Port: tgt.port, Method: r.Method, Path: cleaned, URL: fullURL, Event: ev}

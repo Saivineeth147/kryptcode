@@ -5,6 +5,7 @@ package policy
 
 import (
 	"fmt"
+	"net/url"
 	"path"
 	"strings"
 )
@@ -209,6 +210,46 @@ func (p *Policy) HostReachable(agent, host string, port int) bool {
 		}
 	}
 	return p.Default != Deny
+}
+
+// PathFree reports whether the decision for any request from agent to
+// host:port is the same whatever its path: no rule that could match the
+// agent and host looks at the path. Then a path that is ambiguous to a
+// server (an encoded slash, such as npm's /@scope%2fname) cannot change
+// what the rules decide.
+func (p *Policy) PathFree(agent, host string, port int) bool {
+	for i := range p.Rules {
+		r := &p.Rules[i]
+		if r.matchAgent(agent) && r.matchHost(host, port) && len(r.Paths) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// EncodedSlashOnly reports whether the only thing that makes a path
+// ambiguous is an encoded slash (%2F): the path is otherwise clean, with no
+// dot segments, empty segments, backslashes, NULs or other encoded
+// separators, once or twice decoded.
+func EncodedSlashOnly(decoded, raw string) bool {
+	lr := strings.ToLower(raw)
+	if !strings.Contains(lr, "%2f") {
+		return false
+	}
+	alt := strings.ReplaceAll(lr, "%2f", "_")
+	// Decoding the rest must not bring in another separator or dot.
+	d, err := url.PathUnescape(alt)
+	if err != nil {
+		return false
+	}
+	if _, ok := CleanPath(d, alt); !ok {
+		return false
+	}
+	// Read with the slash decoded, the path must be clean as well: no
+	// "a%2f..%2fb" (a dot segment to a server that decodes) and no double
+	// encoding ("%252f" decodes to a literal "%2f").
+	_, ok := CleanPath(decoded, decoded)
+	return ok
 }
 
 // ValidatePathGlob checks a path glob.
