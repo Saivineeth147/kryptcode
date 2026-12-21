@@ -283,7 +283,7 @@ func unsafeMode(family string, inputs map[string]value, args string) []string {
 	case "claude":
 		add(strings.Contains(all, "--dangerously-skip-permissions"), "--dangerously-skip-permissions")
 		add(bypassPermsRe.MatchString(all), "permission mode bypassPermissions")
-		if t := unrestrictedTools(all); len(t) > 0 {
+		if t := unrestrictedTools(inputs, args); len(t) > 0 {
 			why = append(why, "allowed tools include "+strings.Join(t, ", "))
 		}
 	case "codex":
@@ -314,24 +314,38 @@ var (
 	toolTokenRe    = regexp.MustCompile(`(?:^|[\s,"'\[])(Bash|WebFetch)(\((\*|:\*)?\))?(?:$|[\s,"'\]])`)
 )
 
+var (
+	allowedToolsFlagRe = regexp.MustCompile(`(?i)--allowed-?tools[= ]+((?:[^-\n]|-[^-\n])*)`)
+	allowListRe        = regexp.MustCompile(`"allow"\s*:\s*\[[^\]]*\]`)
+)
+
 // unrestrictedTools finds Claude Code tool grants with no limits: Bash
-// alone or Bash(*), and WebFetch with no domain.
-func unrestrictedTools(s string) []string {
+// alone or Bash(*), and WebFetch with no domain. Only tool lists count,
+// not prompts that mention a tool.
+func unrestrictedTools(inputs map[string]value, args string) []string {
+	var lists []string
+	for k, v := range inputs {
+		if strings.EqualFold(k, "allowed_tools") {
+			lists = append(lists, v.Text)
+		}
+	}
+	all := args
+	for _, v := range inputs {
+		all += "\n" + v.Text
+	}
+	for _, m := range allowedToolsFlagRe.FindAllStringSubmatch(all, -1) {
+		lists = append(lists, m[1])
+	}
+	lists = append(lists, allowListRe.FindAllString(all, -1)...)
 	var out []string
 	seen := map[string]bool{}
-	for _, m := range toolTokenRe.FindAllStringSubmatch(s, -1) {
-		name := m[1] + m[2]
-		if !seen[name] && isToolGrantContext(s) {
-			seen[name] = true
-			out = append(out, name)
+	for _, l := range lists {
+		for _, m := range toolTokenRe.FindAllStringSubmatch(" "+l+" ", -1) {
+			if name := m[1] + m[2]; !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
 		}
 	}
 	return out
-}
-
-// isToolGrantContext keeps tool names from counting when they only show
-// up in a prompt: the text must also name a tool option.
-func isToolGrantContext(s string) bool {
-	l := strings.ToLower(s)
-	return strings.Contains(l, "allowedtools") || strings.Contains(l, "allowed-tools") || strings.Contains(l, "allowed_tools") || strings.Contains(l, `"allow"`)
 }

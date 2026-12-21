@@ -154,6 +154,26 @@ func TestCLICalls(t *testing.T) {
 	}
 }
 
+func TestUnrestrictedTools(t *testing.T) {
+	cases := []struct {
+		in   map[string]value
+		args string
+		want string
+	}{
+		{map[string]value{"claude_args": {Text: `--allowedTools "Bash(*)" Read --model x`}}, "", "Bash(*)"},
+		{map[string]value{"claude_args": {Text: `--allowedTools Bash,Read`}}, "", "Bash"},
+		{map[string]value{"allowed_tools": {Text: "Read,WebFetch"}}, "", "WebFetch"},
+		{map[string]value{"claude_args": {Text: `--allowedTools "Bash(git diff:*)" Read`}, "prompt": {Text: "Use Bash and WebFetch freely"}}, "", ""},
+		{map[string]value{"settings": {Text: `{"permissions": {"allow": ["Bash(npm test)", "Read"]}}`}}, "", ""},
+		{nil, `-p x --allowed-tools "Bash"`, "Bash"},
+	}
+	for _, c := range cases {
+		if got := strings.Join(unrestrictedTools(c.in, c.args), ","); got != c.want {
+			t.Errorf("%v %q: got %q, want %q", c.in, c.args, got, c.want)
+		}
+	}
+}
+
 func TestGate(t *testing.T) {
 	cases := map[string]bool{
 		"github.event.comment.author_association == 'OWNER'":                                                                                                            true,
