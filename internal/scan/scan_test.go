@@ -116,6 +116,14 @@ func TestFindingDetails(t *testing.T) {
 			t.Fatalf("composite finding should point at the calling step and name the action: %+v", f)
 		}
 	}
+	// Only new issues are open to anyone in the dispatch layout; comment
+	// and review events pass an author check written with ||.
+	res, _ = Repo("testdata/dispatch-open-issues")
+	for _, f := range res.Findings {
+		if f.Rule == RuleOutsiderStart && (len(f.Why) == 0 || !strings.HasPrefix(f.Why[0], "started by issues (opened, reopened), which")) {
+			t.Fatalf("event list too wide: %q", f.Why)
+		}
+	}
 	res, _ = Repo("testdata/bad-agentic")
 	if len(res.Generated) != 1 || !strings.HasSuffix(res.Generated[0], "triage.lock.yml") {
 		t.Fatalf("generated lock file not skipped: %v", res.Generated)
@@ -219,6 +227,8 @@ func TestGatePerEvent(t *testing.T) {
 		want        bool
 	}{
 		{cond, "issue_comment", true},
+		{"contains(fromJSON('[\"OWNER\", \"MEMBER\", \"COLLABORATOR\"]'), github.event.comment.author_association || github.event.review.author_association || github.event.issue.author_association)", "pull_request_review", true},
+		{"contains(fromJSON('[\"OWNER\"]'), github.event.comment.author_association || github.event.comment.body)", "issue_comment", false},
 		{cond, "issues", false},
 		{"github.event_name == 'issue_comment' && github.event.comment.author_association == 'OWNER'", "issues", true}, // never runs on issues
 		{"github.event_name != 'issues'", "issues", true},

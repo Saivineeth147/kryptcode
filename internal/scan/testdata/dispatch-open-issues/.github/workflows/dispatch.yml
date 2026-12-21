@@ -15,7 +15,7 @@ jobs:
     if: |-
       (github.event_name == 'issues') ||
       (github.event_name != 'issues' && startsWith(github.event.comment.body, '@ai') &&
-       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association || github.event.review.author_association || github.event.issue.author_association))
     runs-on: ubuntu-latest
     outputs:
       command: ${{ steps.route.outputs.command }}

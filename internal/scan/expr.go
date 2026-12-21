@@ -228,8 +228,11 @@ func gateFor(cond string, gateSteps map[string]bool, event string) (bool, string
 }
 
 var (
-	assocEqRe        = regexp.MustCompile(`(?i)author_association\s*==\s*'(OWNER|MEMBER|COLLABORATOR)'|'(OWNER|MEMBER|COLLABORATOR)'\s*==\s*[\w.]*author_association`)
-	assocListRe      = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*[\w.]*author_association\s*\)`)
+	assocEqRe = regexp.MustCompile(`(?i)author_association\s*==\s*'(OWNER|MEMBER|COLLABORATOR)'|'(OWNER|MEMBER|COLLABORATOR)'\s*==\s*[\w.]*author_association`)
+	// The second argument may be one author_association field or several
+	// joined with ||, as in contains(list, comment.author_association ||
+	// review.author_association): whichever is set must be in the list.
+	assocListRe      = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*[\w.]*author_association(\s*\|\|\s*[\w.]*author_association)*\s*\)`)
 	actorEqRe        = regexp.MustCompile(`(?i)(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user|issue\.user|review\.user)\.login)\s*==\s*'([^']+)'|'([^']+)'\s*==\s*(github\.(actor|triggering_actor)|github\.event\.sender\.login)`)
 	actorListRe      = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user)\.login)\s*\)`)
 	forkCheckRe      = regexp.MustCompile(`(?i)head\.repo\.full_name\s*==\s*github\.repository|github\.repository\s*==\s*[\w.]*head\.repo\.full_name|head\.repo\.fork\s*==\s*false|!\s*github\.event\.pull_request\.head\.repo\.fork`)
