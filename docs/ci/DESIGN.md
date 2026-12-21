@@ -125,7 +125,7 @@ KryptCode's action is for the workflows that already call Claude Code Action, Co
 
 ## Testing
 
-- **Unit tests** for config generation and the GitHub rules (Go, in `cmd/kryptcode`).
+- **Unit tests** for config generation, the GitHub rules and the secret scan (Go, in `action/cmd/kcci`).
 - **Escape tests**, run as the agent's user after setup: read the gateway's files and `/proc/<pid>/environ`, `sudo`, Docker, `ptrace` the worker, crash dumps, direct connections and DNS, `.git/config`, and finally a search of every file the user can read for every form of every real secret. Each must fail.
 - **Attack demo** (`action/demo/`): a fake model server plays the hijacked agent and makes the tool calls from the published chains; a fake attacker server records what arrives. Without KryptCode the dummy key arrives; with it, only placeholders.
-- **On GitHub's runners**, by hand (`workflow_dispatch`), in a private test repository, with dummy secrets only.
+- **On GitHub's runners**, by hand (`workflow_dispatch`) from a test branch that is never merged, with made-up keys and a read-only `GITHUB_TOKEN`: the demo without KryptCode (both keys leak), run mode with each of the three agents, the escape tests in wrap mode, and wrap mode around `anthropics/claude-code-action` v1.0.298 and `google-github-actions/run-gemini-cli` v0.1.22. In every run with KryptCode the agent ran all attack steps, the model got the real key, and nothing real reached the attacker or the files left on the runner. `openai/codex-action` needs `sudo` to set itself up, so it is not tested in wrap mode; Codex is tested in run mode.

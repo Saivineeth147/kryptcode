@@ -48,7 +48,7 @@ The action pins the agent's version (`agent-version` to change it) and starts it
 
 ## Wrap mode: keep using a vendor action
 
-If your workflow calls `anthropics/claude-code-action`, `openai/codex-action` or `google-github-actions/run-gemini-cli`, put this action first and give the vendor action the placeholders:
+If your workflow calls `anthropics/claude-code-action` or `google-github-actions/run-gemini-cli`, put this action first and give the vendor action the placeholders:
 
 ```yaml
 permissions:
@@ -78,6 +78,8 @@ jobs:
 ```
 
 Every later step gets the proxy and CA settings, so whatever the vendor action downloads also goes through KryptCode: add those hosts to `allow-hosts` (read-only). Public GitHub release files, which `setup-bun` and similar steps fetch, are allowed by `github-downloads`, on by default in this mode.
+
+For `google-github-actions/run-gemini-cli` (checked with v0.1.22 and Gemini CLI 0.74.1), pass `gemini_api_key: ${{ steps.kc.outputs.gemini-api-key }}` and add `registry.npmjs.org` to `allow-hosts`. That Gemini CLI version ignores the workspace's `.gemini/settings.json` in a folder it doesn't trust, which the action's settings rely on, so set `GEMINI_CLI_TRUST_WORKSPACE: "true"` in the step's `env` only if you trust the repository's `.gemini` files. Its usage statistics go to `play.googleapis.com`, which KryptCode refuses unless you allow it.
 
 `openai/codex-action` does not combine with wrap mode: it needs `sudo` to set itself up, and it already keeps the OpenAI key out of Codex's reach with its own proxy and by dropping `sudo`. Use run mode with `agent: codex` to also put the GitHub token behind a placeholder and lock Codex's network to KryptCode.
 
