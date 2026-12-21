@@ -29,7 +29,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: 'Which platforms does it run on?',
-    a: 'It builds for macOS, Linux and Windows on amd64 and arm64. Until the first release, install it with go install or build it from source.',
+    a: 'It builds for macOS, Linux and Windows on amd64 and arm64. Each release has checksummed, signed binaries for all six, and the one-line installer covers macOS and Linux.',
   },
   {
     q: 'What does it cost?',
@@ -37,6 +37,6 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: 'How do I report a security problem?',
-    a: 'Privately, by email to security@kryptcode.com, or through the repository\u2019s private vulnerability reporting once it is turned on. The security page has the details and response times. Please do not open a public issue for it.',
+    a: 'Privately, with the Report a vulnerability form on the repository\u2019s Security tab. If you can\u2019t use GitHub, email security@kryptcode.com. The security page has the details and response times. Please do not open a public issue for it.',
   },
 ];

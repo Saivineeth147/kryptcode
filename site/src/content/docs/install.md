@@ -1,12 +1,12 @@
 ---
 title: "Install"
-description: "Install KryptCode with go install, from source, or in Docker. A one-line installer comes with the first release."
+description: "Install KryptCode with the one-line installer, a release binary, go install, from source, or in Docker."
 ---
-KryptCode is a single static binary for macOS, Linux and Windows. Checksummed, signed binaries and a one-line installer come with the first release. Until then, install it with Go, or build the Docker image from the repo.
+KryptCode is a single static binary for macOS, Linux and Windows. Each [release](https://github.com/Saivineeth147/kryptcode/releases) has checksummed, signed binaries for all of them.
 
-## One-line installer (coming with the first release)
+## One-line installer
 
-Once release binaries are published, this will be the quickest way on Linux and macOS. It is not live yet:
+The quickest way on Linux and macOS:
 
 ```text
 curl -fsSL https://kryptcode.com/install.sh | sh

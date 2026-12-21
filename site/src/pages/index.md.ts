@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { faqs } from '../data/faq';
 import { summary } from '../data/bench';
-import { INSTALL_GO } from '../data/site';
+import { INSTALL_GO, REPO } from '../data/site';
 
 export const GET: APIRoute = () => {
   const text = `# KryptCode
@@ -16,7 +16,7 @@ Your agents hold placeholders, never real keys. KryptCode adds the real key on t
 ${INSTALL_GO}
 \`\`\`
 
-Needs Go 1.22 or newer. Prebuilt, checksummed binaries for macOS, Linux and Windows come with the first release.
+Needs Go 1.22 or newer. Prebuilt, checksummed binaries for macOS, Linux and Windows are on the [releases page](${REPO}/releases).
 
 ## Quick start
 
