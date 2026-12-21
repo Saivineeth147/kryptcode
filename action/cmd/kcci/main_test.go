@@ -191,7 +191,8 @@ func TestSecretsBoundToTheirHosts(t *testing.T) {
 }
 
 func TestBuildConfigRejects(t *testing.T) {
-	base := ConfigOptions{Repo: "octo/demo", Port: 8787, Home: "/var/lib/kryptcode", GitHubFile: "/x", AnthropicHost: "api.anthropic.com", OpenAIHost: "api.openai.com", GeminiHost: "g.example.com"}
+	dir := t.TempDir() // an absolute path on every system
+	base := ConfigOptions{Repo: "octo/demo", Port: 8787, Home: dir, GitHubFile: filepath.Join(dir, "x"), AnthropicHost: "api.anthropic.com", OpenAIHost: "api.openai.com", GeminiHost: "g.example.com"}
 	bad := []func(o *ConfigOptions){
 		func(o *ConfigOptions) { o.Repo = "octo" },
 		func(o *ConfigOptions) { o.Repo = "octo/demo/x" },
