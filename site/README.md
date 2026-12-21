@@ -1,6 +1,6 @@
 # kryptcode.com
 
-The project website. Static, built with [Astro](https://astro.build), no tracking, no cookies.
+The project website. Static, built with [Astro](https://astro.build), no tracking. The only cookies are the bot check's on the three form pages.
 
 ```sh
 cd site
