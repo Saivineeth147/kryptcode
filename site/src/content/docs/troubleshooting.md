@@ -11,7 +11,7 @@ kryptcode doctor
 
 It checks the config, the CA, that the gateway is running, that each agent's token is accepted, that TLS through the KryptCode CA works, and that every secret is loaded or signed in. Each failed check prints the fix.
 
-When KryptCode refuses a request, the agent gets a JSON body with `"error": "blocked by kryptcode"`, a `reason` and a request `id`, and the response carries `X-KryptCode-Reason`. The same `id` is in the audit log:
+When KryptCode refuses a request, the agent gets a JSON body with `"error": "blocked by kryptcode"`, a `reason` and a request `id`, and the response carries `X-KryptCode-Reason`. KryptCode removes any `X-KryptCode-*` header or trailer a server sends, so these headers always come from KryptCode. The same `id` is in the audit log:
 
 ```sh
 grep '"id":"REQUEST_ID"' ~/.kryptcode/audit.jsonl

@@ -33,6 +33,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - Windows: Ctrl-C while an `ask` waited was refused as "no terminal input" instead of "KryptCode is stopping", since Ctrl-C also ends the console read. Both refuse; the audit reason is now `shutting_down` as on other systems.
 - At shutdown, the last answers inside HTTPS tunnels (such as the refusal of an `ask` still waiting) could be cut off when `run` exited right after the last request ended. Shutdown now waits until those answers are written.
 - A server that sent trailers could have them written while KryptCode was still reading their names (a data race since the streaming scrubber started reading ahead); with bad timing this could stop the gateway. The scrubber now starts reading on the first read, and closing it waits for its reader.
+- A server could answer with KryptCode's own `X-KryptCode-*` headers (or trailers) and make its response look like a KryptCode refusal. These are now removed from upstream responses, in any letter case.
 - A response cut off midway (by the server, the agent, or shutdown) is now written to the audit log, noted `response_cut_off`; at the end of the shutdown grace time open tunnels are closed and the requests in them audited.
 - `kryptcode login` no longer crashes on a malformed `WWW-Authenticate` header from an MCP server, and reads its parameters per RFC 9110.
 - Echoed secrets with punctuation are also caught as HTML entities and in fully percent-encoded forms, including `encodeURIComponent`.

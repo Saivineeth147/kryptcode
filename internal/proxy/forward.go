@@ -489,7 +489,16 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		Transport:     s.transport,
 		FlushInterval: -1,
 		ErrorLog:      log.New(io.Discard, "", 0),
-		ModifyResponse: func(resp *http.Response) error {
+		ModifyResponse: func(resp *http.Response) (err error) {
+			// Only KryptCode may answer with X-KryptCode-* headers: drop any the
+			// server sent, now and in the trailers once they arrive.
+			dropOwnHeaders(resp.Header)
+			dropOwnHeaders(resp.Trailer)
+			defer func() {
+				if err == nil && resp.StatusCode != http.StatusSwitchingProtocols {
+					resp.Body = &trailerGuard{ReadCloser: resp.Body, resp: resp, red: redact, hit: countHit}
+				}
+			}()
 			for k, vs := range resp.Header {
 				for i, v := range vs {
 					vs[i] = redact.ReplaceString(v, countHit)
@@ -531,7 +540,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			}
 			if !redact.Empty() {
 				sr := secrets.NewLiveReader(resp.Body, redact, countHit, secrets.IdleRelease)
-				resp.Body = readCloser{&trailerRedactor{r: sr, resp: resp, red: redact, hit: countHit}, sr}
+				resp.Body = readCloser{sr, sr}
 				if r.Method != http.MethodHead {
 					resp.Header.Del("Content-Length")
 					resp.ContentLength = -1
@@ -621,29 +630,54 @@ func isUpgrade(r *http.Request) bool {
 	return false
 }
 
-// trailerRedactor redacts response trailers once the body is done; the
-// trailer values are only known at that point.
-type trailerRedactor struct {
-	r    io.Reader
+// trailerGuard handles response trailers once they are known: when the body
+// ends and again when it is closed (the server's trailers arrive when its
+// raw body is fully read, which a decompressor may leave to Close). It drops
+// X-KryptCode-* trailers and redacts the rest.
+type trailerGuard struct {
+	io.ReadCloser
 	resp *http.Response
 	red  *secrets.Replacer
 	hit  func(string)
-	done bool
 }
 
-func (t *trailerRedactor) Read(p []byte) (int, error) {
-	n, err := t.r.Read(p)
-	if err == io.EOF && !t.done {
-		t.done = true
-		for k, vs := range t.resp.Trailer {
-			for i, v := range vs {
-				vs[i] = t.red.ReplaceString(v, t.hit)
-			}
-			t.resp.Trailer[k] = vs
-		}
+func (t *trailerGuard) Read(p []byte) (int, error) {
+	n, err := t.ReadCloser.Read(p)
+	if err == io.EOF {
+		t.fix()
 	}
 	return n, err
 }
+
+func (t *trailerGuard) Close() error {
+	err := t.ReadCloser.Close()
+	t.fix()
+	return err
+}
+
+func (t *trailerGuard) fix() {
+	dropOwnHeaders(t.resp.Trailer)
+	if t.red.Empty() {
+		return
+	}
+	for k, vs := range t.resp.Trailer {
+		for i, v := range vs {
+			vs[i] = t.red.ReplaceString(v, t.hit)
+		}
+		t.resp.Trailer[k] = vs
+	}
+}
+
+// dropOwnHeaders removes X-KryptCode-* fields in any letter case.
+func dropOwnHeaders(h http.Header) {
+	for k := range h {
+		if len(k) >= len(ownHeaderPrefix) && strings.EqualFold(k[:len(ownHeaderPrefix)], ownHeaderPrefix) {
+			delete(h, k)
+		}
+	}
+}
+
+const ownHeaderPrefix = "X-KryptCode-"
 
 // authority is the Host header form: brackets for IPv6, port only when
 // it is not the scheme's default.
