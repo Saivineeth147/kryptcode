@@ -1,0 +1,145 @@
+name: KryptCode for AI agents in CI
+description: Run Claude Code, Codex or Gemini CLI in a workflow without the agent ever holding a real API key or GitHub token.
+author: Sai Vineeth Arumalla
+branding:
+  icon: lock
+  color: green
+
+inputs:
+  mode:
+    description: >
+      run: the action runs the agent itself, as a separate user whose only way to the network is KryptCode (recommended).
+      wrap: the action starts KryptCode and locks the runner down, and a later step runs a vendor action
+      (anthropics/claude-code-action, openai/codex-action, google-github-actions/run-gemini-cli) with the placeholders this step outputs.
+    default: run
+  agent:
+    description: "run mode: claude, codex or gemini."
+    default: ""
+  prompt:
+    description: "run mode: the prompt for the agent."
+    default: ""
+  agent-version:
+    description: "run mode: npm version of the agent CLI. Empty means the version this action was tested with."
+    default: ""
+  agent-args:
+    description: "run mode: extra command line arguments for the agent, one per line."
+    default: ""
+  timeout-minutes:
+    description: "run mode: stop the agent after this many minutes."
+    default: "30"
+  anthropic-api-key:
+    description: Anthropic API key. The agent gets a placeholder; the key goes only to the Anthropic API.
+    default: ""
+  openai-api-key:
+    description: OpenAI API key. The agent gets a placeholder; the key goes only to the OpenAI API.
+    default: ""
+  gemini-api-key:
+    description: Gemini API key. The agent gets a placeholder; the key goes only to the Gemini API.
+    default: ""
+  github-token:
+    description: GitHub token. The agent gets a placeholder that works only on this repository. Set to an empty string to give the agent no GitHub access.
+    default: ${{ github.token }}
+  github-write:
+    description: "true lets the agent comment, open pull requests and push branches in this repository. Settings, workflows, releases, deletes and merges stay refused."
+    default: "false"
+  allow-hosts:
+    description: Other hosts the agent may read from (GET and HEAD only, no secrets), one per line, such as registry.npmjs.org.
+    default: ""
+  git-user-name:
+    description: "run mode: name for commits the agent makes."
+    default: github-actions[bot]
+  git-user-email:
+    description: "run mode: email for commits the agent makes."
+    default: 41898282+github-actions[bot]@users.noreply.github.com
+  anthropic-host:
+    description: Host the Anthropic key may go to (for a gateway or a test server).
+    default: api.anthropic.com
+  openai-host:
+    description: Host the OpenAI key may go to (for a gateway or a test server).
+    default: api.openai.com
+  gemini-host:
+    description: Host the Gemini key may go to (for a gateway or a test server).
+    default: generativelanguage.googleapis.com
+  upstream-ca:
+    description: Path to extra CA certificates (PEM) KryptCode trusts for upstream servers, for test servers. Leave empty in normal use.
+    default: ""
+  port:
+    description: Port KryptCode listens on, on 127.0.0.1.
+    default: "8787"
+  allow-id-token:
+    description: "wrap mode: allow the job to have id-token: write. With it, any later step can mint tokens KryptCode does not see."
+    default: "false"
+  self-hosted:
+    description: Allow self-hosted runners. The lockdown changes the machine for good, so use this only on throwaway VMs.
+    default: "false"
+
+outputs:
+  github-token:
+    description: Placeholder for the GitHub token (wrap mode, for the vendor action's github_token).
+    value: ${{ steps.setup.outputs.github-token }}
+  anthropic-api-key:
+    description: Placeholder for the Anthropic key (wrap mode).
+    value: ${{ steps.setup.outputs.anthropic-api-key }}
+  openai-api-key:
+    description: Placeholder for the OpenAI key (wrap mode).
+    value: ${{ steps.setup.outputs.openai-api-key }}
+  gemini-api-key:
+    description: Placeholder for the Gemini key (wrap mode).
+    value: ${{ steps.setup.outputs.gemini-api-key }}
+  audit-log:
+    description: Path of a readable copy of KryptCode's audit log.
+    value: /var/log/kryptcode/audit.jsonl
+  exit-code:
+    description: "run mode: the agent's exit code."
+    value: ${{ steps.agent.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    # Secrets reach the script only through env:, never through ${{ }} in
+    # the script text, which the runner writes to a file on disk.
+    - id: setup
+      shell: bash
+      env:
+        KC_MODE: ${{ inputs.mode }}
+        KC_AGENT: ${{ inputs.agent }}
+        KC_AGENT_VERSION: ${{ inputs.agent-version }}
+        KC_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        KC_OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        KC_GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
+        KC_GITHUB_TOKEN: ${{ inputs.github-token }}
+        KC_GITHUB_WRITE: ${{ inputs.github-write }}
+        KC_ALLOW_HOSTS: ${{ inputs.allow-hosts }}
+        KC_ANTHROPIC_HOST: ${{ inputs.anthropic-host }}
+        KC_OPENAI_HOST: ${{ inputs.openai-host }}
+        KC_GEMINI_HOST: ${{ inputs.gemini-host }}
+        KC_UPSTREAM_CA: ${{ inputs.upstream-ca }}
+        KC_PORT: ${{ inputs.port }}
+        KC_ALLOW_ID_TOKEN: ${{ inputs.allow-id-token }}
+        KC_SELF_HOSTED: ${{ inputs.self-hosted }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/setup.sh"
+
+    # No secrets in this step's environment: it checks, as the agent's user,
+    # that no copy of a secret can be read, then (wrap mode) locks the runner.
+    - id: verify
+      shell: bash
+      env:
+        KC_MODE: ${{ inputs.mode }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/verify.sh"
+
+    - id: agent
+      if: inputs.mode == 'run'
+      shell: bash
+      env:
+        KC_AGENT: ${{ inputs.agent }}
+        KC_PROMPT: ${{ inputs.prompt }}
+        KC_AGENT_ARGS: ${{ inputs.agent-args }}
+        KC_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        KC_GIT_USER_NAME: ${{ inputs.git-user-name }}
+        KC_GIT_USER_EMAIL: ${{ inputs.git-user-email }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/run-agent.sh"
+
+    - id: report
+      if: always() && inputs.mode == 'run'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/report.sh"
