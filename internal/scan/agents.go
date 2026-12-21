@@ -39,7 +39,7 @@ var agentActions = []agentAction{
 
 // kryptcodeActions are the KryptCode CI action references. A job that
 // runs one before the agent keeps real keys out of the agent's reach.
-var kryptcodeActions = []string{"saivineeth147/kryptcode-action", "saivineeth147/kryptcode/action"}
+var kryptcodeActions = []string{"saivineeth147/kryptcode/action"}
 
 func usesRepo(uses string) string {
 	u := strings.ToLower(strings.TrimSpace(uses))

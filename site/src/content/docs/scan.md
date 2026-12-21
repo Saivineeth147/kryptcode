@@ -80,7 +80,7 @@ Most fixes come down to three things:
 1. Let only trusted users start the agent, and keep agents off events that carry outsiders' text when the job holds secrets.
 2. Give the job only the permissions and tools it needs.
 3. Keep real keys off the runner, so a hijacked agent has nothing to steal. Two ways to do that:
-   - Run the agent through the KryptCode GitHub Action, which gives the agent placeholders and adds the real key outside the agent's reach.
+   - Run the agent through the KryptCode GitHub Action (`uses: Saivineeth147/kryptcode/action@<release tag>`), which gives the agent placeholders and adds the real key outside the agent's reach. A job that runs it before the agent, with no real keys in the agent's own inputs or environment, gets no key findings.
    - Move the workflow to GitHub Agentic Workflows, which keeps model keys in a separate proxy and routes writes through safe outputs.
 
 ## Severities

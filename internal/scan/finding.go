@@ -79,8 +79,9 @@ var Rules = []RuleInfo{
 // DocsURL is where each rule is explained; the rule id is the anchor.
 const DocsURL = "https://kryptcode.com/docs/scan"
 
-// ActionRef is the KryptCode GitHub Action the fixes point to.
-const ActionRef = "Saivineeth147/kryptcode-action"
+// ActionRef is the KryptCode GitHub Action the fixes point to. It ships
+// from the main repository, pinned to a release tag.
+const ActionRef = "Saivineeth147/kryptcode/action"
 
 // Finding is one problem found in a workflow.
 type Finding struct {
