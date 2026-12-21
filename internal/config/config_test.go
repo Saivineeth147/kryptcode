@@ -147,6 +147,40 @@ secrets:
     from_env: TOK
     hosts: [example.com]
     export_as: [GITHUB_TOKEN]`,
+		"secret \"github\": path \"repos/x\" must start with /": `
+secrets:
+  - name: github
+    from_env: GH
+    hosts: [api.github.com]
+    paths: [repos/x]`,
+		"paths is empty; name the GraphQL endpoint": `
+graphql:
+  - name: gh
+    hosts: [api.github.com]`,
+		"graphql \"gh\": hosts is empty": `
+graphql:
+  - name: gh
+    paths: [/graphql]`,
+		"is not a field name or *": `
+graphql:
+  - name: gh
+    hosts: [api.github.com]
+    paths: [/graphql]
+    mutations: [add-comment]`,
+		"deny_mutations: \"a b\" is not a field name": `
+graphql:
+  - name: gh
+    hosts: [api.github.com]
+    paths: [/graphql]
+    deny_mutations: [a b]`,
+		"graphql \"gh\": name used twice": `
+graphql:
+  - name: gh
+    hosts: [api.github.com]
+    paths: [/graphql]
+  - name: gh
+    hosts: [api.github.com]
+    paths: [/graphql]`,
 		"no agents are listed": `
 require_agent_auth: true
 rules:
@@ -189,7 +223,7 @@ func TestSecretFilePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Trailing newline is dropped.
-	r := c.Secrets.Outbound("x", "a.com", 443, secrets.InHeader, "Authorization")
+	r := c.Secrets.Outbound("x", "a.com", 443, "/", secrets.InHeader, "Authorization")
 	if got := r.ReplaceString("kcp_f", nil); got != "file-secret-value" {
 		t.Fatalf("got %q", got)
 	}

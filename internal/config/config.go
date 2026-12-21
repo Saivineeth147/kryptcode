@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Saivineeth147/kryptcode/internal/fsutil"
+	"github.com/Saivineeth147/kryptcode/internal/graphql"
 	"github.com/Saivineeth147/kryptcode/internal/mcp"
 	"github.com/Saivineeth147/kryptcode/internal/policy"
 	"github.com/Saivineeth147/kryptcode/internal/secrets"
@@ -28,21 +29,22 @@ import (
 
 // File is the YAML layout.
 type File struct {
-	Listen                 string       `yaml:"listen"`
-	Home                   string       `yaml:"home"`
-	AuditLog               string       `yaml:"audit_log"`
-	Default                string       `yaml:"default"`
-	RequireAgentAuth       bool         `yaml:"require_agent_auth"`
-	MaxBufferedBodyMB      int          `yaml:"max_buffered_body_mb"`
-	UnboundPlaceholder     string       `yaml:"unbound_placeholder"`
-	SecretsOverPlainHTTP   bool         `yaml:"secrets_over_plain_http"`
-	AllowNonLoopbackListen bool         `yaml:"allow_non_loopback_listen"`
-	UpstreamProxy          string       `yaml:"upstream_proxy"`
-	Agents                 []AgentFile  `yaml:"agents"`
-	Secrets                []SecretFile `yaml:"secrets"`
-	Rules                  []RuleFile   `yaml:"rules"`
-	OAuth                  []OAuthFile  `yaml:"oauth"`
-	MCP                    []MCPFile    `yaml:"mcp"`
+	Listen                 string        `yaml:"listen"`
+	Home                   string        `yaml:"home"`
+	AuditLog               string        `yaml:"audit_log"`
+	Default                string        `yaml:"default"`
+	RequireAgentAuth       bool          `yaml:"require_agent_auth"`
+	MaxBufferedBodyMB      int           `yaml:"max_buffered_body_mb"`
+	UnboundPlaceholder     string        `yaml:"unbound_placeholder"`
+	SecretsOverPlainHTTP   bool          `yaml:"secrets_over_plain_http"`
+	AllowNonLoopbackListen bool          `yaml:"allow_non_loopback_listen"`
+	UpstreamProxy          string        `yaml:"upstream_proxy"`
+	Agents                 []AgentFile   `yaml:"agents"`
+	Secrets                []SecretFile  `yaml:"secrets"`
+	Rules                  []RuleFile    `yaml:"rules"`
+	OAuth                  []OAuthFile   `yaml:"oauth"`
+	MCP                    []MCPFile     `yaml:"mcp"`
+	GraphQL                []GraphQLFile `yaml:"graphql"`
 }
 
 // AgentFile is one entry under agents: in the YAML.
@@ -64,6 +66,7 @@ type SecretFile struct {
 	ExportAs    []string `yaml:"export_as"`
 	In          []string `yaml:"in"`
 	Headers     []string `yaml:"headers"`
+	Paths       []string `yaml:"paths"`
 }
 
 // RuleFile is one entry under rules: in the YAML.
@@ -98,6 +101,7 @@ type Config struct {
 	Secrets              *secrets.Store
 	OAuth                []OAuthConn
 	MCP                  []mcp.Server
+	GraphQL              []graphql.Guard
 	// PrivateEnv names environment variables that hold credentials for
 	// KryptCode itself (secrets, agent tokens, OAuth client secrets), which
 	// agents must not inherit.
@@ -386,6 +390,12 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 			}
 			sec.Hosts = append(sec.Hosts, hp)
 		}
+		for _, p := range s.Paths {
+			if err := policy.ValidatePathGlob(p); err != nil {
+				bad("%s: %v", where, err)
+			}
+			sec.Paths = append(sec.Paths, p)
+		}
 		checkAgents(where, s.Agents)
 		list = append(list, sec)
 	}
@@ -474,6 +484,7 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 	}
 	c.Policy = pol
 	parseMCP(f.MCP, c, bad, checkAgents)
+	parseGraphQL(f.GraphQL, c, bad)
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
