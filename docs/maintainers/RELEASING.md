@@ -11,6 +11,12 @@ Releases are cut from `main` by pushing a signed-off version tag. The release wo
    ```
 4. The workflow tests, builds archives for Linux, macOS and Windows (amd64 and arm64), writes `checksums.txt`, an SPDX SBOM per archive, a Sigstore signature and certificate for the checksums, and a build provenance attestation, then opens a **draft** release.
 5. Replace the draft notes with the template below, fill it in from `CHANGELOG.md`, and publish.
+6. Client libraries: the version in `sdk/python/pyproject.toml` and `sdk/typescript/package.json`, and the tag in the install lines of both READMEs, must match the tag. Attach the TypeScript package to the release, since the README installs it from there until it is on npm:
+   ```sh
+   (cd sdk/typescript && npm ci && npm pack)
+   gh release upload v0.3.0 sdk/typescript/kryptcode-0.3.0.tgz
+   ```
+   The Python library installs straight from the tag (`#subdirectory=sdk/python`), so it needs no upload.
 
 ## Release notes template
 
