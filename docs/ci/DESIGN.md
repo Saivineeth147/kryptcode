@@ -71,7 +71,7 @@ The agent CLI (Claude Code, Codex or Gemini CLI, pinned versions) runs as `kcage
 - **Holds placeholders only.** `ANTHROPIC_API_KEY=sk-ant-kryptcode-anthropic`, `GH_TOKEN=ghs_kryptcode_github...`, a git credential helper that answers with the GitHub placeholder, and the CA and proxy settings that `kryptcode exec` sets.
 - **The workspace** is handed to `kcagent` for the run (`chown -R`, symlinks not followed) and back to `runner` after. When the unit stops, systemd kills every process in it, so nothing the agent started keeps running into later steps.
 
-`runner` keeps `sudo` in this mode, because the agent never runs as `runner`.
+`runner` keeps `sudo` while the agent runs, because the agent never runs as `runner`. When the agent stops, the action stops the gateway, deletes its secrets and takes `sudo` and containers away from `runner` for the rest of the job (the same lockdown as `wrap` mode). The workspace now holds the agent's files, and a later step may run them without knowing: a git hook, or `core.fsmonitor` in `.git/config`, runs on the next `git status`. With `sudo`, such a step could read `Runner.Worker`'s memory and with it every secret of the job.
 
 ### `wrap` mode: vendor actions in later steps
 
@@ -109,7 +109,7 @@ What remains: any allowed host where the agent's requests leave a visible trace 
 - **Self-hosted runners.** Refused unless `self-hosted: true`. The lockdown changes the machine, and the runner user, groups and services differ from GitHub's image, so the self-test is the only guard.
 - **Kernel exploits.** A local root exploit beats any user separation. Unprivileged user namespaces stay on (agent sandboxes such as bubblewrap need them), which keeps more kernel code reachable.
 - **What the agent is allowed to do.** It can still use the token within the rules: comment, open a pull request, push a branch when `github-write` is on. The action limits where; reviewing what it did is still needed.
-- **Poisoned workspace.** In both modes, files the agent writes stay in the workspace. A later step that runs them (`npm test` after the agent edited `package.json`) runs the attacker's code with that step's secrets.
+- **Poisoned workspace.** In both modes, files the agent writes stay in the workspace. A later step that runs them runs the attacker's code with that step's secrets: `npm test` after the agent edited `package.json`, or any `git` command after it set a hook or `core.fsmonitor`. KryptCode's own secrets are gone by then in `run` mode, and out of reach without `sudo` in `wrap` mode; secrets you give later steps are not. Let the agent push or comment itself, with the placeholder token, and keep later steps to ones that need no secrets.
 - **`ACTIONS_RUNTIME_TOKEN`.** In `wrap` mode, steps that are JavaScript or Docker actions get this token from the runner, which can write to the Actions cache (cache poisoning). Not a secret KryptCode holds.
 - **Host processes on abstract Unix sockets.** `run` mode blocks IP and the known socket paths, not abstract sockets of other host processes.
 

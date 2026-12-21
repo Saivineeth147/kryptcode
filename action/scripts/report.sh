@@ -4,7 +4,7 @@
 # Hosts and paths are what the agent asked for (possibly attacker text), so
 # they are shown inert.
 set -uo pipefail
-. "$GITHUB_ACTION_PATH/scripts/lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 log=$KC_LOGDIR/audit.jsonl
 [ -s "$log" ] || { note "no audit log (the gateway did not start or saw no traffic)"; exit 0; }
 command -v jq >/dev/null || { note "jq not found; audit log at $log"; exit 0; }

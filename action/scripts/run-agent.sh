@@ -155,4 +155,15 @@ set -e
 echo "exit-code=$rc" >> "$GITHUB_OUTPUT"
 restore
 trap - EXIT
+
+# The workspace now holds what the agent wrote, and later steps may run it
+# (a git hook or core.fsmonitor in .git/config runs on the next git
+# command). With sudo, such a step could read the runner process's memory,
+# which holds this job's secrets. So: stop the gateway, delete its secrets,
+# and take sudo and containers away for the rest of the job.
+sudo systemctl stop "$KC_GATEWAY_UNIT" 2>/dev/null || true
+sudo find "$KC_SECRETS" -type f -exec shred -u {} + 2>/dev/null || sudo rm -f "$KC_SECRETS"/*
+sudo rm -f "$KC_HOME/agent.token" "$KC_CONFIG"
+sudo bash "$GITHUB_ACTION_PATH/scripts/lockdown.sh" "$(id -un)"
+note "gateway stopped and its secrets deleted; sudo and containers are off for the rest of this job"
 [ "$rc" = 0 ] || die "$bin exited with $rc"

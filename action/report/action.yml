@@ -1,0 +1,7 @@
+name: KryptCode report
+description: Write what the agent sent through KryptCode (allowed and refused) to the job summary. For wrap mode; run mode does this itself.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../scripts/report.sh"

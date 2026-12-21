@@ -42,6 +42,8 @@ The agent's environment has `ANTHROPIC_API_KEY=sk-ant-kryptcode-anthropic` and `
 
 For Codex use `agent: codex` with `openai-api-key`; for Gemini CLI, `agent: gemini` with `gemini-api-key`.
 
+When the agent stops, the action stops KryptCode, deletes the secrets it held, and turns off `sudo` and Docker for the rest of the job. Files the agent wrote may run in later steps without anyone noticing (a git hook runs on the next `git` command), so keep the agent in its own job and give later steps of that job no other secrets.
+
 The action pins the agent's version (`agent-version` to change it) and starts it without its own permission prompts (`--dangerously-skip-permissions`, `--yolo`, Codex's full access), because the sandbox around it is the boundary. Add arguments, such as a model, with `agent-args`, one per line.
 
 ## Wrap mode: keep using a vendor action
@@ -73,7 +75,9 @@ jobs:
 
 Every later step gets the proxy and CA settings, so whatever the vendor action downloads also goes through KryptCode: add those hosts to `allow-hosts` (read-only).
 
-Wrap mode keeps the secrets out of reach by taking `sudo`, Docker and `ptrace` away from the runner user for the rest of the job. It is weaker than run mode in three ways:
+Wrap mode keeps the secrets out of reach by taking `sudo`, Docker and `ptrace` away from the runner user for the rest of the job. To see what the vendor action sent, add `- uses: Saivineeth147/kryptcode/action/report@COMMIT` with `if: always()` at the end of the job.
+
+It is weaker than run mode in three ways:
 
 - The agent can still reach the network directly. It has no real secret to send, but it can send repository content.
 - Later steps in the same job are not safe from a hijacked agent. Put the agent in its own job, and give later steps no other secrets.
@@ -90,6 +94,7 @@ Wrap mode keeps the secrets out of reach by taking `sudo`, Docker and `ptrace` a
 | `github-token` | `github.token` | Goes only to this repository. Empty: no GitHub access |
 | `github-write` | `false` | Comment, open pull requests and push branches in this repository |
 | `allow-hosts` | | Other hosts the agent may read from (`GET`, `HEAD`), such as `registry.npmjs.org` |
+| `github-downloads` | `auto` | Public GitHub release files (`GET`), which setup actions such as `setup-bun` fetch. `auto` is on in wrap mode, off in run mode |
 | `agent-version`, `agent-args`, `timeout-minutes` | | run mode: the agent's npm version, extra arguments (one per line), time limit |
 | `git-user-name`, `git-user-email` | `github-actions[bot]` | run mode: identity for the agent's commits |
 | `anthropic-host`, `openai-host`, `gemini-host` | the providers' APIs | Where each key may go, for your own model gateway |
