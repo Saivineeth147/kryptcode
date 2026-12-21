@@ -7,6 +7,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 ### Added
 
 - `kryptcode scan`: checks GitHub Actions workflows for AI agents (Claude Code, Codex, Gemini CLI and others) that outsiders can start or steer while they hold secrets, follows local composite actions and reusable workflows, and prints text, JSON or SARIF. See [docs/SCAN.md](docs/SCAN.md).
+- `graphql:` reads requests to a GraphQL endpoint and lets queries through but only the mutations you list. Anything it cannot read for certain is refused.
+- `paths:` on a secret limits it to some paths of its hosts; elsewhere the placeholder is left as it is.
 
 ### Changed
 
@@ -14,6 +16,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- Path segments such as `..;x`, `.;` and `;x` are refused as `ambiguous_path`: Java servers read `..;` as `..`, so such a path could pass a path rule or a path-limited secret and name another resource there.
+- npm scoped packages (`/@scope%2fname`) were refused as `ambiguous_path` on every host; an encoded slash alone now passes on hosts where no rule, MCP server, GraphQL guard or path-limited secret looks at the path. Dot segments, double encoding and other encoded separators are still refused everywhere.
 - `kryptcode exec` now also removes agent tokens (`token_env`) and OAuth client secrets (`client_secret_env`) from the agent's environment, not only `from_env` secrets.
 - `env`, `exec` and `doctor` connect over loopback when `listen` has an empty or unspecified host.
 - `--help` on a command prints its usage and an example and exits 0; a bad flag exits 2 without repeating the error.

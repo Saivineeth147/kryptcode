@@ -30,6 +30,7 @@ type Secret struct {
 	In          map[Location]bool    // where in a request the swap may happen
 	Dynamic     bool                 // value is attached later by a broker; the placeholder is left in place
 	Headers     map[string]bool      // canonical header names allowed; nil = any header
+	Paths       []string             // path globs the real value may be sent to; empty = any path
 }
 
 // Location is a part of a request.
@@ -272,6 +273,21 @@ func (s *Store) Names() []string {
 	return n
 }
 
+// atPath reports whether the secret may be sent to this request path. The
+// path is matched exactly as sent, as allow rules are, so another spelling
+// of a listed path gets no secret.
+func (sec *Secret) atPath(p string) bool {
+	if len(sec.Paths) == 0 {
+		return true
+	}
+	for _, g := range sec.Paths {
+		if policy.MatchPath(g, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func (sec *Secret) boundTo(agent, host string, port int) bool {
 	if len(sec.Agents) > 0 {
 		ok := false
@@ -293,13 +309,13 @@ func (sec *Secret) boundTo(agent, host string, port int) bool {
 }
 
 // Outbound returns the replacer that turns placeholders into real values,
-// holding only the secrets this agent may send to this host in this part
-// of the request (header names only matter for InHeader).
-func (s *Store) Outbound(agent, host string, port int, loc Location, header string) *Replacer {
+// holding only the secrets this agent may send to this host and path in
+// this part of the request (header names only matter for InHeader).
+func (s *Store) Outbound(agent, host string, port int, path string, loc Location, header string) *Replacer {
 	var ps []Pair
 	for i := range s.secrets {
 		sec := &s.secrets[i]
-		if sec.boundTo(agent, host, port) && sec.allowedAt(loc, header) {
+		if sec.boundTo(agent, host, port) && sec.atPath(path) && sec.allowedAt(loc, header) {
 			to := sec.Value
 			if sec.Dynamic {
 				to = []byte(sec.Placeholder) // left for the broker
@@ -310,15 +326,27 @@ func (s *Store) Outbound(agent, host string, port int, loc Location, header stri
 	return NewReplacer(ps)
 }
 
-// BoundToHost names the secrets this agent may send to this host at all.
-func (s *Store) BoundToHost(agent, host string, port int) map[string]bool {
+// BoundToHost names the secrets this agent may send to this host and path
+// at all.
+func (s *Store) BoundToHost(agent, host string, port int, path string) map[string]bool {
 	m := map[string]bool{}
 	for i := range s.secrets {
-		if s.secrets[i].boundTo(agent, host, port) {
+		if s.secrets[i].boundTo(agent, host, port) && s.secrets[i].atPath(path) {
 			m[s.secrets[i].Name] = true
 		}
 	}
 	return m
+}
+
+// PathScoped reports whether a secret this agent may send to this host is
+// limited to some paths, so that the path of a request matters to it.
+func (s *Store) PathScoped(agent, host string, port int) bool {
+	for i := range s.secrets {
+		if len(s.secrets[i].Paths) > 0 && s.secrets[i].boundTo(agent, host, port) {
+			return true
+		}
+	}
+	return false
 }
 
 // Detector finds every placeholder without changing anything.

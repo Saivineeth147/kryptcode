@@ -246,8 +246,19 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	}
 	cleaned, ok := policy.CleanPath(r.URL.Path, r.URL.EscapedPath())
 	if !ok {
-		s.deny(w, ev, http.StatusBadRequest, "ambiguous_path", "")
-		return
+		// An encoded slash (npm asks for /@scope%2fname) is refused only
+		// where some rule for this host looks at the path; elsewhere the
+		// path cannot change the decision. MCP servers, GraphQL guards and
+		// secrets limited to some paths are matched by path, so they keep
+		// the strict check.
+		esc := r.URL.EscapedPath()
+		if !policy.EncodedSlashOnly(r.URL.Path, esc) || !s.cfg.Policy.PathFree(agent, tgt.host, tgt.port) || s.cfg.MCPFor(tgt.host, tgt.port) != nil ||
+			s.cfg.GraphQLOnHost(tgt.host, tgt.port) || store.PathScoped(agent, tgt.host, tgt.port) {
+			s.deny(w, ev, http.StatusBadRequest, "ambiguous_path", "")
+			return
+		}
+		cleaned = esc
+		ev.Notes = append(ev.Notes, "encoded_slash_in_path")
 	}
 	fullURL := tgt.scheme + "://" + tgt.authority() + r.URL.EscapedPath()
 	rc := &RequestContext{Agent: agent, Scheme: tgt.scheme, Host: tgt.host, Port: tgt.port, Method: r.Method, Path: cleaned, URL: fullURL, Event: ev}
@@ -312,6 +323,12 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			return
 		}
 	}
+	// GraphQL operations, also on the body as the agent sent it.
+	if g := s.cfg.GraphQLFor(tgt.host, tgt.port, cleaned); g != nil {
+		if !s.graphqlCheck(w, r, rc, g) {
+			return
+		}
+	}
 
 	// Placeholder swap. A placeholder is swapped only when its secret is
 	// bound to this host, allowed for this agent, and allowed in this part
@@ -323,11 +340,11 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		if !secure {
 			return empty
 		}
-		return store.Outbound(agent, tgt.host, tgt.port, loc, header)
+		return store.Outbound(agent, tgt.host, tgt.port, cleaned, loc, header)
 	}
 	st := &swapState{det: store.Detector(), hostBound: map[string]bool{}, used: map[string]bool{}, unbound: map[string]bool{}, wrongPlace: map[string]bool{}, denyUnb: s.cfg.DenyUnbound}
 	if secure {
-		st.hostBound = store.BoundToHost(agent, tgt.host, tgt.port)
+		st.hostBound = store.BoundToHost(agent, tgt.host, tgt.port, cleaned)
 	}
 	refuseBad := func() bool {
 		ub, wp := st.list(st.unbound), st.list(st.wrongPlace)
@@ -342,7 +359,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		switch {
 		case len(ub) == 0:
 			reason = "placeholder_not_allowed_here"
-		case !secure && len(store.BoundToHost(agent, tgt.host, tgt.port)) > 0:
+		case !secure && len(store.BoundToHost(agent, tgt.host, tgt.port, cleaned)) > 0:
 			reason = "secret_over_plain_http"
 		}
 		s.deny(w, ev, http.StatusForbidden, reason, d.Rule)
