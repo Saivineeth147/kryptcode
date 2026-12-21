@@ -117,6 +117,8 @@ What remains: any allowed host where the agent's requests leave a visible trace 
 
 GitHub Agentic Workflows (generally available since Oct 2026) takes the same approach for workflows written in its own format: the agent runs in a container behind a firewall, an API proxy holds the model key and an MCP gateway holds MCP credentials, and writes go through checked "safe outputs". If you are starting a new workflow in that format, it covers the model key well.
 
+`openai/codex-action` also protects its own key: a proxy process holds the OpenAI key and, by default, the action drops `sudo` and Docker access before Codex runs. It needs `sudo` for its setup, so it cannot run after `wrap` mode's lockdown; Codex users get the GitHub token placeholder and the network lock from `run` mode instead.
+
 KryptCode's action is for the workflows that already call Claude Code Action, Codex or Gemini CLI directly, without rewriting them, and it is the same binary and rules you run on a laptop or in another CI system. It also brokers the GitHub token itself through placeholders scoped to one repository.
 
 - **Files copied with an old modification time.** The self-test's search skips files older than the job. A step that copies a secret into a file and sets its time back would get past it. Earlier steps are the workflow author's own; this is a check against mistakes, not against them.

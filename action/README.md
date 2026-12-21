@@ -67,13 +67,19 @@ jobs:
           mode: wrap
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           github-write: true
+          allow-hosts: |       # what Claude Code Action downloads (checked with v1.0.298)
+            registry.npmjs.org
+            claude.ai
+            downloads.claude.ai
       - uses: anthropics/claude-code-action@COMMIT
         with:
           anthropic_api_key: ${{ steps.kc.outputs.anthropic-api-key }}
           github_token: ${{ steps.kc.outputs.github-token }}
 ```
 
-Every later step gets the proxy and CA settings, so whatever the vendor action downloads also goes through KryptCode: add those hosts to `allow-hosts` (read-only).
+Every later step gets the proxy and CA settings, so whatever the vendor action downloads also goes through KryptCode: add those hosts to `allow-hosts` (read-only). Public GitHub release files, which `setup-bun` and similar steps fetch, are allowed by `github-downloads`, on by default in this mode.
+
+`openai/codex-action` does not combine with wrap mode: it needs `sudo` to set itself up, and it already keeps the OpenAI key out of Codex's reach with its own proxy and by dropping `sudo`. Use run mode with `agent: codex` to also put the GitHub token behind a placeholder and lock Codex's network to KryptCode.
 
 Wrap mode keeps the secrets out of reach by taking `sudo`, Docker and `ptrace` away from the runner user for the rest of the job. To see what the vendor action sent, add `- uses: Saivineeth147/kryptcode/action/report@COMMIT` with `if: always()` at the end of the job.
 
