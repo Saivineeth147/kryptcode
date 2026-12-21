@@ -3,9 +3,11 @@
 Use [KryptCode](https://kryptcode.com) from agent code: the model SDK or framework you already use sends its requests through the KryptCode gateway, holding only placeholders. KryptCode puts the real key in on the way out, only for the hosts your config allows, and logs every request under the agent's name.
 
 ```sh
-pip install kryptcode            # no dependencies of its own
+pip install "kryptcode @ git+https://github.com/Saivineeth147/kryptcode@v0.1.0#subdirectory=sdk/python"
 kryptcode run                    # the gateway, in another terminal
 ```
+
+The library has no dependencies of its own. It is not on PyPI yet, and the `kryptcode` name there is not ours, so install it from a release tag of this repository as above. Add the framework you use to the same `pip install`.
 
 ```python
 import kryptcode
@@ -17,6 +19,13 @@ oai.chat.completions.create(model="gpt-5", messages=[{"role": "user", "content":
 ```
 
 `connect` runs `kryptcode env --agent NAME`, so the binary stays the only thing that reads the config and the agent's token. Inside `kryptcode exec`, with no binary on `PATH`, it reads the same settings from the environment.
+
+## What this protects
+
+The library sends requests through KryptCode. It does not stop other code in the process from going around it. KryptCode keeps the real keys safe and applies your rules only when both of these hold:
+
+- **The real keys are not in the process.** Remove them from the environment and from `.env` files the app loads, or start the app with `kryptcode exec`, which removes them. `connect()` warns when a variable that `kryptcode env` says to remove is still set.
+- **The agent's requests all use the library's clients.** Requests made with any other HTTP client skip KryptCode. An agent that runs code or a shell can make such requests, so run it under `kryptcode exec`, or in the Docker setup in [docs/HARDENING.md](../../docs/HARDENING.md) where KryptCode is the only way out.
 
 ## Why a library, when `kryptcode exec` works without one
 
@@ -40,7 +49,7 @@ oai.chat.completions.create(model="gpt-5", messages=[{"role": "user", "content":
 | LiteLLM SDK and proxy | `kryptcode.integrations.litellm` | `configure`, `KryptCodeSecretManager` |
 | MCP SDK (remote servers) | `kryptcode.integrations.mcp` | `client_factory` |
 
-Each module imports its framework only when used. Install the extra you need, for example `pip install "kryptcode[openai-agents]"`.
+Each module imports its framework only when used, so install the framework yourself next to the library.
 
 ### A different KryptCode agent per framework agent
 

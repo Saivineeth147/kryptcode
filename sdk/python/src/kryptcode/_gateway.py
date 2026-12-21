@@ -6,10 +6,11 @@ import os
 import ssl
 import urllib.parse
 import urllib.request
+import warnings
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from . import _discover, _transport
-from ._errors import GatewayNotFound, GatewayUnavailable
+from ._errors import GatewayNotFound, GatewayUnavailable, KryptCodeWarning
 
 # Client settings that would route around the gateway or weaken TLS.
 _FORBIDDEN_CLIENT_ARGS = ("proxy", "proxies", "mounts", "transport", "verify", "trust_env", "app", "uds")
@@ -193,6 +194,14 @@ def connect(agent: Optional[str] = None, *, config: Optional[str] = None, binary
             if not (got and got[0].get("KRYPTCODE_AGENT") == agent):
                 raise
             gw = Gateway(got[0], got[1], from_environ=True)
+    if gw._unsets:
+        warnings.warn(unset_warning(gw._unsets), KryptCodeWarning, stacklevel=2)
     if check:
         gw.check()
     return gw
+
+
+def unset_warning(names) -> str:
+    return (f"still set in this process: {', '.join(sorted(set(names)))}. They hold secrets KryptCode manages or "
+            "proxy settings that bypass it, and code that does not use the KryptCode client can use them. "
+            "Remove them, or start the app with `kryptcode exec`.")

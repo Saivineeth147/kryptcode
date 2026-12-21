@@ -81,6 +81,17 @@ def test_no_agent_named(monkeypatch):
         kryptcode.connect()
 
 
+def test_no_warning_when_nothing_to_remove(lab, monkeypatch):
+    import warnings
+
+    for k in list(os.environ):
+        if k.lower().endswith("_proxy") or k.startswith("LAB_"):
+            monkeypatch.delenv(k)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", kryptcode.KryptCodeWarning)
+        kryptcode.connect("alpha", config=str(lab.config))
+
+
 def test_inside_kryptcode_exec_without_binary(alpha, monkeypatch):
     # kryptcode exec sets these; with no binary on PATH the environment is used.
     for k, v in alpha._exports.items():
@@ -187,6 +198,7 @@ def test_secret_bound_to_other_agent_is_not_swapped(beta, upstream, seen, lab):
 
 
 def test_streaming_arrives_in_pieces(alpha, upstream):
+    pytest.importorskip("httpx2")
     t0 = time.monotonic()
     stamps = []
     with alpha.httpx2_client() as c:
@@ -283,7 +295,11 @@ def test_upstream_403_is_not_a_denial(alpha, upstream):
 def test_env_for_child_process(alpha, lab, monkeypatch):
     monkeypatch.setenv("LAB_OPENAI_KEY", lab.openai_key)  # a real secret in the parent
     monkeypatch.setenv("npm_config_https_proxy", "http://bypass:1")
-    gw = kryptcode.connect("alpha", config=str(lab.config))  # `kryptcode env` sees the parent's environment
+    with pytest.warns(kryptcode.KryptCodeWarning) as rec:
+        gw = kryptcode.connect("alpha", config=str(lab.config))  # `kryptcode env` sees the parent's environment
+    msg = str(rec[0].message)
+    assert "LAB_OPENAI_KEY" in msg and "npm_config_https_proxy" in msg
+    assert lab.openai_key not in msg  # names only, never values
     env = gw.env()
     assert "LAB_OPENAI_KEY" not in env
     assert "npm_config_https_proxy" not in env

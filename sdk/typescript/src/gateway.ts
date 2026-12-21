@@ -128,7 +128,9 @@ export class Gateway {
       if (t instanceof UndiciResponse) return t as unknown as Response;
       throw t;
     }
-    if ((resp.headers.get("x-kryptcode-decision") ?? "").toLowerCase() === "deny") {
+    // KryptCode's refusals are small JSON bodies. Read one only when it says so and is small.
+    const len = Number(resp.headers.get("content-length") ?? "NaN");
+    if ((resp.headers.get("x-kryptcode-decision") ?? "").toLowerCase() === "deny" && len >= 0 && len <= 65536) {
       try {
         noteDenialBody(resp, JSON.parse(await resp.clone().text()));
       } catch {
@@ -249,6 +251,12 @@ async function normalize(input: string | URL | Request, init?: RequestInit): Pro
   return [url, out];
 }
 
+export function unsetWarning(names: readonly string[]): string {
+  return `still set in this process: ${[...new Set(names)].sort().join(", ")}. They hold secrets KryptCode manages or ` +
+    "proxy settings that bypass it, and code that does not use the KryptCode client can use them. " +
+    "Remove them, or start the app with `kryptcode exec`.";
+}
+
 export interface ConnectOptions {
   /** Config file; default $KRYPTCODE_CONFIG or ~/.kryptcode/kryptcode.yaml. */
   config?: string;
@@ -284,6 +292,9 @@ export async function connect(agent?: string, opts: ConnectOptions = {}): Promis
       if (!got) throw e;
       gw = new Gateway(got, { fromEnviron: true });
     }
+  }
+  if (gw.unsets.length) {
+    process.emitWarning(unsetWarning(gw.unsets), { type: "KryptCodeWarning", code: "KRYPTCODE_UNSET" });
   }
   if (opts.check !== false) await gw.check();
   return gw;

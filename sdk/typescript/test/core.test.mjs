@@ -189,11 +189,19 @@ test("upstream 403 is not a denial", async () => {
   assert.equal(denial(r), undefined);
 });
 
-test("env for child processes", async () => {
+test("env for child processes, and a warning naming what is still set", async () => {
   process.env.LAB_OPENAI_KEY = lab.real_openai_key;
   process.env.npm_config_https_proxy = "http://bypass:1";
+  const warnings = [];
+  const onWarn = (w) => { if (w.code === "KRYPTCODE_UNSET") warnings.push(w.message); };
+  process.on("warning", onWarn);
   try {
     const gw = await connect("alpha", { config: lab.config });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /LAB_OPENAI_KEY/);
+    assert.match(warnings[0], /npm_config_https_proxy/);
+    assert.ok(!warnings[0].includes(lab.real_openai_key));
     const env = gw.env();
     assert.equal(env.LAB_OPENAI_KEY, undefined);
     assert.equal(env.npm_config_https_proxy, undefined);
@@ -201,6 +209,7 @@ test("env for child processes", async () => {
     assert.equal(env.KRYPTCODE_AGENT, "alpha");
     await gw.close();
   } finally {
+    process.off("warning", onWarn);
     delete process.env.LAB_OPENAI_KEY;
     delete process.env.npm_config_https_proxy;
   }

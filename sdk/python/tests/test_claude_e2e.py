@@ -4,6 +4,7 @@ Child processes skip the gateway for 127.0.0.1 (NO_PROXY, as with
 `kryptcode exec`), so the fake API listens on 127.0.0.2 here: Linux only.
 """
 
+import os
 import shutil
 import sys
 
@@ -23,7 +24,14 @@ def lab2():
     from lab import Lab
 
     lab = Lab(host="127.0.0.2").start()
+    # connect() in this process finds kryptcode through KRYPTCODE_BIN, whatever ran before.
+    old = os.environ.get("KRYPTCODE_BIN")
+    os.environ["KRYPTCODE_BIN"] = lab.bin
     yield lab
+    if old is None:
+        os.environ.pop("KRYPTCODE_BIN", None)
+    else:
+        os.environ["KRYPTCODE_BIN"] = old
     lab.cleanup()
 
 

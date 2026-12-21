@@ -26,6 +26,10 @@ class KryptCodeError(Exception):
     """Base class for every error this library raises."""
 
 
+class KryptCodeWarning(UserWarning):
+    """Something in this process can still go around KryptCode."""
+
+
 class GatewayNotFound(KryptCodeError):
     """The kryptcode binary or its config could not be used to set up the gateway."""
 

@@ -3,9 +3,11 @@
 Use [KryptCode](https://kryptcode.com) from agent code in Node: the SDK or framework you already use sends its requests through the KryptCode gateway, holding only placeholders. KryptCode puts the real key in on the way out, only for the hosts your config allows, and logs every request under the agent's name.
 
 ```sh
-npm install kryptcode
+npm install https://github.com/Saivineeth147/kryptcode/releases/download/v0.1.0/kryptcode-0.1.0.tgz
 kryptcode run                    # the gateway, in another terminal
 ```
+
+The library is not on npm yet, and the `kryptcode` name there is not ours, so install the package file attached to the GitHub release as above. Imports stay `from "kryptcode"`.
 
 ```ts
 import { connect } from "kryptcode";
@@ -19,6 +21,13 @@ await generateText({ model: openai("gpt-5"), prompt: "hi" });
 ```
 
 `connect` runs `kryptcode env --agent NAME`, so the binary stays the only thing that reads the config and the agent's token. Inside `kryptcode exec`, with no binary on `PATH`, it reads the same settings from the environment. Node 20.19 or newer.
+
+## What this protects
+
+The library sends requests through KryptCode. It does not stop other code in the process from going around it. KryptCode keeps the real keys safe and applies your rules only when both of these hold:
+
+- **The real keys are not in the process.** Remove them from the environment and from `.env` files the app loads, or start the app with `kryptcode exec`, which removes them. `connect()` warns when a variable that `kryptcode env` says to remove is still set.
+- **The agent's requests all use `gw.fetch`.** Requests made with the global `fetch` or any other client skip KryptCode. An agent that runs code or a shell can make such requests, so run it under `kryptcode exec`, or in the Docker setup in [docs/HARDENING.md](../../docs/HARDENING.md) where KryptCode is the only way out.
 
 ## What you get over `kryptcode exec`
 
