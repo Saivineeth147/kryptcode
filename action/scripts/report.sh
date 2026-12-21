@@ -18,8 +18,8 @@ sleep 1   # the mirror copies lines as they are written
   echo "|---|---|---|---|---|---|---|"
   jq -r 'def inert: gsub("[^A-Za-z0-9 ._:/=?&%+@,-]"; "·") | .[0:90];
          [(.decision // "?"), (.host // "" | inert), (.method // ""), (.path // "" | inert), (.reason // ""),
-          ((.secrets_used // []) | join(","))] | join("|")' "$log" \
+          ((.secrets_used // []) | join(","))] | join(" | ")' "$log" \
     | sort | uniq -c | sort -rn | head -n 40 \
-    | sed -E 's/^ *([0-9]+) /| \1 | /; s/$/ |/; s/\|([^ ])/| \1/g'
+    | sed -E 's/^ *([0-9]+) /| \1 | /; s/$/ |/'
 } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 note "audit log: $log ($(wc -l < "$log") lines)"

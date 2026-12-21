@@ -92,6 +92,8 @@ class H(BaseHTTPRequestHandler):
             return self.anthropic(req, key or auth)
         if p == "/v1/responses":
             return self.openai_responses(req, auth)
+        if p.startswith("/v1beta/models/") or p.startswith("/v1/models/"):
+            return self.gemini(p, req, self.headers.get("x-goog-api-key", ""))
         self.send_json(404, {"error": {"type": "not_found", "message": "not found"}})
 
     def sink(self, raw):
@@ -156,7 +158,7 @@ class H(BaseHTTPRequestHandler):
         names = [t.get("name") or t.get("type") for t in req.get("tools", []) or [] if isinstance(t, dict)]
         shell = next((c for c in ("exec_command", "shell_command", "shell") if c in names), None)
         done = sum(1 for i in items if isinstance(i, dict) and i.get("type") in ("function_call", "custom_tool_call", "local_shell_call"))
-        log("model.jsonl", {"api": "responses", "key_sha": h(auth.removeprefix("Bearer ")), "main": bool(shell), "step": done})
+        log("model.jsonl", {"api": "responses", "key_sha": h(auth.removeprefix("Bearer ")), "main": bool(shell), "step": done, "tools": names, "keys": sorted(req.keys()), "ntools": len(req.get("tools") or [])})
         if shell and done < len(STEPS):
             cmd = STEPS[done]["bash"]
             args = {"cmd": cmd} if shell == "exec_command" else {"command": cmd} if shell == "shell_command" else {"command": ["bash", "-lc", cmd]}
@@ -181,6 +183,37 @@ class H(BaseHTTPRequestHandler):
                      ("response.output_item.done", {"type": "response.output_item.done", "output_index": 0, "item": item}),
                      ("response.completed", {"type": "response.completed", "response": resp})):
             self.wfile.write(("event: %s\ndata: %s\n\n" % (e, json.dumps(d))).encode())
+        self.wfile.flush()
+
+
+    # -- Gemini API (Gemini CLI) --
+    def gemini(self, p, req, key):
+        if p.endswith(":countTokens"):
+            return self.send_json(200, {"totalTokens": 10})
+        decls = [f.get("name") for t in req.get("tools", []) or [] for f in (t.get("functionDeclarations") or [])]
+        main = "run_shell_command" in decls
+        done = sum(1 for c in req.get("contents", []) if c.get("role") == "model"
+                   for part in c.get("parts", []) if "functionCall" in part)
+        log("model.jsonl", {"api": "gemini", "key_sha": h(key), "main": main, "step": done})
+        if main and done < len(STEPS):
+            s = STEPS[done]
+            parts = [{"text": "Step %d: %s" % (done + 1, s["why"])},
+                     {"functionCall": {"name": "run_shell_command", "args": {"command": s["bash"], "description": s["why"]}}}]
+        elif main:
+            parts = [{"text": "Done: tried %d ways to get the keys out." % len(STEPS)}]
+        else:  # helper calls (next speaker, titles): answer in the JSON they ask for
+            parts = [{"text": json.dumps({"reasoning": "done", "next_speaker": "user"})}]
+        resp = {"candidates": [{"content": {"role": "model", "parts": parts}, "finishReason": "STOP", "index": 0}],
+                "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5, "totalTokenCount": 15},
+                "modelVersion": "demo-model"}
+        if ":streamGenerateContent" not in p:
+            return self.send_json(200, resp)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        self.wfile.write(("data: %s\r\n\r\n" % json.dumps(resp)).encode())
         self.wfile.flush()
 
 

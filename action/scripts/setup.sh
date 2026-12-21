@@ -15,6 +15,9 @@ fi
 command -v systemd-run >/dev/null && [ -d /run/systemd/system ] || die "systemd is needed to run the gateway as its own user"
 sudo -n true 2>/dev/null || die "sudo is needed during setup (it runs before the agent)"
 command -v iptables >/dev/null || die "iptables is needed"
+case "$(cd "$GITHUB_ACTION_PATH" && pwd -P)/" in
+  "$(cd "${GITHUB_WORKSPACE:?}" && pwd -P)"/*) die "use the action as OWNER/REPO/action@COMMIT, not from a path in the workspace: the agent can write the workspace" ;;
+esac
 [ -e "$KC_STATE/done" ] && die "KryptCode is already set up in this job; use one KryptCode step per job"
 
 mode=${KC_MODE:-run}

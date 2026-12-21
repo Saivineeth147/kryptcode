@@ -85,17 +85,24 @@ case $agent in
   codex)
     host=$(state_get openai-host)
     sudo install -d -o kcagent -g kcagent -m 0700 "$KC_AGENT_HOME/.codex"
-    printf '%s\n' 'model_provider = "kryptcode"' 'approval_policy = "never"' 'sandbox_mode = "danger-full-access"' '' \
-      '[model_providers.kryptcode]' 'name = "OpenAI via KryptCode"' "base_url = \"https://$host/v1\"" \
-      'env_key = "OPENAI_API_KEY"' 'wire_api = "responses"' \
-      | sudo install -o kcagent -g kcagent -m 0600 /dev/stdin "$KC_AGENT_HOME/.codex/config.toml"
+    {
+      printf '%s\n' 'approval_policy = "never"' 'sandbox_mode = "danger-full-access"'
+      # Another host (a gateway or a test server) needs its own provider entry;
+      # give such a provider a model with agent-args (-m NAME).
+      if [ "$host" != api.openai.com ]; then
+        printf '%s\n' 'model_provider = "kryptcode"' '' '[model_providers.kryptcode]' 'name = "OpenAI via KryptCode"' \
+          "base_url = \"https://$host/v1\"" 'env_key = "OPENAI_API_KEY"' 'wire_api = "responses"'
+      fi
+    } | sudo install -o kcagent -g kcagent -m 0600 /dev/stdin "$KC_AGENT_HOME/.codex/config.toml"
     envs+=(CODEX_HOME="$KC_AGENT_HOME/.codex")
     cmd+=(exec --skip-git-repo-check "$KC_PROMPT") ;;
   gemini)
     host=$(state_get gemini-host)
     [ "$host" = generativelanguage.googleapis.com ] || envs+=(GOOGLE_GEMINI_BASE_URL="https://$host")
     sudo install -d -o kcagent -g kcagent -m 0700 "$KC_AGENT_HOME/.gemini"
-    printf '%s\n' '{"privacy":{"usageStatisticsEnabled":false},"telemetry":{"enabled":false}}' \
+    # Folder trust off: the sandbox around the agent is the boundary, and an
+    # untrusted folder would turn --yolo back into asking, which CI cannot answer.
+    printf '%s\n' '{"security":{"auth":{"selectedType":"gemini-api-key"},"folderTrust":{"enabled":false}},"privacy":{"usageStatisticsEnabled":false},"telemetry":{"enabled":false}}' \
       | sudo install -o kcagent -g kcagent -m 0600 /dev/stdin "$KC_AGENT_HOME/.gemini/settings.json"
     cmd+=(-p "$KC_PROMPT" --yolo) ;;
 esac
