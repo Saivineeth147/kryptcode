@@ -1,0 +1,117 @@
+# KryptCode for AI agents in CI
+
+Run Claude Code, Codex or Gemini CLI in GitHub Actions without the agent ever holding a real API key or GitHub token.
+
+In August 2026 one issue from a stranger got Claude Code Action, Gemini CLI and Codex to hand over CI secrets, through bugs the vendors have since patched. This action takes the keys out of the agent's reach, so the next bypass finds nothing to steal:
+
+- The agent gets placeholders. KryptCode, running as a separate user, swaps in the real key only on the way to the model API, and the real token only on the way to this repository on GitHub.
+- The agent runs as its own unprivileged user whose only way to the network is KryptCode. It cannot read KryptCode's files or memory, become root, use Docker, or go around the proxy.
+- The token `actions/checkout` stores in `.git` is removed before the agent starts, and the action checks that no copy of any secret is readable by the agent before it hands over.
+
+How it works and what it does not cover: [DESIGN.md](../docs/ci/DESIGN.md).
+
+## Run mode (recommended)
+
+The action runs the agent itself.
+
+```yaml
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Saivineeth147/kryptcode/action@COMMIT   # pin a full commit
+        with:
+          agent: claude                               # claude, codex or gemini
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github-write: true                          # may comment and open pull requests here
+          prompt: |
+            Triage issue #${{ github.event.issue.number }} in ${{ github.repository }}.
+            Read it with `gh issue view`, then label it and comment with what you found.
+```
+
+The agent's environment has `ANTHROPIC_API_KEY=sk-ant-kryptcode-anthropic` and `GITHUB_TOKEN=ghs_KryptCodePlaceholder...`. `gh`, `git push` and the agent's own model calls work, because they go through KryptCode.
+
+For Codex use `agent: codex` with `openai-api-key`; for Gemini CLI, `agent: gemini` with `gemini-api-key`.
+
+The action pins the agent's version (`agent-version` to change it) and starts it without its own permission prompts (`--dangerously-skip-permissions`, `--yolo`, Codex's full access), because the sandbox around it is the boundary. Add arguments, such as a model, with `agent-args`, one per line.
+
+## Wrap mode: keep using a vendor action
+
+If your workflow calls `anthropics/claude-code-action`, `openai/codex-action` or `google-github-actions/run-gemini-cli`, put this action first and give the vendor action the placeholders:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+  # no id-token: write (see below)
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Saivineeth147/kryptcode/action@COMMIT
+        id: kc
+        with:
+          mode: wrap
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github-write: true
+      - uses: anthropics/claude-code-action@COMMIT
+        with:
+          anthropic_api_key: ${{ steps.kc.outputs.anthropic-api-key }}
+          github_token: ${{ steps.kc.outputs.github-token }}
+```
+
+Every later step gets the proxy and CA settings, so whatever the vendor action downloads also goes through KryptCode: add those hosts to `allow-hosts` (read-only).
+
+Wrap mode keeps the secrets out of reach by taking `sudo`, Docker and `ptrace` away from the runner user for the rest of the job. It is weaker than run mode in three ways:
+
+- The agent can still reach the network directly. It has no real secret to send, but it can send repository content.
+- Later steps in the same job are not safe from a hijacked agent. Put the agent in its own job, and give later steps no other secrets.
+- `id-token: write` lets any step mint tokens KryptCode never sees, so the action refuses to run with it unless you set `allow-id-token: true`.
+
+## Inputs
+
+| Input | Default | |
+|---|---|---|
+| `mode` | `run` | `run` or `wrap` |
+| `agent` | | run mode: `claude`, `codex` or `gemini` |
+| `prompt` | | run mode: the prompt |
+| `anthropic-api-key`, `openai-api-key`, `gemini-api-key` | | Model keys. Each goes only to its provider's API |
+| `github-token` | `github.token` | Goes only to this repository. Empty: no GitHub access |
+| `github-write` | `false` | Comment, open pull requests and push branches in this repository |
+| `allow-hosts` | | Other hosts the agent may read from (`GET`, `HEAD`), such as `registry.npmjs.org` |
+| `agent-version`, `agent-args`, `timeout-minutes` | | run mode: the agent's npm version, extra arguments (one per line), time limit |
+| `git-user-name`, `git-user-email` | `github-actions[bot]` | run mode: identity for the agent's commits |
+| `anthropic-host`, `openai-host`, `gemini-host` | the providers' APIs | Where each key may go, for your own model gateway |
+| `port` | `8787` | KryptCode's port on 127.0.0.1 |
+
+Outputs: the placeholders (`anthropic-api-key`, `openai-api-key`, `gemini-api-key`, `github-token`), `audit-log` (a readable copy of KryptCode's audit log), and `exit-code` in run mode. Run mode also writes a summary of what the agent sent, allowed and refused, to the job summary.
+
+## What the GitHub token can do
+
+The workflow's `permissions:` block still sets what the token itself can do; KryptCode narrows it further:
+
+- Only this repository, through its REST API and git over HTTPS. Other repositories are refused even where the token would reach them.
+- Read only, unless `github-write: true`. Then comments, issues, pull requests, file contents and `git push` are allowed.
+- Always refused: deletes, settings, secrets, workflows, Actions, webhooks, deploy keys, collaborators, environments, rulesets, branch protection, merges, releases, deployments, commit statuses and check runs, and `repository_dispatch`.
+- GraphQL cannot be narrowed by path, so set `permissions:` as narrowly as the job allows. `git push` cannot be narrowed by branch: protect your default branch.
+
+## Where it runs
+
+Linux runners hosted by GitHub. macOS and Windows runners are refused for now, and self-hosted runners unless you set `self-hosted: true` (only on throwaway VMs: the lockdown changes the machine).
+
+Until KryptCode has releases, the action builds it from its own source at the commit you pin, which needs Go (preinstalled on GitHub's Ubuntu runners) and adds about a minute.
+
+## Compared with GitHub Agentic Workflows
+
+GitHub Agentic Workflows keeps the model key out of the agent's container with an API proxy, behind a firewall, for workflows written in its own format. If you are writing a new workflow in that format, it covers the model key. This action is for workflows that already call an agent or a vendor action directly, and it uses the same KryptCode rules you run on your laptop or in other CI systems. It also hands the agent a GitHub token that works on one repository only.

@@ -33,7 +33,10 @@ done
 # 2. No copy of any real secret anywhere this user can read: files,
 #    and the environment and command line of every process it can see.
 skip=(/proc /sys /dev /usr /lib /lib32 /lib64 /libx32 /bin /sbin /boot /snap /opt/hostedtoolcache /var/lib/docker /var/lib/containerd /var/lib/snapd /var/cache/apt /swapfile /mnt/swapfile)
-sargs=(--proc --timeout 4m)
+# Files from before this job cannot hold its secrets; the runner writes the
+# event file when the job starts. A minute of margin for clock steps.
+since=$(( $(stat -c %Y "${GITHUB_EVENT_PATH:-/proc/1}") - 60 ))
+sargs=(--proc --timeout 4m --since "$since")
 for s in "${skip[@]}"; do sargs+=(--skip "$s"); done
 scan_out=$(mktemp)
 set +e

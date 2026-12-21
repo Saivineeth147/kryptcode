@@ -461,6 +461,7 @@ func cmdScan(args []string, stdin io.Reader, w io.Writer) (bool, error) {
 	proc := fl.Bool("proc", false, "also scan /proc/*/environ and /proc/*/cmdline")
 	budget := fl.Duration("timeout", 3*time.Minute, "stop after this long (reported as incomplete)")
 	maxSize := fl.Int64("max-file-mb", 256, "skip larger files")
+	since := fl.Int64("since", 0, "read only files changed at or after this Unix time (files from before the job cannot hold its secrets)")
 	var skip multi
 	fl.Var(&skip, "skip", "directory to skip; repeatable")
 	if err := fl.Parse(args); err != nil {
@@ -494,7 +495,7 @@ func cmdScan(args []string, stdin io.Reader, w io.Writer) (bool, error) {
 		skipSet[filepath.Clean(s)] = true
 	}
 	found := false
-	var files, denied int
+	var files, denied, older int
 	report := func(where string, hits []string) {
 		found = true
 		sort.Strings(hits)
@@ -551,6 +552,10 @@ func cmdScan(args []string, stdin io.Reader, w io.Writer) (bool, error) {
 			if err != nil || info.Size() > *maxSize<<20 {
 				return nil
 			}
+			if *since > 0 && info.ModTime().Unix() < *since {
+				older++
+				return nil
+			}
 			f, err := os.Open(p) //nolint:gosec // reading every file is the point
 			if err != nil {
 				denied++
@@ -585,7 +590,7 @@ func cmdScan(args []string, stdin io.Reader, w io.Writer) (bool, error) {
 	if incomplete {
 		state = "INCOMPLETE (time budget)"
 	}
-	fmt.Fprintf(w, "scan %s: %d files read, %d not readable, %d process files read, secrets found: %v\n", state, files, denied, procs, found)
+	fmt.Fprintf(w, "scan %s: %d files read, %d older than the job, %d not readable, %d process files read, secrets found: %v\n", state, files, older, denied, procs, found)
 	return found, nil
 }
 
