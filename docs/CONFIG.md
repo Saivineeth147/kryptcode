@@ -32,6 +32,7 @@ The config file is `$KRYPTCODE_CONFIG`, or `~/.kryptcode/kryptcode.yaml`, unless
 | `rules` | none | Host rules, in order. See [rules](#rules). |
 | `oauth` | none | OAuth connections. See [oauth](#oauth) and [OAUTH.md](OAUTH.md). |
 | `mcp` | none | Tool rules for remote MCP servers. See [mcp](#mcp) and [MCP.md](MCP.md). |
+| `graphql` | none | Which GraphQL mutations may run on an endpoint. See [graphql](#graphql). |
 
 ## agents
 
@@ -72,6 +73,7 @@ Each secret has a real value, which stays in KryptCode, and a placeholder, which
 | `export_as` | none | Environment variable names that get the placeholder in `kryptcode env` and `kryptcode exec`. Two secrets or connections cannot export the same name. |
 | `in` | `[header]` | Parts of the request where the swap may happen: `header`, `query`, `path`, `body`. |
 | `headers` | see below | Header names the swap may happen in (case does not matter). `["*"]` means any header. Only valid when `in` includes `header`. |
+| `paths` | every path | [Path globs](#path-globs) the value may be sent to, on any of its `hosts`. Matched exactly as sent, as allow rules are, so another spelling of a listed path gets the placeholder. A host with a path-limited secret refuses encoded slashes in paths. |
 
 Set exactly one of `from_env`, `from_file` or `value`. The value must be at least 8 characters, have no line breaks, and not contain any placeholder.
 
@@ -152,7 +154,7 @@ A path glob starts with `/` and is matched one segment at a time:
 - `**`, as a whole segment, matches any number of segments, including none. `/repos/**` matches `/repos`, `/repos/a` and `/repos/a/b/c`.
 - The query string is not part of the path.
 
-Before any rule is checked, KryptCode refuses (with `ambiguous_path`) a path that a server could read differently: dot segments (`/a/../b`), doubled slashes, encoded slashes, backslashes or dots (`%2f`, `%5c`, `%2e`, also double encoded), and NUL bytes.
+Before any rule is checked, KryptCode refuses (with `ambiguous_path`) a path that a server could read differently: dot segments (`/a/../b`, also with path parameters such as `/a/..;/b`, which Java servers read as `..`), segments that are only parameters (`/a/;x/b`), doubled slashes, encoded slashes, backslashes or dots (`%2f`, `%5c`, `%2e`, also double encoded), and NUL bytes. One exception: an encoded slash alone, as npm sends for scoped packages (`/@scope%2fname`), is passed on a host where no rule that applies to the agent has `paths` and no MCP server, `graphql` entry or path-limited secret is set, because there the path cannot change the decision.
 
 ## oauth
 
@@ -255,4 +257,33 @@ mcp:
       - name: writes
         match: ["notion-create-*", "notion-update-*"]
         action: ask
+```
+
+## graphql
+
+Mutation rules for GraphQL endpoints. Every request to a listed host and path is read as a GraphQL request before any placeholder is swapped. Queries pass. Subscriptions are refused. A mutation passes only if every root field it calls is allowed. The endpoint must also be allowed under `rules`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `name` | required | Lower-case letters, digits, `-` or `_`. Shown in the audit log and refusals. |
+| `hosts` | required | [Host patterns](#host-patterns). |
+| `paths` | required | [Path globs](#path-globs) of the endpoint, such as `/graphql`. Matched in every spelling (letter case, a trailing slash, `;parameters`), so other spellings are read too. |
+| `mutations` | none | Root mutation fields that may run, such as `addComment`. `*` allows every mutation not in `deny_mutations`. None means no mutation runs. |
+| `deny_mutations` | none | Root mutation fields that never run. Only useful with `mutations: ["*"]`. |
+
+KryptCode checks every operation in the document, not only the one `operationName` names, follows fragments and resolves aliases. It refuses, with 400 and `graphql_unreadable`, anything it cannot read for certain: a body that is not JSON or `application/graphql`, form and multipart bodies, repeated or unknown keys (including `extensions`, which carries persisted queries), GraphQL parameters in the URL of a `POST`, `GET` without exactly one `query` parameter, any `;` in the URL parameters, comments with characters other than printable ASCII, and documents that do not parse. A batch (a JSON array) passes only if every entry does. Bodies over `max_buffered_body_mb` are refused.
+
+```yaml
+rules:
+  - name: github-graphql
+    hosts: [api.github.com]
+    paths: [/graphql]
+    methods: [POST]
+    action: allow
+
+graphql:
+  - name: github
+    hosts: [api.github.com]
+    paths: [/graphql]
+    mutations: [addComment, addPullRequestReview]
 ```
