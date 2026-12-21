@@ -22,7 +22,7 @@ export const FORMS = {
       line('version', 'Affected version or component', 200, true, { hint: 'From kryptcode version, plus the part involved (proxy, OAuth broker, MCP rules, scan, Action).' }),
       text('steps', 'Steps to reproduce', 10000, true, { hint: 'Use fake secrets only. A small proof of concept helps.', rows: 8 }),
       text('impact', 'Impact', 5000, true, { hint: 'What an attacker can do, and what they need first.', rows: 4 }),
-      email(false, { hint: 'Optional. We reply from security@kryptcode.com. Leave it empty to stay anonymous, but then we cannot ask follow-up questions or credit you.' }),
+      email(false, { hint: 'We reply from security@kryptcode.com. Leave it empty to stay anonymous, but then we cannot ask follow-up questions or credit you.' }),
     ],
     subject: (v) => `[security] ${oneLine(v.summary, 120)}`,
     body: (v, at) =>
@@ -46,7 +46,7 @@ export const FORMS = {
     to: 'hello@kryptcode.com',
     title: 'Message',
     fields: [
-      line('name', 'Your name', 100, false, { hint: 'Optional.' }),
+      line('name', 'Your name', 100),
       email(true),
       line('topic', 'Topic', 40, true, { options: ['Question', 'Feedback', 'Partnership or press', 'Something else'] }),
       text('message', 'Message', 5000, true, { rows: 7 }),
@@ -70,9 +70,9 @@ export const FORMS = {
     title: 'Code of conduct report',
     fields: [
       text('what', 'What happened', 8000, true, { rows: 7 }),
-      line('where', 'Where and when', 300, false, { hint: 'Optional. For example: an issue or pull request link, and the date.' }),
-      line('who', 'Who was involved', 300, false, { hint: 'Optional, if you know.' }),
-      email(false, { hint: 'Optional. Leave it empty to report anonymously, but then we cannot follow up with you.' }),
+      line('where', 'Where and when', 300, false, { hint: 'For example: an issue or pull request link, and the date.' }),
+      line('who', 'Who was involved, if you know', 300),
+      email(false, { hint: 'Leave it empty to report anonymously, but then we cannot follow up with you.' }),
     ],
     subject: () => '[conduct] New code of conduct report',
     body: (v, at) =>
