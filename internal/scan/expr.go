@@ -98,7 +98,6 @@ func splitTop(expr, op string) []string {
 	return append(out, expr[start:])
 }
 
-
 // stripParens removes parentheses that wrap the whole expression.
 func stripParens(e string) string {
 	for {
