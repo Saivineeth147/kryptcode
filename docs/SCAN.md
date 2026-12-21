@@ -11,11 +11,11 @@ kryptcode scan --format sarif > kryptcode.sarif
 
 ## Why this exists
 
-In 2026, researchers showed that one GitHub issue from a stranger could make Claude Code Action, Gemini CLI and Codex hand over CI secrets, and found the same setup in many public repositories. Prompt injection has no complete fix: anything the agent reads can steer it. What you can control is who can start the agent, what it reads, and what it can reach when it goes wrong.
+Researchers have shown that text from strangers can make AI agents in GitHub Actions hand over CI secrets: [Aikido's PromptPwnd](https://aikido.dev/blog/promptpwnd-github-actions-ai-agents) (December 2025) found attacker-written issue and pull request text reaching agent prompts in Gemini CLI, Claude Code, Codex and GitHub AI Inference workflows; the Cloud Security Alliance's [Comment and Control](https://labs.cloudsecurityalliance.org/research/csa-research-note-comment-control-github-prompt-injection-20/) note (April 2026) covers pull request titles and comments making three vendors' agents leak API keys and GitHub tokens; and its [August 2026 note](https://labs.cloudsecurityalliance.org/research/csa-research-note-ai-coding-agent-cicd-secrets-20260808-csa/) covers one issue reaching CI secrets through Claude Code Action, Gemini CLI and Codex. Prompt injection has no complete fix: anything the agent reads can steer it. What you can control is who can start the agent, what it reads, and what it can reach when it goes wrong.
 
 The scan looks at all three for every agent step it finds:
 
-- **Who can start it.** The workflow's triggers, `if:` conditions on the job and step, permission check steps, and the agent action's own write-access check (and the inputs that turn it off).
+- **Who can start it.** The workflow's triggers, `if:` conditions on the job and step and on the jobs it `needs` (unless its own `if:` uses `always()`, `failure()` or `cancelled()`), permission check steps, and the agent action's own write-access check (and the inputs that turn it off).
 - **What it reads.** Issue, pull request and comment text, event fields pasted into the prompt, and repository files from a pull request checkout.
 - **What it can reach.** Secrets in its environment or inputs, the `GITHUB_TOKEN` and its permissions, OIDC, credential files left by earlier login steps, and values written to `GITHUB_ENV`.
 
@@ -68,7 +68,7 @@ Upload SARIF to GitHub code scanning, next to other workflow checkers:
 
 `kryptcode scan` only looks at AI agents. For general workflow problems (shell injection in `run:`, unpinned actions, `pull_request_target` in general, cache poisoning, broad permissions) use [zizmor](https://docs.zizmor.sh/) or poutine; both can write SARIF too, and the results sit side by side in code scanning.
 
-Some other projects check agent workflows as well, such as the AI action rules in sisaku-security's workflow linter and Trail of Bits' agentic actions auditor. KryptCode's scan differs in that it works out what each agent can actually reach and who can start it, across composite actions and reusable workflows.
+Some other projects check agent workflows as well, such as the AI action rules in sisaku-security's workflow linter and Trail of Bits' agentic actions auditor. For each agent step, KryptCode's scan lists who can start it and what it can reach (secrets, the token and its permissions, OIDC, credential files from earlier steps), following local composite actions and reusable workflows.
 
 ## Fixing findings
 
@@ -76,8 +76,8 @@ Most fixes come down to three things:
 
 1. Let only trusted users start the agent, and keep agents off events that carry outsiders' text when the job holds secrets.
 2. Give the job only the permissions and tools it needs.
-3. Keep real keys off the runner, so a hijacked agent has nothing to steal. Two ways to do that:
-   - Run the agent through the KryptCode GitHub Action (`uses: Saivineeth147/kryptcode/action@<release tag>`), which gives the agent placeholders and adds the real key outside the agent's reach. A job that runs it before the agent, with no real keys in the agent's own inputs or environment, gets no key findings.
+3. Keep real keys out of the agent's environment, so a hijacked agent cannot read them. Two ways to do that:
+   - Run the agent through the KryptCode GitHub Action (`uses: Saivineeth147/kryptcode/action@<release tag>`), which runs the agent without the real key in its environment. A job that runs it before the agent, with no real keys in the agent's own inputs or environment, gets no key findings.
    - Move the workflow to GitHub Agentic Workflows, which keeps model keys in a separate proxy and routes writes through safe outputs.
 
 ## Severities
@@ -94,7 +94,7 @@ Most fixes come down to three things:
 
 Any GitHub user can start the agent (by opening an issue, commenting, or opening a pull request against `pull_request_target`), nothing checks who they are, and the agent can reach secrets or a write token. Also raised when an input turns off the action's own check: `allowed_non_write_users: "*"`, `allowed_bots: "*"`, `allow-users: "*"`, `allow-bots: true`, or Dependabot in an allowed bot list (anyone can make Dependabot the actor with an `@dependabot recreate` comment).
 
-Fix: check `author_association` or the actor in `if:`, remove the inputs that open the gate, and keep keys off the runner.
+Fix: check `author_association` or the actor in `if:`, remove the inputs that open the gate, and keep real keys out of the agent's environment.
 
 ### agent-reads-outsider-text
 
@@ -102,7 +102,7 @@ Only trusted users can start the agent, but it runs on issues, comments or pull 
 
 Not raised when the check is on the author of the text itself (for example a new issue from an `OWNER`), or when the only thing in reach is a token that can comment and label.
 
-Fix: limit the agent's tools, keep secrets out of its job, and keep keys off the runner.
+Fix: limit the agent's tools, keep secrets out of its job, and keep real keys out of the agent's environment.
 
 ### event-text-in-prompt
 

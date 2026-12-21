@@ -1,0 +1,21 @@
+on: issue_comment
+jobs:
+  gate:
+    if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+  middle:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+  agent:
+    needs: [middle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: gemini -p "summarize the thread"
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

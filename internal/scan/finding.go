@@ -83,6 +83,10 @@ const DocsURL = "https://kryptcode.com/docs/scan"
 // from the main repository, pinned to a release tag.
 const ActionRef = "Saivineeth147/kryptcode/action"
 
+// actionAdvice is the only place fix text mentions the KryptCode action.
+// Set it to "" to drop the pointer; the rest of the advice stands alone.
+const actionAdvice = "run the agent through " + ActionRef + ", which runs the agent without the real key in its environment, or "
+
 // Finding is one problem found in a workflow.
 type Finding struct {
 	Rule      string   `json:"rule"`
@@ -107,7 +111,7 @@ func (f *Finding) fill() {
 	}
 }
 
-const keepKeysOff = "Keep the real keys off the runner, so a hijacked agent has nothing to steal: run the agent through " + ActionRef + ", which gives it placeholders and adds the real key outside the agent's reach, or move the workflow to GitHub Agentic Workflows, which keeps model keys in a separate proxy."
+const keepKeysOff = "Keep real keys out of the agent's environment, so a hijacked agent cannot read them: " + actionAdvice + "move the workflow to GitHub Agentic Workflows, which keeps model keys in a separate proxy."
 
 func fixOutsider(ag agentStep, opened bool, events []string) string {
 	field := "github.event.comment.author_association"

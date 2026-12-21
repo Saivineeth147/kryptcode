@@ -124,6 +124,7 @@ type job struct {
 	Secrets     map[string]value // secrets passed to a reusable workflow
 	InheritAll  bool             // secrets: inherit
 	Environment string
+	Needs       []string
 	Line        int
 }
 
@@ -399,6 +400,7 @@ func parseWorkflow(path string, src []byte) (*workflow, error) {
 			Line:  kv[0].Line,
 		}
 		j.RunsOn, j.SelfHosted = runsOnText(get(jn, "runs-on"))
+		j.Needs = strList(get(jn, "needs"))
 		if sec := get(jn, "secrets"); sec != nil {
 			if sec.Kind == yaml.ScalarNode && sec.Value == "inherit" {
 				j.InheritAll = true

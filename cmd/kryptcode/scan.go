@@ -97,7 +97,7 @@ func cmdScan(args []string) error {
 	}
 	if *format != "text" {
 		for _, e := range res.Errors {
-			fmt.Fprintln(os.Stderr, "kryptcode: error:", e)
+			fmt.Fprintln(os.Stderr, "kryptcode: error:", scan.Clean(e))
 		}
 	}
 	for _, f := range shown {

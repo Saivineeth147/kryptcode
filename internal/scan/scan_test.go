@@ -16,25 +16,30 @@ import (
 // Every fixture under testdata and exactly the findings it must give, as
 // "rule severity". Safe fixtures must give nothing at low or above.
 var fixtures = map[string][]string{
-	"bad-agentic":             {"agentic-workflow-open-roles medium"},
-	"bad-anchors-matrix":      {"outsider-starts-agent high"},
-	"bad-claude-comment":      {"agent-reads-outsider-text medium"},
-	"bad-claude-open":         {"outsider-starts-agent high"},
-	"bad-cli-yolo":            {"outsider-starts-agent critical", "event-text-in-prompt high"},
-	"bad-codex-multipass":     {"agent-reads-outsider-text medium", "agent-shared-workspace medium", "agent-reads-outsider-text medium"},
-	"bad-composite":           {"outsider-starts-agent critical", "event-text-in-prompt high"},
-	"bad-cred-files":          {"agent-verbose-log high", "credentials-before-agent high", "outsider-starts-agent high"},
-	"bad-dependabot":          {"agent-verbose-log high", "outsider-starts-agent high", "agent-long-lived-token medium"},
-	"bad-gemini-issue":        {"outsider-starts-agent critical", "event-text-in-prompt high"},
-	"bad-or-gate":             {"outsider-starts-agent high"},
-	"bad-output-eval":         {"agent-output-in-shell high"},
-	"bad-permission-step":     {"agent-reads-outsider-text medium"},
-	"bad-pr-target-gated":     {"agent-runs-pr-code medium"},
-	"bad-pr-target-head":      {"agent-runs-pr-code high", "outsider-starts-agent high"},
-	"bad-reusable":            {"outsider-starts-agent high"},
-	"bad-reusable-inputs":     {"agent-reads-outsider-text medium", "event-text-in-prompt medium"},
-	"bad-self-hosted":         {"agent-self-hosted-fork-pr medium"},
-	"bad-settings":            {"agent-config-unrestricted low", "agent-unrestricted info"},
+	"bad-agentic":         {"agentic-workflow-open-roles medium"},
+	"bad-anchors-matrix":  {"outsider-starts-agent high"},
+	"bad-claude-comment":  {"agent-reads-outsider-text medium"},
+	"bad-claude-open":     {"outsider-starts-agent high"},
+	"bad-cli-yolo":        {"outsider-starts-agent critical", "event-text-in-prompt high"},
+	"bad-codex-multipass": {"agent-reads-outsider-text medium", "agent-shared-workspace medium", "agent-reads-outsider-text medium"},
+	"bad-composite":       {"outsider-starts-agent critical", "event-text-in-prompt high"},
+	"bad-cred-files":      {"agent-verbose-log high", "credentials-before-agent high", "outsider-starts-agent high"},
+	"bad-dependabot":      {"agent-verbose-log high", "outsider-starts-agent high", "agent-long-lived-token medium"},
+	"bad-gemini-issue":    {"outsider-starts-agent critical", "event-text-in-prompt high"},
+	"bad-or-gate":         {"outsider-starts-agent high"},
+	"bad-output-eval":     {"agent-output-in-shell high"},
+	"bad-permission-step": {"agent-reads-outsider-text medium"},
+	"bad-pr-target-gated": {"agent-runs-pr-code medium"},
+	"bad-pr-target-head":  {"agent-runs-pr-code high", "outsider-starts-agent high"},
+	"bad-reusable":        {"outsider-starts-agent high"},
+	"bad-reusable-inputs": {"agent-reads-outsider-text medium", "event-text-in-prompt medium"},
+	"bad-self-hosted":     {"agent-self-hosted-fork-pr medium"},
+	"bad-settings":        {"agent-config-unrestricted low", "agent-unrestricted info"},
+	// A check in a needed job carries over: no "anyone can start" finding,
+	// but the agent still reads outsiders' text while holding a key.
+	"gated-needs":             {"agent-reads-outsider-text medium"},
+	"gated-dispatch-pattern":  {"agent-reads-outsider-text medium", "agent-reads-outsider-text medium"},
+	"bad-needs-always":        {"outsider-starts-agent high"},
 	"safe-agentic":            nil,
 	"safe-fork-pr":            nil,
 	"safe-gated-author":       nil,
@@ -98,8 +103,8 @@ func TestFindingDetails(t *testing.T) {
 	if !strings.Contains(strings.Join(f.Reaches, " "), "ANTHROPIC_API_KEY") || !strings.Contains(strings.Join(f.Reaches, " "), "contents: write") {
 		t.Fatalf("reaches: %v", f.Reaches)
 	}
-	if !strings.Contains(f.Fix, ActionRef) || !strings.Contains(f.Fix, "Agentic Workflows") {
-		t.Fatalf("fix should name both ways to keep keys off the runner: %s", f.Fix)
+	if (actionAdvice != "" && !strings.Contains(f.Fix, ActionRef)) || !strings.Contains(f.Fix, "Agentic Workflows") {
+		t.Fatalf("fix should name both ways to keep keys from the agent: %s", f.Fix)
 	}
 
 	res, _ = Repo("testdata/bad-composite")
@@ -286,6 +291,86 @@ func TestBrokenInput(t *testing.T) {
 	}
 	if res.Agents < 2 {
 		t.Fatalf("want the agents in odd.yml and the self-referencing action found, got %d", res.Agents)
+	}
+}
+
+func TestTextOutputCannotStartLogCommands(t *testing.T) {
+	dir := t.TempDir()
+	wf := filepath.Join(dir, ".github", "workflows")
+	if err := os.MkdirAll(wf, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src := "on: issue_comment\njobs:\n  call:\n    uses: \"evil/x/.github/workflows/a.yml@v1\\n::error::fake\\r::add-mask::x\"\n" +
+		"  \"j\\n::warning::name\":\n    runs-on: ubuntu-latest\n    steps:\n      - name: \"s\\n::stop-commands::t\"\n        run: claude -p x\n        env:\n          K: ${{ secrets.K }}\n"
+	if err := os.WriteFile(filepath.Join(wf, "a.yml"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Repo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) == 0 || len(res.Notes) == 0 {
+		t.Fatalf("probe should give a finding and a note: %+v", res)
+	}
+	var buf bytes.Buffer
+	if err := WriteText(&buf, res, res.Findings); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "::") {
+			t.Fatalf("output line starts a log command: %q\n%s", line, buf.String())
+		}
+	}
+	if Clean("a\nb\x1b[31m\u2028c") != `a\nb\u001b[31m\u2028c` {
+		t.Fatalf("got %q", Clean("a\nb\x1b[31m\u2028c"))
+	}
+}
+
+func TestSettingsSymlinkOutsideRepoIgnored(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.json")
+	if err := os.WriteFile(outside, []byte(`{"permissions":{"defaultMode":"bypassPermissions"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wf := filepath.Join(dir, ".github", "workflows")
+	_ = os.MkdirAll(wf, 0o700)
+	_ = os.MkdirAll(filepath.Join(dir, ".claude"), 0o700)
+	_ = os.WriteFile(filepath.Join(wf, "a.yml"), []byte("on: push\njobs:\n  a:\n    steps:\n      - run: claude -p x\n"), 0o600)
+	if err := os.Symlink(outside, filepath.Join(dir, ".claude", "settings.json")); err != nil {
+		t.Skip("symlinks not available:", err)
+	}
+	res, err := Repo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Findings {
+		if f.Rule == RuleAgentConfig {
+			t.Fatalf("read a settings file outside the repository: %+v", f)
+		}
+	}
+	// The same file inside the repository is read.
+	_ = os.Remove(filepath.Join(dir, ".claude", "settings.json"))
+	b, _ := os.ReadFile(outside)
+	_ = os.WriteFile(filepath.Join(dir, ".claude", "settings.json"), b, 0o600)
+	res, _ = Repo(dir)
+	if len(res.Findings) != 1 || res.Findings[0].Rule != RuleAgentConfig {
+		t.Fatalf("%+v", res.Findings)
+	}
+}
+
+func TestParseErrorIsNotACleanResult(t *testing.T) {
+	dir := t.TempDir()
+	wf := filepath.Join(dir, ".github", "workflows")
+	_ = os.MkdirAll(wf, 0o700)
+	_ = os.WriteFile(filepath.Join(wf, "a.yml"), []byte("on: [push\n"), 0o600)
+	res, err := Repo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	_ = WriteText(&buf, res, nil)
+	if strings.Contains(buf.String(), "No AI agents found") || !strings.Contains(buf.String(), "1 file could not be read") {
+		t.Fatalf("%s", buf.String())
 	}
 }
 

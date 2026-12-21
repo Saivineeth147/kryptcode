@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -21,39 +22,61 @@ func (r *Result) Filter(minimum Severity, skip map[string]bool) []Finding {
 	return out
 }
 
+// Clean makes text from a scanned file safe to print on one line: control
+// characters and line breaks are escaped, so the text cannot start a new
+// line, such as a GitHub Actions "::" command, in a CI log.
+func Clean(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(" ")
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x2028 || r == 0x2029 || r == 0x85:
+			fmt.Fprintf(&b, "\\u%04x", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // WriteText prints findings for people.
 func WriteText(w io.Writer, r *Result, fs []Finding) error {
 	var b strings.Builder
 	for _, e := range r.Errors {
-		fmt.Fprintf(&b, "error: %s\n", e)
+		fmt.Fprintf(&b, "error: %s\n", Clean(e))
 	}
 	if len(r.Errors) > 0 {
 		b.WriteString("\n")
 	}
 	for i := range fs {
 		f := &fs[i]
-		fmt.Fprintf(&b, "%-8s %s:%d  [%s]\n", strings.ToUpper(f.Severity.String()), f.Path, f.Line, f.Rule)
-		fmt.Fprintf(&b, "  %s\n", f.Title)
+		fmt.Fprintf(&b, "%-8s %s:%d  [%s]\n", strings.ToUpper(f.Severity.String()), Clean(f.Path), f.Line, f.Rule)
+		fmt.Fprintf(&b, "  %s\n", Clean(f.Title))
 		place := []string{}
 		if f.Job != "" {
-			place = append(place, fmt.Sprintf("job %q", f.Job))
+			place = append(place, "job "+strconv.Quote(Clean(f.Job)))
 		}
 		if f.Step != "" {
-			place = append(place, fmt.Sprintf("step %q", f.Step))
+			place = append(place, "step "+strconv.Quote(Clean(f.Step)))
 		}
 		if len(place) > 0 {
 			fmt.Fprintf(&b, "  In: %s\n", strings.Join(place, ", "))
 		}
 		if f.Via != "" {
-			fmt.Fprintf(&b, "  Via: %s\n", f.Via)
+			fmt.Fprintf(&b, "  Via: %s\n", Clean(f.Via))
 		}
 		for _, w := range f.Why {
-			fmt.Fprintf(&b, "  - %s\n", w)
+			fmt.Fprintf(&b, "  - %s\n", Clean(w))
 		}
 		if len(f.Reaches) > 0 {
-			fmt.Fprintf(&b, "  Can reach: %s\n", strings.Join(f.Reaches, "; "))
+			fmt.Fprintf(&b, "  Can reach: %s\n", Clean(strings.Join(f.Reaches, "; ")))
 		}
-		fmt.Fprintf(&b, "  Fix: %s\n", f.Fix)
+		fmt.Fprintf(&b, "  Fix: %s\n", Clean(f.Fix))
 		fmt.Fprintf(&b, "  More: %s#%s\n\n", DocsURL, f.Rule)
 	}
 	counts := map[Severity]int{}
@@ -61,23 +84,30 @@ func WriteText(w io.Writer, r *Result, fs []Finding) error {
 		counts[f.Severity]++
 	}
 	fmt.Fprintf(&b, "Scanned %d workflow file%s, %d agent step%s.", len(r.Files), plural(len(r.Files)), r.Agents, plural(r.Agents))
-	if len(fs) == 0 {
+	switch {
+	case len(fs) == 0 && len(r.Errors) > 0:
+		fmt.Fprintf(&b, " %d file%s could not be read, so this result is not complete.\n", len(r.Errors), plural(len(r.Errors)))
+	case len(fs) == 0:
 		if r.Agents == 0 {
 			b.WriteString(" No AI agents found in these workflows.\n")
 		} else {
 			b.WriteString(" No problems found.\n")
 		}
-	} else {
+	default:
 		var parts []string
 		for s := Critical; s >= Info; s-- {
 			if counts[s] > 0 {
 				parts = append(parts, fmt.Sprintf("%d %s", counts[s], s))
 			}
 		}
-		fmt.Fprintf(&b, " Findings: %s.\n", strings.Join(parts, ", "))
+		fmt.Fprintf(&b, " Findings: %s.", strings.Join(parts, ", "))
+		if len(r.Errors) > 0 {
+			fmt.Fprintf(&b, " %d file%s could not be read.", len(r.Errors), plural(len(r.Errors)))
+		}
+		b.WriteString("\n")
 	}
 	for _, n := range r.Notes {
-		fmt.Fprintf(&b, "note: %s\n", n)
+		fmt.Fprintf(&b, "note: %s\n", Clean(n))
 	}
 	_, err := io.WriteString(w, b.String())
 	return err

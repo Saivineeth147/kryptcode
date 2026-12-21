@@ -6,6 +6,7 @@ package scan
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -537,8 +538,14 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 	}
 
 	jobGate, jobGateWhy := gateIn(j.If, gateSteps)
-	if !jobGate && ctx.CallerJob != nil {
+	if !jobGate {
+		jobGate, jobGateWhy = neededGate(wf, j, map[string]bool{})
+	}
+	if !jobGate && ctx.CallerJob != nil && !runsRegardless(j.If) {
 		jobGate, jobGateWhy = gateIn(ctx.CallerJob.If, nil)
+		if !jobGate {
+			jobGate, jobGateWhy = neededGate(ctx.CallerWF, ctx.CallerJob, map[string]bool{})
+		}
 	}
 	if j.Environment != "" && !jobGate {
 		a.notes = append(a.notes, fmt.Sprintf("%s:%d: job %q uses environment %q; if it requires reviewers, outsiders cannot start it alone", wf.Path, j.Line, j.ID, j.Environment))
@@ -814,6 +821,64 @@ func authorOnlyText(gateWhy string, ts []trigger) bool {
 		}
 	}
 	return true
+}
+
+var regardlessRe = regexp.MustCompile(`(?i)\b(always|failure|cancelled)\s*\(`)
+
+// runsRegardless reports whether an if: lets a job run even when a job it
+// needs was skipped or failed.
+func runsRegardless(cond string) bool { return regardlessRe.MatchString(cond) }
+
+// neededGate looks for a check on who triggered the run in the jobs j
+// needs, directly or through their own needs. A skipped needed job skips
+// j too, unless j's if: uses always(), failure() or cancelled().
+func neededGate(wf *workflow, j *job, seen map[string]bool) (bool, string) {
+	if wf == nil || runsRegardless(j.If) {
+		return false, ""
+	}
+	for _, n := range j.Needs {
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
+		for _, dep := range wf.Jobs {
+			if dep.ID != n {
+				continue
+			}
+			if ok, why := gateIn(dep.If, nil); ok {
+				return true, why + " in job " + strconv.Quote(dep.ID)
+			}
+			if checksPermission(dep, false) {
+				return true, "permission check in job " + strconv.Quote(dep.ID)
+			}
+			if strings.Contains(strings.ReplaceAll(j.If, " ", ""), "needs."+dep.ID+".outputs") && checksPermission(dep, true) {
+				return true, "permission check in job " + strconv.Quote(dep.ID)
+			}
+			if ok, why := neededGate(wf, dep, seen); ok {
+				return true, why
+			}
+		}
+	}
+	return false, ""
+}
+
+// checksPermission reports whether a job has a step that stops the job
+// when the user lacks permission, or, with outputs, one that reports it.
+func checksPermission(j *job, outputs bool) bool {
+	for i := range j.Steps {
+		s := &j.Steps[i]
+		if s.Run != "" && permAPIRe.MatchString(s.Run) && (outputs || permStopRe.MatchString(s.Run)) {
+			return true
+		}
+		if outputs {
+			for _, g := range gateActions {
+				if matchRepo(s.Uses, g) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func hasEvent(ts []trigger, events ...string) bool {

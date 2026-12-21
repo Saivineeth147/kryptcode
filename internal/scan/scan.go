@@ -77,7 +77,13 @@ func Files(root string, files []string) (*Result, error) {
 		return nil, err
 	}
 	a := &analyzer{root: absRoot}
-	a.readFile = func(rel string) ([]byte, error) { return readLimited(filepath.Join(absRoot, filepath.FromSlash(rel))) }
+	a.readFile = func(rel string) ([]byte, error) {
+		p, ok := a.inside(filepath.Join(absRoot, filepath.FromSlash(rel)))
+		if !ok {
+			return nil, fmt.Errorf("%s: outside the repository", rel)
+		}
+		return readLimited(p)
+	}
 	res := &Result{Root: root}
 
 	var wfs []*workflow
@@ -254,6 +260,24 @@ func (a *analyzer) rel(p string) string {
 	return filepath.ToSlash(r)
 }
 
+// inside resolves symlinks in p and reports whether the result is still
+// in the repository, so that a link cannot make the scan read other files.
+func (a *analyzer) inside(p string) (string, bool) {
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return p, true // missing files fail when read
+	}
+	rootReal, err := filepath.EvalSymlinks(a.root)
+	if err != nil {
+		rootReal = a.root
+	}
+	r, err := filepath.Rel(rootReal, resolved)
+	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) || filepath.IsAbs(r) {
+		return "", false
+	}
+	return resolved, true
+}
+
 // localPath resolves a "./x" reference to a clean path inside the root,
 // following symlinks. ok is false if it would leave the repository.
 func (a *analyzer) localPath(ref string) (string, bool) {
@@ -262,16 +286,8 @@ func (a *analyzer) localPath(ref string) (string, bool) {
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || filepath.IsAbs(clean) {
 		return "", false
 	}
-	full := filepath.Join(a.root, clean)
-	if resolved, err := filepath.EvalSymlinks(full); err == nil {
-		rootReal, err := filepath.EvalSymlinks(a.root)
-		if err != nil {
-			rootReal = a.root
-		}
-		r, err := filepath.Rel(rootReal, resolved)
-		if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
-			return "", false
-		}
+	if _, ok := a.inside(filepath.Join(a.root, clean)); !ok {
+		return "", false
 	}
 	return filepath.ToSlash(clean), true
 }

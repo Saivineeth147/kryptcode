@@ -1,0 +1,31 @@
+name: AI dispatch
+on:
+  pull_request_review_comment:
+    types: [created]
+  issue_comment:
+    types: [created]
+  issues:
+    types: [opened, reopened]
+permissions:
+  contents: read
+jobs:
+  dispatch:
+    if: |-
+      (github.event_name == 'issues' && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association)) ||
+      (github.event_name != 'issues' && startsWith(github.event.comment.body, '@ai') && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    outputs:
+      command: ${{ steps.route.outputs.command }}
+    steps:
+      - id: route
+        run: echo "command=invoke" >> "$GITHUB_OUTPUT"
+  review:
+    needs: dispatch
+    if: needs.dispatch.outputs.command == 'review'
+    uses: ./.github/workflows/review.yml
+    secrets: inherit
+  invoke:
+    needs: dispatch
+    if: needs.dispatch.outputs.command == 'invoke'
+    uses: ./.github/workflows/invoke.yml
+    secrets: inherit
