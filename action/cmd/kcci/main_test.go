@@ -83,6 +83,10 @@ func TestGitHubRules(t *testing.T) {
 		{"GET", "api.github.com", "/repos/octo/other", policy.Deny, policy.Deny},
 		{"POST", "api.github.com", "/repos/octo/other/issues", policy.Deny, policy.Deny},
 		{"GET", "api.github.com", "/user/repos", policy.Deny, policy.Deny},
+		{"GET", "api.github.com", "/users/octocat", policy.Allow, policy.Allow},
+		{"GET", "api.github.com", "/user", policy.Allow, policy.Allow},
+		{"GET", "api.github.com", "/users/octocat/repos", policy.Deny, policy.Deny},
+		{"PATCH", "api.github.com", "/user", policy.Deny, policy.Deny},
 		{"GET", "api.github.com", "/repos/octo/demo-other", policy.Deny, policy.Deny},
 		// always refused
 		{"DELETE", "api.github.com", "/repos/octo/demo/issues/comments/1", policy.Deny, policy.Deny},

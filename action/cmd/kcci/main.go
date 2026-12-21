@@ -305,6 +305,8 @@ func githubRules(repo string, write bool) []ruleFile {
 			r + "/forks", r + "/generate", r + "/contents/.github/**",
 		}},
 		{Name: "github-read", Hosts: api, Paths: []string{r, r + "/**", "/rate_limit", "/meta"}, Methods: []string{"GET", "HEAD"}, Action: "allow"},
+		// Who someone is (vendor actions check the actor before they start).
+		{Name: "github-users", Hosts: api, Paths: []string{"/user", "/users/*"}, Methods: []string{"GET", "HEAD"}, Action: "allow"},
 		// GraphQL cannot be limited by path; the workflow's permissions: bound it.
 		{Name: "github-graphql", Hosts: api, Paths: []string{"/graphql"}, Methods: []string{"POST"}, Action: "allow"},
 		{Name: "git-fetch", Hosts: gh, Action: "allow", Methods: []string{"GET", "POST"}, Paths: []string{
