@@ -126,6 +126,17 @@ Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP address
 
 KryptCode never follows redirects itself, so a `302` to another site goes back to the agent and the next request is checked like any other.
 
+## Check your CI workflows
+
+AI agents in GitHub Actions read issues and comments that anyone can write. `kryptcode scan` finds workflows where an outsider can start or steer an agent that holds secrets, and says how to fix each one:
+
+```sh
+kryptcode scan                                  # the repository in this folder
+kryptcode scan --format sarif > kryptcode.sarif # for GitHub code scanning
+```
+
+It reads local files only. Every rule is in [docs/SCAN.md](docs/SCAN.md).
+
 ## Agent setup
 
 - [Claude Code](docs/agents/claude-code.md)

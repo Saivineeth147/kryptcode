@@ -1,0 +1,11 @@
+on:
+  issues:
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ai
+        with:
+          prompt: "Triage: ${{ github.event.issue.body }}"
+          key: ${{ secrets.GEMINI_API_KEY }}

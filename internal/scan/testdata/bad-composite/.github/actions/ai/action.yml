@@ -1,0 +1,12 @@
+name: ai
+inputs:
+  prompt: {}
+  key: {}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GEMINI_API_KEY: ${{ inputs.key }}
+        PROMPT: ${{ inputs.prompt }}
+      run: gemini -p "$PROMPT" --yolo

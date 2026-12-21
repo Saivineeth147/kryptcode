@@ -1,0 +1,22 @@
+on:
+  issues:
+    types: [labeled]
+permissions:
+  contents: write
+jobs:
+  fix:
+    if: github.event.label.name == 'codex'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: First pass
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt: Fix the bug in the issue.
+          sandbox: workspace-write
+      - name: Second pass
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt: Check your work.

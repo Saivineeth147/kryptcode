@@ -65,6 +65,7 @@ var commands = []struct{ name, args, summary, example string }{
 	{"exec", "--agent NAME -- CMD", "run an agent with KryptCode set up", "kryptcode exec --agent claude-code -- claude"},
 	{"login", "NAME", "sign in to an OAuth connection in your browser", "kryptcode login github"},
 	{"logout", "NAME", "forget an OAuth sign-in", "kryptcode logout github"},
+	{"scan", "[PATH]", "check CI workflows for AI agents that outsiders can steer", "kryptcode scan --format sarif > kryptcode.sarif"},
 	{"ca", "", "show the CA file and fingerprint", "kryptcode ca"},
 	{"completion", "bash|zsh|fish", "print a shell completion script", "eval \"$(kryptcode completion bash)\""},
 	{"version", "", "print the version", "kryptcode version"},
@@ -136,6 +137,8 @@ func runMain(cmd string, args []string) int {
 		err = cmdEnv(args)
 	case "exec":
 		err = cmdExec(args)
+	case "scan":
+		err = cmdScan(args)
 	case "ca":
 		err = cmdCA(args)
 	case "login":

@@ -1,0 +1,21 @@
+x-env: &keys
+  KEYS: ${{ secrets[matrix.key] }}
+on:
+  discussion_comment:
+jobs:
+  run:
+    strategy:
+      matrix:
+        key: [OPENAI_API_KEY, ANTHROPIC_API_KEY]
+    runs-on: ubuntu-latest
+    permissions: {}
+    env:
+      <<: *keys
+    steps:
+      - run: |
+          cat <<EOF2 > prompt.txt
+          claude -p "this is inside a heredoc"
+          EOF2
+          # claude -p "commented"
+          echo "codex exec is not run here"
+          opencode run "$(cat prompt.txt)"

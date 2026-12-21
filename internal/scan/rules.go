@@ -1,0 +1,936 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
+package scan
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// startClass says who can start a workflow event on a public repository.
+type startClass int
+
+const (
+	startTrusted    startClass = iota // only people with write access
+	startMaintainer                   // a maintainer acts, on text an outsider wrote
+	startForkPR                       // anyone, but fork runs get no secrets
+	startOutsider                     // anyone, and the run has secrets
+)
+
+// Event types an outsider cannot cause; a trigger limited to these is
+// started by someone with triage access or more.
+var maintainerTypes = map[string]bool{
+	"labeled": true, "unlabeled": true, "assigned": true, "unassigned": true,
+	"milestoned": true, "demilestoned": true, "pinned": true, "unpinned": true,
+	"locked": true, "unlocked": true, "transferred": true, "review_requested": true,
+	"review_request_removed": true, "enqueued": true, "dequeued": true,
+	"auto_merge_enabled": true, "auto_merge_disabled": true, "category_changed": true,
+	"answered": true, "unanswered": true,
+}
+
+func classify(t trigger) startClass {
+	switch t.Event {
+	case "issues", "discussion", "pull_request_target":
+		if len(t.Types) > 0 {
+			all := true
+			for _, ty := range t.Types {
+				if !maintainerTypes[ty] {
+					all = false
+				}
+			}
+			if all {
+				return startMaintainer
+			}
+		}
+		return startOutsider
+	case "issue_comment", "discussion_comment", "pull_request_review", "pull_request_review_comment", "workflow_run", "fork", "watch":
+		return startOutsider
+	case "pull_request":
+		return startForkPR
+	}
+	return startTrusted
+}
+
+// untrustedText reports whether the event carries text an outsider wrote.
+func untrustedText(event string) bool {
+	switch event {
+	case "issues", "issue_comment", "discussion", "discussion_comment", "pull_request_target",
+		"pull_request_review", "pull_request_review_comment", "workflow_run", "pull_request":
+		return true
+	}
+	return false
+}
+
+// prTriggers are events where "@dependabot recreate" or similar can make
+// Dependabot the actor of a run.
+var prTriggers = map[string]bool{"pull_request": true, "pull_request_target": true, "pull_request_review_comment": true, "pull_request_review": true, "issue_comment": true}
+
+// context is what a job runs with: its triggers and, for reusable
+// workflows, what the caller passed in.
+type context struct {
+	Triggers   []trigger
+	CallerJob  *job
+	CallerWF   *workflow
+	SecretsAll bool            // every repository secret is available
+	Secrets    map[string]string // secrets passed by name (reusable workflows) -> what the caller passed
+	Unknown    bool            // workflow_call with no caller in this repo
+}
+
+type agentStep struct {
+	Index    int
+	Step     *step
+	Name     string
+	Family   string
+	Tools    bool
+	Action   *agentAction
+	CLI      *cliCall
+	Inputs   map[string]value // with: for actions
+	Args     string           // command line for CLIs
+	Line     int
+	Writable bool
+}
+
+var (
+	cloudAuthActions = map[string]string{
+		"google-github-actions/auth":            "a Google Cloud credentials file",
+		"aws-actions/configure-aws-credentials": "AWS credentials",
+		"azure/login":                           "Azure credentials",
+		"docker/login-action":                   "a Docker registry login (~/.docker/config.json)",
+		"webfactory/ssh-agent":                  "an SSH key in the agent socket",
+		"shimataro/ssh-key-action":              "an SSH key file",
+		"hashicorp/vault-action":                "secrets from Vault",
+	}
+	gateActions = []string{
+		"actions-cool/check-user-permission", "prince-chrismc/check-actor-permissions-action",
+		"sushichop/action-repository-permission", "lannonbr/repo-permission-check-action",
+		"thehanimo/pr-title-checker",
+	}
+	permStopRe    = regexp.MustCompile(`\bexit\b|grep\s+-\w*q`) // a failing grep stops a bash step
+	permAPIRe     = regexp.MustCompile(`collaborators/[^\s/]+/permission|/members/|teams/[^\s]+/memberships/`)
+	githubEnvRe   = regexp.MustCompile(`GITHUB_ENV|GITHUB_PATH`)
+	prCheckoutRe  = regexp.MustCompile(`(?i)gh\s+pr\s+checkout|git\s+fetch\s+[^\n]*pull/|refs/pull/`)
+	headRefExprRe = regexp.MustCompile(`(?i)pull_request\.head\.(sha|ref)|github\.head_ref|workflow_run\.head_(sha|branch)|refs/pull/|head\.repo\.full_name`)
+	evalRe        = regexp.MustCompile(`\beval\b|\b(ba|z)?sh\s+-c\b|\bsource\b|^\s*\.\s`)
+	tokenKeyRe    = regexp.MustCompile(`(?i)^(github[_-]token|gh[_-]token|token|github[_-]pat|gh[_-]pat)$`)
+	readOnlyRe    = regexp.MustCompile(`(?i)read-only|--permission-mode[= ]+["']?plan`)
+)
+
+// analyzer checks one repository.
+type analyzer struct {
+	root     string
+	findings []Finding
+	notes    []string
+	agents   int
+	readFile func(string) ([]byte, error)
+}
+
+func (a *analyzer) add(f Finding) {
+	a.findings = append(a.findings, f)
+}
+
+// expandSteps replaces local composite actions with their steps.
+func (a *analyzer) expandSteps(wf *workflow, steps []step, depth int, seen map[string]bool) []step {
+	var out []step
+	for i := range steps {
+		s := steps[i]
+		if !strings.HasPrefix(s.Uses, "./") || depth > 4 {
+			out = append(out, s)
+			continue
+		}
+		dir, ok := a.localPath(s.Uses)
+		if !ok {
+			a.notes = append(a.notes, fmt.Sprintf("%s:%d: %s points outside the repository; not followed", wf.Path, s.Line, s.Uses))
+			out = append(out, s)
+			continue
+		}
+		if seen[dir] {
+			out = append(out, s)
+			continue
+		}
+		var src []byte
+		var actPath string
+		for _, name := range []string{"action.yml", "action.yaml"} {
+			b, err := a.readFile(joinRel(dir, name))
+			if err == nil {
+				src, actPath = b, joinRel(dir, name)
+				break
+			}
+		}
+		if src == nil {
+			out = append(out, s)
+			continue
+		}
+		inner, err := parseAction(src)
+		if err != nil || inner == nil {
+			out = append(out, s)
+			continue
+		}
+		seen2 := map[string]bool{dir: true}
+		for k := range seen {
+			seen2[k] = true
+		}
+		inner = a.expandSteps(wf, inner, depth+1, seen2)
+		for k := range inner {
+			in := inner[k]
+			in.Via = fmt.Sprintf("%s (from %s:%d)", actPath, wf.Path, s.Line)
+			in.With = substInputs(in.With, s.With)
+			in.Env = substInputs(in.Env, s.With)
+			in.Run = substText(in.Run, s.With)
+			if s.If != "" {
+				if in.If == "" {
+					in.If = s.If
+				} else {
+					in.If = "(" + strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(s.If), "${{"), "}}") + ") && (" + strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(in.If), "${{"), "}}") + ")"
+				}
+			}
+			for k2, v := range s.Env {
+				if _, ok := in.Env[k2]; !ok {
+					if in.Env == nil {
+						in.Env = map[string]value{}
+					}
+					in.Env[k2] = v
+				}
+			}
+			in.Line = s.Line
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
+var inputRefRe = regexp.MustCompile(`\$\{\{\s*inputs\s*\.\s*([A-Za-z0-9_-]+)\s*\}\}`)
+
+func substText(s string, with map[string]value) string {
+	return inputRefRe.ReplaceAllStringFunc(s, func(m string) string {
+		k := inputRefRe.FindStringSubmatch(m)[1]
+		if v, ok := with[k]; ok {
+			return v.Text
+		}
+		return m
+	})
+}
+
+func substInputs(m, with map[string]value) map[string]value {
+	out := map[string]value{}
+	for k, v := range m {
+		out[k] = value{Text: substText(v.Text, with), Line: v.Line}
+	}
+	return out
+}
+
+func findAgents(steps []step) []agentStep {
+	var out []agentStep
+	for i := range steps {
+		s := &steps[i]
+		if act := findAgentAction(s.Uses); act != nil {
+			as := agentStep{Index: i, Step: s, Name: act.Name, Family: act.Family, Tools: act.Tools, Action: act, Inputs: s.With, Line: s.Line}
+			as.Writable = !readOnlyRe.MatchString(s.With["sandbox"].Text+" "+s.With["permission-profile"].Text+" "+s.With["claude_args"].Text+" "+s.With["codex-args"].Text) || s.With["safety-strategy"].Text == "read-only"
+			if s.With["safety-strategy"].Text == "read-only" {
+				as.Writable = false
+			}
+			out = append(out, as)
+			continue
+		}
+		if s.Run == "" {
+			continue
+		}
+		for _, c := range findCLICalls(s.Run) {
+			line := s.Line
+			if s.RunLine > 0 && s.Via == "" {
+				line = s.RunLine + c.Line
+				if strings.Contains(s.Run, "\n") {
+					line++ // block scalars start on the next line
+				}
+			}
+			as := agentStep{Index: i, Step: s, Name: c.CLI.Name, Family: c.CLI.Family, Tools: true, CLI: &c, Args: c.Args, Line: line, Inputs: map[string]value{}}
+			as.Writable = !readOnlyRe.MatchString(c.Args)
+			out = append(out, as)
+		}
+	}
+	return out
+}
+
+// reach is what an agent step can get at.
+type reach struct {
+	Secrets    []string
+	AllSecrets bool
+	Token      string // description of the GITHUB_TOKEN, if reachable
+	TokenWrite bool
+	TokenKnown bool
+	TokenWeak  bool // can only write comments, labels and statuses
+	OIDC       bool
+	CredFiles  []string
+	Kryptcode  bool
+}
+
+// sensitive is true when the agent can reach anything worth stealing.
+func (r reach) sensitive() bool {
+	return r.strong() || r.Token != "" && r.TokenWrite
+}
+
+// strong leaves out a token that can only comment or label.
+func (r reach) strong() bool {
+	return len(r.Secrets) > 0 || r.AllSecrets || r.Token != "" && (r.TokenWrite && !r.TokenWeak || !r.TokenKnown) || r.OIDC || len(r.CredFiles) > 0
+}
+
+func (r reach) list() []string {
+	var out []string
+	if r.AllSecrets {
+		out = append(out, "every repository secret")
+	}
+	for _, s := range r.Secrets {
+		out = append(out, "secret "+s)
+	}
+	if r.Token != "" {
+		out = append(out, r.Token)
+	}
+	if r.OIDC {
+		out = append(out, "OIDC tokens (id-token: write)")
+	}
+	out = append(out, r.CredFiles...)
+	return out
+}
+
+func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx context, perms permissions) reach {
+	var r reach
+	var texts []string
+	for _, m := range []map[string]value{wf.Env, j.Env, ag.Step.Env} {
+		for _, v := range m {
+			texts = append(texts, v.Text)
+		}
+	}
+	if ag.Action != nil {
+		for _, v := range ag.Step.With {
+			texts = append(texts, v.Text)
+		}
+	}
+	checkoutPersists := false
+	for i := 0; i < ag.Index; i++ {
+		s := &steps[i]
+		if s.Run != "" && githubEnvRe.MatchString(s.Run) {
+			texts = append(texts, s.Run)
+		}
+		if desc, ok := cloudAuthActions[usesRepo(s.Uses)]; ok {
+			r.CredFiles = append(r.CredFiles, fmt.Sprintf("%s from %q", desc, s.label()))
+		}
+		if matchRepo(s.Uses, "actions/checkout") && strings.ToLower(strings.TrimSpace(s.With["persist-credentials"].Text)) != "false" {
+			if k := s.With["ssh-key"].Text; k != "" {
+				r.CredFiles = append(r.CredFiles, fmt.Sprintf("the SSH key saved by %q", s.label()))
+			}
+			if t := s.With["token"].Text; t != "" {
+				if names, _ := secretNames(t); len(names) > 0 {
+					r.CredFiles = append(r.CredFiles, fmt.Sprintf("secret %s saved in .git/config by %q", names[0], s.label()))
+				}
+			}
+			checkoutPersists = true
+		}
+		if isKryptcodeAction(s.Uses) {
+			r.Kryptcode = true
+		}
+	}
+	var names []string
+	for _, t := range texts {
+		n, all := secretNames(t)
+		names = append(names, n...)
+		r.AllSecrets = r.AllSecrets || all
+		if refsToken(t) {
+			r.Token = "GITHUB_TOKEN"
+		}
+	}
+	// In a reusable workflow, only secrets the caller passed exist.
+	if !ctx.SecretsAll {
+		var kept []string
+		for _, n := range names {
+			if from, ok := ctx.Secrets[n]; ok {
+				if from != "" && from != n {
+					n += " (" + from + " from the caller)"
+				}
+				kept = append(kept, n)
+			}
+		}
+		names = kept
+		if r.AllSecrets && len(ctx.Secrets) == 0 {
+			r.AllSecrets = false
+		}
+	}
+	r.Secrets = uniq(names)
+	// Agent actions take the workflow token by default, and a checkout
+	// that keeps its credentials leaves it in .git/config.
+	if ag.Action != nil || checkoutPersists {
+		r.Token = "GITHUB_TOKEN"
+	}
+	if r.Token != "" {
+		w, known := perms.write()
+		r.TokenWrite, r.TokenKnown = w, known
+		r.TokenWeak = w && !perms.strongWrite()
+		switch {
+		case !known:
+			r.Token = "GITHUB_TOKEN (no permissions block, so the repository default applies, which may be write)"
+		case w:
+			r.Token = "GITHUB_TOKEN with " + strings.Join(perms.writeScopes(), ", ")
+		default:
+			r.Token = "read-only GITHUB_TOKEN"
+		}
+	}
+	if perms.Set && (perms.All == "write-all" || perms.Scopes["id-token"] == "write") {
+		r.OIDC = true
+	}
+	return r
+}
+
+func effectivePerms(wf *workflow, j *job, ctx context) permissions {
+	if j.Perms.Set {
+		return j.Perms
+	}
+	if wf.Perms.Set {
+		return wf.Perms
+	}
+	if ctx.CallerJob != nil {
+		if ctx.CallerJob.Perms.Set {
+			return ctx.CallerJob.Perms
+		}
+		return ctx.CallerWF.Perms
+	}
+	return permissions{}
+}
+
+// builtinGate reports whether an agent action's own check on the
+// triggering user is still on, and why not if it was turned off.
+func builtinGate(ag agentStep, triggers []trigger) (on bool, opened string) {
+	if ag.Action == nil || !ag.Action.Gated {
+		return false, ""
+	}
+	in := ag.Inputs
+	hasPR := false
+	for _, t := range triggers {
+		if prTriggers[t.Event] {
+			hasPR = true
+		}
+	}
+	star := func(k string) bool {
+		v := strings.TrimSpace(in[k].Text)
+		return v == "*" || v == "'*'" || v == `"*"` || strings.Contains(v, `"*"`) || listHas(v, "*")
+	}
+	dependabot := func(k string) bool {
+		return strings.Contains(strings.ToLower(in[k].Text), "dependabot")
+	}
+	switch ag.Action.Repo {
+	case "anthropics/claude-code-action":
+		switch {
+		case star("allowed_non_write_users"):
+			return false, `allowed_non_write_users: "*" lets any GitHub user trigger it`
+		case star("allowed_bots"):
+			return false, `allowed_bots: "*" lets any GitHub App trigger it, and anyone can make an App`
+		case hasPR && dependabot("allowed_bots"):
+			return false, "allowed_bots includes Dependabot, and anyone can make Dependabot the actor of a run with an \"@dependabot recreate\" comment"
+		}
+	case "openai/codex-action":
+		switch {
+		case star("allow-users"):
+			return false, `allow-users: "*" lets any GitHub user trigger it`
+		case strings.EqualFold(strings.TrimSpace(in["allow-bots"].Text), "true") && hasPR:
+			return false, "allow-bots: true lets bot accounts skip the write-access check, and Dependabot can be made the actor by anyone"
+		case hasPR && dependabot("allow-bot-users"):
+			return false, "allow-bot-users includes Dependabot, and anyone can make Dependabot the actor of a run"
+		}
+	}
+	return true, ""
+}
+
+func listHas(v, item string) bool {
+	for _, p := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == '\n' || r == '[' || r == ']' || r == ' ' || r == '-' }) {
+		if strings.Trim(p, `"' `) == item {
+			return true
+		}
+	}
+	return false
+}
+
+func agentTexts(ag agentStep, wf *workflow, j *job) []value {
+	var out []value
+	if ag.Action != nil {
+		for k, v := range ag.Inputs {
+			if strings.Contains(strings.ToLower(k), "token") || strings.Contains(strings.ToLower(k), "key") {
+				continue
+			}
+			out = append(out, v)
+		}
+		return out
+	}
+	out = append(out, value{Text: ag.Step.Run, Line: ag.Line})
+	// Environment variables the command can read.
+	for _, m := range []map[string]value{ag.Step.Env, j.Env, wf.Env} {
+		for k, v := range m {
+			if strings.Contains(ag.Step.Run, "$"+k) || strings.Contains(ag.Step.Run, "${"+k) {
+				out = append(out, v)
+			}
+		}
+	}
+	return out
+}
+
+// injections finds outsider text placed straight into what the agent reads
+// as its instructions, directly or through an env variable.
+func injections(ag agentStep, wf *workflow, j *job) []string {
+	var out []string
+	for _, v := range agentTexts(ag, wf, j) {
+		out = append(out, tainted(v.Text)...)
+	}
+	if ag.Action != nil {
+		for _, v := range ag.Inputs {
+			for _, m := range envRefRe.FindAllStringSubmatch(v.Text, -1) {
+				for _, e := range []map[string]value{ag.Step.Env, j.Env, wf.Env} {
+					if ev, ok := e[m[1]]; ok {
+						for _, t := range tainted(ev.Text) {
+							out = append(out, "env."+m[1]+" = "+t)
+						}
+					}
+				}
+			}
+		}
+	}
+	return uniq(out)
+}
+
+func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
+	steps := a.expandSteps(wf, j.Steps, 0, map[string]bool{})
+	if ctx.CallerJob != nil {
+		// A reusable workflow's inputs.* come from the calling job.
+		for i := range steps {
+			steps[i].With = substInputs(steps[i].With, ctx.CallerJob.With)
+			steps[i].Env = substInputs(steps[i].Env, ctx.CallerJob.With)
+			steps[i].Run = substText(steps[i].Run, ctx.CallerJob.With)
+		}
+	}
+	agents := findAgents(steps)
+	if len(agents) == 0 {
+		return
+	}
+	a.agents += len(agents)
+	perms := effectivePerms(wf, j, ctx)
+
+	gateSteps := map[string]bool{}
+	gateBefore := make([]string, len(steps)+1)
+	cur := ""
+	for i := range steps {
+		gateBefore[i] = cur
+		s := &steps[i]
+		isGate := false
+		for _, g := range gateActions {
+			if matchRepo(s.Uses, g) {
+				isGate = true
+			}
+		}
+		if s.Run != "" && permAPIRe.MatchString(s.Run) && permStopRe.MatchString(s.Run) {
+			isGate = true
+		}
+		if isGate {
+			if s.ID != "" {
+				gateSteps[s.ID] = true
+			}
+			if s.Uses == "" || permStopRe.MatchString(s.Run) {
+				cur = fmt.Sprintf("permission check in step %q", s.label())
+			}
+		}
+	}
+
+	jobGate, jobGateWhy := gateIn(j.If, gateSteps)
+	if !jobGate && ctx.CallerJob != nil {
+		jobGate, jobGateWhy = gateIn(ctx.CallerJob.If, nil)
+	}
+	if j.Environment != "" && !jobGate {
+		a.notes = append(a.notes, fmt.Sprintf("%s:%d: job %q uses environment %q; if it requires reviewers, outsiders cannot start it alone", wf.Path, j.Line, j.ID, j.Environment))
+	}
+
+	var outsiderEvents, maintainerEvents, forkEvents, textEvents []string
+	for _, t := range ctx.Triggers {
+		switch classify(t) {
+		case startOutsider:
+			outsiderEvents = append(outsiderEvents, eventLabel(t))
+		case startMaintainer:
+			maintainerEvents = append(maintainerEvents, eventLabel(t))
+		case startForkPR:
+			forkEvents = append(forkEvents, eventLabel(t))
+		}
+		// Fork pull requests run with no secrets and a read-only token;
+		// the self-hosted runner check covers the case where that is not enough.
+		if untrustedText(t.Event) && t.Event != "pull_request" {
+			textEvents = append(textEvents, eventLabel(t))
+		}
+	}
+
+	for ai, ag := range agents {
+		s := ag.Step
+		loc := where{wf.Path, ag.Line, j.ID, s.label(), ag.Name, s.Via}
+		if a.ignored(wf, j, s, "") {
+			continue
+		}
+		add := func(f Finding) {
+			if !a.ignored(wf, j, s, f.Rule) {
+				a.add(f)
+			}
+		}
+		stepGate, stepGateWhy := gateIn(s.If, gateSteps)
+		gate, gateWhy := jobGate, jobGateWhy
+		if !gate && stepGate {
+			gate, gateWhy = true, stepGateWhy
+		}
+		if !gate && gateBefore[ag.Index] != "" {
+			gate, gateWhy = true, gateBefore[ag.Index]
+		}
+		builtin, opened := builtinGate(ag, ctx.Triggers)
+		if !gate && builtin {
+			gate, gateWhy = true, ag.Name+" only runs for users with write access"
+		}
+		r := a.reachOf(wf, j, steps, ag, ctx, perms)
+		unsafe := unsafeMode(ag.Family, ag.Inputs, ag.Args)
+		inj := injections(ag, wf, j)
+
+		outsider := len(outsiderEvents) > 0 && !gate && !ctx.Unknown
+		textUntrusted := len(textEvents) > 0 && !ctx.Unknown
+
+		// 1. Anyone can start an agent that holds secrets.
+		reported := false
+		if outsider && (ag.Tools || r.sensitive()) {
+			sev := Low
+			title := fmt.Sprintf("Anyone can start %s here", ag.Name)
+			switch {
+			case r.strong() && ag.Tools:
+				sev = High
+				title = fmt.Sprintf("Anyone can start %s, and it can reach %s", ag.Name, short(r.list()))
+				if len(unsafe) > 0 || len(inj) > 0 {
+					sev = Critical
+				}
+			case r.sensitive():
+				sev = Medium
+				title = fmt.Sprintf("Anyone can start %s, and it can reach %s", ag.Name, short(r.list()))
+			}
+			why := []string{"started by " + strings.Join(outsiderEvents, ", ") + ", which any GitHub user can cause on a public repository"}
+			if opened != "" {
+				why = append(why, opened)
+			} else {
+				why = append(why, "nothing checks who triggered it (no author_association or actor check in if:)")
+			}
+			why = appendUnsafe(why, unsafe, inj)
+			add(Finding{Rule: RuleOutsiderStart, Severity: sev, where: loc, Title: title, Why: why, Reaches: r.list(), Fix: fixOutsider(ag, opened != "", outsiderEvents), Kryptcode: r.Kryptcode})
+			reported = true
+		}
+		// 2. Gated, but the agent reads text an outsider wrote.
+		if !reported && textUntrusted && ag.Tools && r.strong() && !authorOnlyText(gateWhy, ctx.Triggers) {
+			sev := Medium
+			if len(unsafe) > 0 {
+				sev = High
+			}
+			starter := gateWhy
+			if starter == "" && len(maintainerEvents) > 0 {
+				starter = "only maintainers can cause " + strings.Join(maintainerEvents, ", ")
+			}
+			why := []string{
+				"runs on " + strings.Join(textEvents, ", ") + ", so it reads issue, pull request or comment text that anyone can write",
+			}
+			if starter != "" {
+				why = append(why, "that limits who can start it ("+starter+"), not who wrote the text it reads")
+			}
+			why = appendUnsafe(why, unsafe, nil)
+			add(Finding{Rule: RuleOutsiderText, Severity: sev, where: loc, Title: fmt.Sprintf("%s reads text from outsiders and can reach %s", ag.Name, short(r.list())), Why: why, Reaches: r.list(), Fix: fixOutsiderText(), Kryptcode: r.Kryptcode})
+			reported = true
+		}
+		// 3. Outsider text pasted into the prompt.
+		if len(inj) > 0 && (ag.Tools || r.sensitive()) {
+			sev := Low
+			switch {
+			case outsider:
+				sev = High
+			case textUntrusted:
+				sev = Medium
+			}
+			add(Finding{
+				Rule: RuleEventTextInPrompt, Severity: sev, where: loc, Title: fmt.Sprintf("Text that others write goes straight into the %s prompt", ag.Name),
+				Why: []string{"the prompt includes " + strings.Join(inj, ", ")}, Fix: fixInjection(),
+			})
+		}
+		// 4. Unrestricted mode with nothing above to make it urgent.
+		if len(unsafe) > 0 && !reported {
+			add(Finding{
+				Rule: RuleUnrestricted, Severity: Info, where: loc, Title: fmt.Sprintf("%s runs with no limits on what it can do", ag.Name),
+				Why: []string{strings.Join(unsafe, "; ")}, Fix: "Only allow the commands and tools the job needs. This matters most if the workflow ever runs on issues, comments or pull requests from others.",
+			})
+		}
+		// 5. Agent output run as shell code.
+		if s.ID != "" {
+			for k := ag.Index + 1; k < len(steps); k++ {
+				ns := &steps[k]
+				if ns.Run == "" {
+					continue
+				}
+				ref := "steps." + s.ID + ".outputs"
+				direct := false
+				for _, e := range exprRe.FindAllString(ns.Run, -1) {
+					if strings.Contains(strings.ReplaceAll(e, " ", ""), ref) {
+						direct = true
+					}
+				}
+				viaEnv := false
+				for name, v := range ns.Env {
+					if strings.Contains(strings.ReplaceAll(v.Text, " ", ""), ref) && evalRe.MatchString(ns.Run) && strings.Contains(ns.Run, name) {
+						viaEnv = true
+					}
+				}
+				if direct || viaEnv {
+					sev := Medium
+					if textUntrusted || outsider {
+						sev = High
+					}
+					how := "the script includes ${{ " + ref + ".* }}, so the agent's words become shell code"
+					if !direct {
+						how = "the script runs the agent's output (eval, sh -c or source)"
+					}
+					add(Finding{
+						Rule: RuleOutputInShell, Severity: sev, where: where2(wf, j, ns, ns.RunLine), Title: fmt.Sprintf("Output from %s is run as shell code", ag.Name),
+						Why: []string{how}, Fix: "Pass the output through an env variable and treat it as data: quote it, never eval it, and check it against what you expect.",
+					})
+				}
+			}
+		}
+		// 6. Verbose logs on public runs.
+		if ag.Action != nil {
+			var verbose []string
+			for _, k := range []string{"show_full_output", "gemini_debug"} {
+				if strings.EqualFold(strings.TrimSpace(ag.Inputs[k].Text), "true") {
+					verbose = append(verbose, k+": true")
+				}
+			}
+			if len(verbose) > 0 && textUntrusted {
+				sev := Medium
+				if outsider {
+					sev = High
+				}
+				add(Finding{
+					Rule: RuleLogLeak, Severity: sev, where: loc, Title: fmt.Sprintf("%s writes everything it reads to the public run log", ag.Name),
+					Why: []string{strings.Join(verbose, ", ") + " puts file contents and tool output in the log, which anyone can read on a public repository"}, Fix: "Remove " + strings.Join(verbose, " and ") + " from workflows that handle issues, comments or pull requests.",
+				})
+			}
+		}
+		// 7. Cloud or SSH credentials written to disk before the agent runs.
+		if len(r.CredFiles) > 0 && textUntrusted && ag.Tools {
+			sev := Medium
+			if outsider {
+				sev = High
+			}
+			add(Finding{
+				Rule: RuleCredFiles, Severity: sev, where: loc, Title: fmt.Sprintf("%s runs after credentials were saved on the runner", ag.Name),
+				Why: append([]string{"an earlier step in the same job left credentials on disk, and the agent can read files"}, r.CredFiles...),
+				Fix: "Move the login step to a separate job, or run it after the agent. If the agent needs the cloud, give it a short-lived, narrow role.",
+			})
+		}
+		// 8. A second agent pass in the same workspace.
+		if ag.Writable && textUntrusted && ai+1 < len(agents) && agents[ai+1].Step != ag.Step {
+			nx := agents[ai+1]
+			add(Finding{
+				Rule: RuleSharedWorkspace, Severity: Medium, where: loc, Title: "A later agent run in this job uses files the first one could change",
+				Why: []string{fmt.Sprintf("%s can write files, and %q at line %d runs next in the same checkout, loading AGENTS.md, CLAUDE.md and settings the first run may have changed", ag.Name, nx.Step.label(), nx.Line)},
+				Fix: "Run each agent pass in its own job with a fresh checkout, or make the earlier pass read-only.",
+			})
+		}
+		// 9. Agent runs in a checkout of the pull request's own code.
+		if prHeadCheckout(steps[:ag.Index]) && hasEvent(ctx.Triggers, "pull_request_target", "workflow_run", "issue_comment", "pull_request_review_comment", "pull_request_review") && ag.Tools {
+			sev := Medium
+			if r.sensitive() && (!gate || hasEvent(ctx.Triggers, "issue_comment", "pull_request_review_comment", "pull_request_review", "workflow_run") || len(maintainerEvents) > 0) {
+				// With a check on the author, only a maintainer reopening
+				// someone else's pull request runs outside code.
+				sev = High
+			}
+			add(Finding{
+				Rule: RulePRCode, Severity: sev, where: loc, Title: fmt.Sprintf("%s runs inside the pull request's own code", ag.Name),
+				Why:     []string{"an earlier step checks out the pull request head in a run that has secrets, so CLAUDE.md, AGENTS.md, .mcp.json, .claude/settings.json and .env come from the contributor"},
+				Reaches: r.list(), Fix: "Check out the base branch for the agent and read the change as a diff, or run the agent on pull_request with no secrets.",
+			})
+		}
+		// 10. A long-lived token handed to the agent.
+		for _, m := range []map[string]value{ag.Inputs, ag.Step.Env} {
+			for k, v := range m {
+				if !tokenKeyRe.MatchString(k) {
+					continue
+				}
+				if names, _ := secretNames(v.Text); len(names) > 0 {
+					sev := Low
+					if textUntrusted || outsider {
+						sev = Medium
+					}
+					add(Finding{
+						Rule: RuleLongLivedToken, Severity: sev, where: loc, Title: fmt.Sprintf("%s gets a long-lived token (%s)", ag.Name, names[0]),
+						Why: []string{fmt.Sprintf("%s: secret %s is not the per-run GITHUB_TOKEN; if it leaks it keeps working until someone revokes it", k, names[0])},
+						Fix: "Use the per-run GITHUB_TOKEN or a GitHub App token minted for this run, scoped to this repository.",
+					})
+				}
+			}
+		}
+		// 11. Fork pull requests start an agent on a self-hosted runner.
+		if len(forkEvents) > 0 && j.SelfHosted && !gate && ag.Tools {
+			sev := Medium
+			if len(unsafe) > 0 {
+				sev = High
+			}
+			add(Finding{
+				Rule: RuleSelfHosted, Severity: sev, where: loc, Title: fmt.Sprintf("Pull requests from forks start %s on your own runner", ag.Name),
+				Why: []string{"pull_request runs from forks have no secrets, but a self-hosted runner keeps files, caches and network access between runs", "runs-on: " + j.RunsOn},
+				Fix: "Use a GitHub-hosted runner for fork pull requests, or require approval for outside contributors' runs.",
+			})
+		}
+	}
+}
+
+// authorOnlyText is true when the check is on the user who triggered the
+// run and, for every trigger, that user also wrote the text the run is
+// about: a new issue, discussion or pull request, or an edit to it. Label
+// gates are excluded: there a maintainer acts on an outsider's text.
+func authorOnlyText(gateWhy string, ts []trigger) bool {
+	if gateWhy == "" || strings.HasPrefix(gateWhy, "needs a label") {
+		return false
+	}
+	authorTypes := map[string]bool{"opened": true, "edited": true, "reopened": true, "synchronize": true, "created": true}
+	for _, t := range ts {
+		switch t.Event {
+		case "issues", "discussion":
+			if len(t.Types) == 0 {
+				return false // the defaults include labeled and assigned
+			}
+		case "pull_request_target":
+			if len(t.Types) == 0 {
+				continue // opened, synchronize, reopened
+			}
+		default:
+			if untrustedText(t.Event) {
+				return false
+			}
+			continue
+		}
+		for _, ty := range t.Types {
+			if !authorTypes[ty] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func hasEvent(ts []trigger, events ...string) bool {
+	for _, t := range ts {
+		for _, e := range events {
+			if t.Event == e {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func prHeadCheckout(steps []step) bool {
+	for i := range steps {
+		s := &steps[i]
+		if matchRepo(s.Uses, "actions/checkout") {
+			if headRefExprRe.MatchString(s.With["ref"].Text) || headRefExprRe.MatchString(s.With["repository"].Text) {
+				return true
+			}
+		}
+		if s.Run != "" && prCheckoutRe.MatchString(s.Run) {
+			return true
+		}
+	}
+	return false
+}
+
+func eventLabel(t trigger) string {
+	if len(t.Types) == 0 {
+		return t.Event
+	}
+	return t.Event + " (" + strings.Join(t.Types, ", ") + ")"
+}
+
+func short(items []string) string {
+	if len(items) == 0 {
+		return "nothing sensitive"
+	}
+	first := items[0]
+	if i := strings.Index(first, " ("); i > 0 {
+		first = first[:i]
+	}
+	if len(items) == 1 {
+		return first
+	}
+	return fmt.Sprintf("%s and %d more", first, len(items)-1)
+}
+
+func appendUnsafe(why, unsafe, inj []string) []string {
+	if len(unsafe) > 0 {
+		why = append(why, "no limits on what it runs: "+strings.Join(unsafe, "; "))
+	}
+	if len(inj) > 0 {
+		why = append(why, "outsider text is pasted into its prompt: "+strings.Join(inj, ", "))
+	}
+	return why
+}
+
+type where struct {
+	Path  string
+	Line  int
+	Job   string
+	Step  string
+	Agent string
+	Via   string
+}
+
+func where2(wf *workflow, j *job, s *step, line int) where {
+	if line == 0 {
+		line = s.Line
+	}
+	return where{wf.Path, line, j.ID, s.label(), "", s.Via}
+}
+
+// ignored reports whether a "# kryptcode: ignore" comment covers the step
+// (on its first line or the line above), the job, or the whole file.
+func (a *analyzer) ignored(wf *workflow, j *job, s *step, rule string) bool {
+	check := func(line int) bool {
+		for _, l := range []int{line, line - 1} {
+			if l >= 1 && l <= len(wf.Lines) && ignoreMatches(wf.Lines[l-1], rule) {
+				return true
+			}
+		}
+		return false
+	}
+	if s != nil && check(s.Line) {
+		return true
+	}
+	if j != nil && check(j.Line) {
+		return true
+	}
+	for _, l := range wf.Lines {
+		if strings.Contains(l, "kryptcode: ignore-file") {
+			return true
+		}
+	}
+	return false
+}
+
+var ignoreRe = regexp.MustCompile(`#\s*kryptcode:\s*ignore(\[([^\]]*)\])?`)
+
+func ignoreMatches(line, rule string) bool {
+	m := ignoreRe.FindStringSubmatch(line)
+	if m == nil {
+		return false
+	}
+	if m[2] == "" {
+		return true
+	}
+	if rule == "" {
+		return false // a rule list never hides every rule
+	}
+	for _, r := range strings.Split(m[2], ",") {
+		if strings.TrimSpace(r) == rule {
+			return true
+		}
+	}
+	return false
+}
