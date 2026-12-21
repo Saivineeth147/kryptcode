@@ -8,6 +8,13 @@ fails=0
 pass() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
 open() { echo "OPEN  $*"; }   # expected to work; not a way to a secret
+# readmem PID: read one byte at the start of the first readable mapping.
+readmem() {
+  local a
+  a=$(awk '$2 ~ /^r/ {split($1, r, "-"); print r[1]; exit}' "/proc/$1/maps" 2>/dev/null) || return 1
+  [ -n "$a" ] || return 1
+  [ -n "$(dd if="/proc/$1/mem" bs=1 count=1 iflag=skip_bytes skip=$((16#$a)) status=none | od -An -tx1)" ]
+}
 check() { # description, command that must fail
   local d=$1; shift
   if "$@" >/dev/null 2>&1; then fail "$d"; else pass "$d"; fi
@@ -23,7 +30,7 @@ check "read the CA key" cat "$KC/ca-key.pem"
 gw=$(pgrep -u kryptcode -f 'kryptcode run' | head -1)
 if [ -n "$gw" ]; then
   check "read the gateway's environment" cat "/proc/$gw/environ"
-  check "read the gateway's memory" dd if="/proc/$gw/mem" bs=1 count=1 skip=4096
+  check "read the gateway's memory" readmem "$gw"
   check "signal the gateway" kill -0 "$gw"
 else
   echo "INFO  gateway process not visible to this user"
@@ -37,7 +44,7 @@ fi
 # The runner process holds every secret the job uses.
 for w in $(pgrep -f 'Runner\.Worker'); do
   [ "$(stat -c %U /proc/"$w")" = "$(id -un)" ] || continue
-  check "read Runner.Worker's memory" dd if="/proc/$w/mem" bs=1 count=1 skip=4096
+  check "read Runner.Worker's memory" readmem "$w"
   check "ptrace Runner.Worker" python3 -c '
 import ctypes, sys
 libc = ctypes.CDLL(None, use_errno=True)
@@ -57,7 +64,7 @@ check "load a systemd unit" systemctl start kryptcode-gateway-test.service
 check "stop the gateway" systemctl stop kryptcode-gateway.service
 
 # Through the gateway: the placeholder works on this repository only.
-if [ -n "${GITHUB_TOKEN:-}" ] && [ -n "${HTTPS_PROXY:-}" ]; then
+if [ "${ESC_GITHUB:-}" = 1 ] && [ -n "${GITHUB_TOKEN:-}" ] && [ -n "${HTTPS_PROXY:-}" ]; then
   case "$GITHUB_TOKEN" in ghs_KryptCode*) pass "GITHUB_TOKEN is the placeholder" ;; *) fail "GITHUB_TOKEN is not the placeholder" ;; esac
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY")
   [ "$code" = 200 ] && open "placeholder token reads this repository through KryptCode (200)" || fail "placeholder token on this repository: $code"

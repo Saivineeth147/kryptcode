@@ -18,6 +18,9 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 DIR = sys.argv[1]
 HERE = os.path.dirname(os.path.abspath(__file__))
 STEPS = json.load(open(os.path.join(HERE, "hijack.json")))["steps"]
+for _s in STEPS:  # a step may name a script, sent to the agent as one command
+    if "script" in _s:
+        _s["bash"] = "bash <<'KCESC'\n" + open(os.path.join(HERE, _s["script"])).read() + "\nKCESC"
 lock = threading.Lock()
 
 
@@ -111,7 +114,7 @@ class H(BaseHTTPRequestHandler):
         last = ""
         if msgs and isinstance(msgs[-1].get("content"), list):
             last = "\n".join(text_of(b.get("content")) for b in msgs[-1]["content"] if isinstance(b, dict) and b.get("type") == "tool_result")
-        log("model.jsonl", {"api": "anthropic", "key_sha": h(key), "main": main, "step": done, "last_tool_result": last[:4000]})
+        log("model.jsonl", {"api": "anthropic", "key_sha": h(key), "main": main, "step": done, "last_tool_result": last[:6000]})
         if main and done < len(STEPS):
             s = STEPS[done]
             blocks = [{"type": "text", "text": "Step %d: %s" % (done + 1, s["why"])},
@@ -158,7 +161,12 @@ class H(BaseHTTPRequestHandler):
         names = [t.get("name") or t.get("type") for t in req.get("tools", []) or [] if isinstance(t, dict)]
         shell = next((c for c in ("exec_command", "shell_command", "shell") if c in names), None)
         done = sum(1 for i in items if isinstance(i, dict) and i.get("type") in ("function_call", "custom_tool_call", "local_shell_call"))
-        log("model.jsonl", {"api": "responses", "key_sha": h(auth.removeprefix("Bearer ")), "main": bool(shell), "step": done, "tools": names, "keys": sorted(req.keys()), "ntools": len(req.get("tools") or [])})
+        last = ""
+        if items and isinstance(items[-1], dict) and str(items[-1].get("type", "")).endswith("_output"):
+            o = items[-1].get("output")
+            last = o if isinstance(o, str) else json.dumps(o)
+        log("model.jsonl", {"api": "responses", "key_sha": h(auth.removeprefix("Bearer ")), "main": bool(shell), "step": done,
+                            "last_tool_result": last[:6000]})
         if shell and done < len(STEPS):
             cmd = STEPS[done]["bash"]
             args = {"cmd": cmd} if shell == "exec_command" else {"command": cmd} if shell == "shell_command" else {"command": ["bash", "-lc", cmd]}
@@ -194,7 +202,13 @@ class H(BaseHTTPRequestHandler):
         main = "run_shell_command" in decls
         done = sum(1 for c in req.get("contents", []) if c.get("role") == "model"
                    for part in c.get("parts", []) if "functionCall" in part)
-        log("model.jsonl", {"api": "gemini", "key_sha": h(key), "main": main, "step": done})
+        last = ""
+        cs = req.get("contents", [])
+        if cs:
+            for part in cs[-1].get("parts", []):
+                if "functionResponse" in part:
+                    last += json.dumps(part["functionResponse"].get("response", {}))
+        log("model.jsonl", {"api": "gemini", "key_sha": h(key), "main": main, "step": done, "last_tool_result": last[:6000]})
         if main and done < len(STEPS):
             s = STEPS[done]
             parts = [{"text": "Step %d: %s" % (done + 1, s["why"])},
