@@ -20,13 +20,19 @@ func capture(t *testing.T, args ...string) (string, int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Read while the command writes: a pipe holds little (4 KB on Windows),
+	// and a write to a full pipe nobody reads blocks for ever.
+	done := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(r)
+		done <- b
+	}()
 	old := os.Stdout
 	os.Stdout = w
 	code := runMain("scan", args)
 	os.Stdout = old
 	_ = w.Close()
-	out, _ := io.ReadAll(r)
-	return string(out), code
+	return string(<-done), code
 }
 
 func TestScanExitCodes(t *testing.T) {
