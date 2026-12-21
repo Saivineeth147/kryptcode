@@ -22,6 +22,7 @@ rand() { head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n' | head -c "$1"; }
 } > secrets.env
 chmod 600 secrets.env
 : > sink.jsonl; : > model.jsonl
+# shellcheck disable=SC2024 # the log is meant to belong to the runner user
 sudo nohup python3 "$here/servers.py" "$dir" > servers.log 2>&1 &
 for _ in $(seq 1 50); do (exec 3<>/dev/tcp/127.0.0.1/443) 2>/dev/null && break; sleep 0.1; done
 curl -sS --cacert ca.pem https://model.demo.test/v1/models >/dev/null && echo "demo servers up in $dir"
