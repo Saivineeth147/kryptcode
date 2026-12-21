@@ -220,3 +220,16 @@ test("inside kryptcode exec without a binary, settings come from the environment
     Object.assign(process.env, saved);
   }
 });
+
+test("abort signals from the platform's AbortController work", async () => {
+  const ac = new AbortController();
+  const p = alpha.fetch(`${lab.upstream}/v1/chat/completions`, {
+    method: "POST", body: JSON.stringify({ model: "m", stream: true }), headers: { authorization: "Bearer kcp_openai" }, signal: ac.signal,
+  });
+  const r = await p;
+  const reader = r.body.getReader();
+  await reader.read();
+  ac.abort();
+  await assert.rejects(reader.read(), (e) => e.name === "AbortError" || /abort/i.test(String(e)));
+  await assert.rejects(alpha.fetch(`${lab.upstream}/echo`, { signal: AbortSignal.abort() }), (e) => e.name === "AbortError");
+});
