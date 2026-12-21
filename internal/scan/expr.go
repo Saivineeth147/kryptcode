@@ -103,6 +103,7 @@ var (
 	actorEqRe        = regexp.MustCompile(`(?i)(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user|issue\.user|review\.user)\.login)\s*==\s*'([^']+)'|'([^']+)'\s*==\s*(github\.(actor|triggering_actor)|github\.event\.sender\.login)`)
 	actorListRe      = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user)\.login)\s*\)`)
 	forkCheckRe      = regexp.MustCompile(`(?i)head\.repo\.full_name\s*==\s*github\.repository|github\.repository\s*==\s*[\w.]*head\.repo\.full_name|head\.repo\.fork\s*==\s*false|!\s*github\.event\.pull_request\.head\.repo\.fork`)
+	eventNameRe      = regexp.MustCompile(`(?i)github\.event_name\s*==\s*'([a-z_]+)'`)
 	labelGateRe      = regexp.MustCompile(`(?i)github\.event\.label\.name\s*==|==\s*github\.event\.label\.name`)
 	ownerGateRe      = regexp.MustCompile(`(?i)github\.actor\s*==\s*github\.repository_owner|github\.repository_owner\s*==\s*github\.actor`)
 	stepOutputGateRe = regexp.MustCompile(`steps\.([\w-]+)\.outputs`)
@@ -152,6 +153,10 @@ func gateTerm(d string, gateSteps map[string]bool) (bool, string) {
 	}
 	if ownerGateRe.MatchString(d) {
 		return true, "check on who triggered it"
+	}
+	// "github.event_name == 'push'" only lets trusted events through.
+	if m := eventNameRe.FindStringSubmatch(d); len(m) > 1 && classify(trigger{Event: m[1]}) == startTrusted && !strings.Contains(d, "!=") {
+		return true, "runs only on " + m[1]
 	}
 	if forkCheckRe.MatchString(d) {
 		return true, "skips pull requests from forks"

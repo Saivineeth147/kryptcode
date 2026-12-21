@@ -73,9 +73,9 @@ type context struct {
 	Triggers   []trigger
 	CallerJob  *job
 	CallerWF   *workflow
-	SecretsAll bool            // every repository secret is available
+	SecretsAll bool              // every repository secret is available
 	Secrets    map[string]string // secrets passed by name (reusable workflows) -> what the caller passed
-	Unknown    bool            // workflow_call with no caller in this repo
+	Unknown    bool              // workflow_call with no caller in this repo
 }
 
 type agentStep struct {

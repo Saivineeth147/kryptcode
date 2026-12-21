@@ -174,6 +174,8 @@ func TestGate(t *testing.T) {
 		"always()":                         false,
 		"steps.perm.outputs.ok == 'true'":  true,
 		"steps.other.outputs.ok == 'true'": false,
+		"github.event_name == 'workflow_dispatch' || github.event.comment.author_association == 'OWNER'": true,
+		"github.event_name == 'issue_comment' || github.event.comment.author_association == 'OWNER'":     false,
 	}
 	for c, want := range cases {
 		if got, _ := gateIn(c, map[string]bool{"perm": true}); got != want {
