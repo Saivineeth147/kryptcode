@@ -33,12 +33,25 @@ def llm(gw: Any, model: str, *, api_key_env: str | None = None, **kwargs):
         from .anthropic import http_client
     if "api_key" not in kwargs:
         kwargs["api_key"] = gw.placeholder(api_key_env or _KEYS[provider])
+    if _takes_http_clients(provider):
+        # Newer CrewAI: separate sync and async clients.
+        return LLM(model=name, provider=provider, http_client=http_client(gw),
+                   async_http_client=http_client(gw, is_async=True), **kwargs)
     params = dict(kwargs.pop("client_params", None) or {})
     params["http_client"] = http_client(gw)
     if provider == "anthropic":
         return _anthropic_class()(model=name, client_params=params, **kwargs)
     # An explicit provider keeps CrewAI on its native client (which takes http_client) instead of LiteLLM.
     return LLM(model=name, provider=provider, client_params=params, **kwargs)
+
+
+def _takes_http_clients(provider: str) -> bool:
+    if provider == "openai":
+        from crewai.llms.providers.openai.completion import OpenAICompletion as cls
+    else:
+        from crewai.llms.providers.anthropic.completion import AnthropicCompletion as cls
+    fields = getattr(cls, "model_fields", None) or {}
+    return "http_client" in fields and "async_http_client" in fields
 
 
 def _anthropic_class():
