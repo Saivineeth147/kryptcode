@@ -85,7 +85,7 @@ def test_no_warning_when_nothing_to_remove(lab, monkeypatch):
     import warnings
 
     for k in list(os.environ):
-        if k.lower().endswith("_proxy") or k.startswith("LAB_"):
+        if "proxy" in k.lower() or k.startswith("LAB_"):
             monkeypatch.delenv(k)
     with warnings.catch_warnings():
         warnings.simplefilter("error", kryptcode.KryptCodeWarning)
