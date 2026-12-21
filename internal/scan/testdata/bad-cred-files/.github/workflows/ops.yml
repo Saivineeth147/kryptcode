@@ -1,0 +1,18 @@
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/1/locations/global/workloadIdentityPools/p/providers/gh
+      - uses: google-github-actions/run-gemini-cli@v0
+        with:
+          use_vertex_ai: true
+          gemini_debug: true
+          prompt: Answer the question in the comment.

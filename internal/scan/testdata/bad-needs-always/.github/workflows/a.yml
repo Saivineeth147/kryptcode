@@ -1,0 +1,15 @@
+on: issue_comment
+jobs:
+  gate:
+    if: github.event.comment.author_association == 'OWNER'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+  agent:
+    needs: gate
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: gemini -p "summarize the thread"
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

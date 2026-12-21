@@ -12,7 +12,7 @@ import (
 var commandFlags = map[string][]string{
 	"init": {"--config"}, "run": {"--config", "--approval-timeout"}, "check": {"--config", "--json"},
 	"doctor": {"--config", "--agent", "--json", "--timeout"}, "env": {"--config", "--agent"},
-	"exec": {"--config", "--agent"}, "login": {"--config"}, "logout": {"--config"}, "ca": {"--config"},
+	"exec": {"--config", "--agent"}, "login": {"--config"}, "logout": {"--config"}, "ca": {"--config"}, "scan": {"--format", "--fail-on", "--min-severity", "--ignore", "--list-rules"},
 	"completion": {}, "version": {},
 }
 

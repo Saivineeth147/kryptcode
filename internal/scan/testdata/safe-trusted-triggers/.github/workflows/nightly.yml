@@ -1,0 +1,20 @@
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: Update the changelog.
+      - run: codex exec --dangerously-bypass-approvals-and-sandbox "tidy"
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

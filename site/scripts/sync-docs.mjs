@@ -23,6 +23,7 @@ const pages = {
   'docs/agents/codex.md': ['agents/codex', 'Run Codex through KryptCode.'],
   'docs/agents/opencode.md': ['agents/opencode', 'Run OpenCode through KryptCode.'],
   'docs/agents/openclaw.md': ['agents/openclaw', 'Run OpenClaw through KryptCode.'],
+  'docs/SCAN.md': ['scan', 'Check GitHub Actions workflows for AI agents that outsiders can steer while they hold secrets.'],
   'docs/CLI.md': ['cli', 'Every kryptcode command and flag, exit codes, and the environment variables it reads and sets.'],
   'docs/CONFIG.md': ['configuration', 'Every key in kryptcode.yaml: agents, secrets, rules, OAuth connections and MCP servers.'],
   'docs/HARDENING.md': ['hardening', 'Run KryptCode so the agent has no other way out: containers or a separate OS user, and the settings that matter.'],

@@ -35,6 +35,7 @@ export const docsNav: NavGroup[] = [
       { slug: 'mcp', label: 'MCP tool rules' },
       { slug: 'audit-log', label: 'Audit log' },
       { slug: 'hardening', label: 'Hardening' },
+      { slug: 'scan', label: 'Scanning CI workflows' },
     ],
   },
   {

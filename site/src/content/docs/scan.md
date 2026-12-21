@@ -1,0 +1,172 @@
+---
+title: "Scanning CI workflows"
+description: "Check GitHub Actions workflows for AI agents that outsiders can steer while they hold secrets."
+source: "docs/SCAN.md"
+---
+`kryptcode scan` checks a repository's GitHub Actions workflows for places where someone outside the project can steer an AI coding agent that holds secrets. It reads local files only and sends nothing anywhere.
+
+```
+kryptcode scan                      # the repository in the current directory
+kryptcode scan path/to/repo
+kryptcode scan .github/workflows/claude.yml
+kryptcode scan --format sarif > kryptcode.sarif
+```
+
+## Why this exists
+
+Researchers have shown that text from strangers can make AI agents in GitHub Actions hand over CI secrets: [Aikido's PromptPwnd](https://aikido.dev/blog/promptpwnd-github-actions-ai-agents) (December 2025) found attacker-written issue and pull request text reaching agent prompts in Gemini CLI, Claude Code, Codex and GitHub AI Inference workflows; the Cloud Security Alliance's [Comment and Control](https://labs.cloudsecurityalliance.org/research/csa-research-note-comment-control-github-prompt-injection-20/) note (April 2026) covers pull request titles and comments making three vendors' agents leak API keys and GitHub tokens; and its [August 2026 note](https://labs.cloudsecurityalliance.org/research/csa-research-note-ai-coding-agent-cicd-secrets-20260808-csa/) covers one issue reaching CI secrets through Claude Code Action, Gemini CLI and Codex. Prompt injection has no complete fix: anything the agent reads can steer it. What you can control is who can start the agent, what it reads, and what it can reach when it goes wrong.
+
+The scan looks at all three for every agent step it finds:
+
+- **Who can start it.** The workflow's triggers, `if:` conditions on the job and step and on the jobs it `needs` (unless its own `if:` uses `always()`, `failure()` or `cancelled()`), permission check steps, and the agent action's own write-access check (and the inputs that turn it off). Each trigger is judged on its own: in `github.event_name == 'issues' || <author check>`, the author check still counts for comments.
+- **What it reads.** Issue, pull request and comment text, event fields pasted into the prompt, and repository files from a pull request checkout.
+- **What it can reach.** Secrets in its environment or inputs, the `GITHUB_TOKEN` and its permissions, OIDC, credential files left by earlier login steps, and values written to `GITHUB_ENV`.
+
+## What it finds agents in
+
+- Actions: `anthropics/claude-code-action`, `anthropics/claude-code-base-action`, `anthropics/claude-code-security-review`, `openai/codex-action`, `google-github-actions/run-gemini-cli`, `google-gemini/gemini-cli-action`, `actions/ai-inference`, `qodo-ai/pr-agent`, `coderabbitai/ai-pr-reviewer`, `sst/opencode`, `warpdotdev/oz-agent-action`.
+- Commands in `run:` steps: `claude`, `codex`, `gemini`, `opencode run`, `copilot`, `cursor-agent`, `aider`, `goose run`, `amp`, `qwen`, `droid exec`, including through `npx`, `pnpm dlx`, `bunx`, `sudo`, `env` and `timeout`. Comments, `echo` text and here-document bodies are not counted.
+- Local composite actions (`uses: ./path`), followed up to four levels, with their `inputs.*` filled in from the caller.
+- Reusable workflows in the same repository (`uses: ./.github/workflows/x.yml`), checked with the caller's triggers and only the secrets the caller passes. A reusable workflow with no caller in the repository is checked for its own settings only.
+- [GitHub Agentic Workflows](https://github.github.com/gh-aw/) markdown files. Their generated `.lock.yml` files are skipped, because the compiler adds a firewall and keeps model keys in a proxy that the lock file's agent command does not show.
+- Agent settings committed to the repository: `.claude/settings.json`, `.gemini/settings.json` and `.codex/config.toml`.
+
+## Flags
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--format` | `text` | `text`, `json` or `sarif` (SARIF 2.1.0) |
+| `--fail-on` | `medium` | Exit 1 if any shown finding is at least this severity. `none` never fails. |
+| `--min-severity` | `low` | Hide findings below this severity. Use `info` to see everything. |
+| `--ignore` | | Comma-separated rule ids to skip |
+| `--list-rules` | | Print the rules and exit |
+
+Exit status is 0 when nothing reaches `--fail-on`, 1 when something does, and 2 for a usage error or when no file could be read.
+
+## Silencing a finding
+
+Add a comment on the step's first line, on the line above it, or on the job's line:
+
+```yaml
+    steps:
+      # kryptcode: ignore[agent-reads-outsider-text]
+      - uses: anthropics/claude-code-action@v1
+```
+
+`# kryptcode: ignore` with no list hides every rule for that step or job. `# kryptcode: ignore-file` anywhere in a file skips the file.
+
+## In CI
+
+Upload SARIF to GitHub code scanning, next to other workflow checkers:
+
+```yaml
+      - run: kryptcode scan --format sarif --fail-on none > kryptcode.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: kryptcode.sarif
+          category: kryptcode-scan
+```
+
+## Other tools
+
+`kryptcode scan` only looks at AI agents. For general workflow problems (shell injection in `run:`, unpinned actions, `pull_request_target` in general, cache poisoning, broad permissions) use [zizmor](https://docs.zizmor.sh/) or poutine; both can write SARIF too, and the results sit side by side in code scanning.
+
+Some other projects check agent workflows as well, such as the AI action rules in sisaku-security's workflow linter and Trail of Bits' agentic actions auditor. For each agent step, KryptCode's scan lists who can start it and what it can reach (secrets, the token and its permissions, OIDC, credential files from earlier steps), following local composite actions and reusable workflows.
+
+## Fixing findings
+
+Most fixes come down to three things:
+
+1. Let only trusted users start the agent, and keep agents off events that carry outsiders' text when the job holds secrets.
+2. Give the job only the permissions and tools it needs.
+3. Keep real keys out of the agent's environment, so a hijacked agent cannot read them. Two ways to do that:
+   - Run the agent through the KryptCode GitHub Action (`uses: Saivineeth147/kryptcode/action@<release tag>`), which runs the agent without the real key in its environment. A job that runs it before the agent, with no real keys in the agent's own inputs or environment, gets no key findings.
+   - Move the workflow to GitHub Agentic Workflows, which keeps model keys in a separate proxy and routes writes through safe outputs.
+
+## Severities
+
+- **critical**: anyone can start the agent, it can reach secrets, and it also runs with no limits or with outsider text in its prompt.
+- **high**: anyone can steer an agent that can reach secrets or a token that can change code, or outsider-controlled output runs as code.
+- **medium**: the agent is started only by trusted users but reads outsiders' text while holding secrets, or a narrower leak path exists.
+- **low**: worth fixing, with less at stake.
+- **info**: a setting that only matters if the workflow later runs on outsiders' input. Hidden unless you pass `--min-severity info`.
+
+## Rules
+
+### outsider-starts-agent
+
+Any GitHub user can start the agent (by opening an issue, commenting, or opening a pull request against `pull_request_target`), nothing checks who they are, and the agent can reach secrets or a write token. Also raised when an input turns off the action's own check: `allowed_non_write_users: "*"`, `allowed_bots: "*"`, `allow-users: "*"`, `allow-bots: true`, or Dependabot in an allowed bot list (anyone can make Dependabot the actor with an `@dependabot recreate` comment).
+
+When the agent job runs on another job's outputs (`if: needs.dispatch.outputs.command == 'invoke'`) and an outsider can reach that other job, the scan cannot tell what it will output, so the finding is medium and says so.
+
+Fix: check `author_association` or the actor in `if:`, remove the inputs that open the gate, and keep real keys out of the agent's environment.
+
+### agent-reads-outsider-text
+
+Only trusted users can start the agent, but it runs on issues, comments or pull requests and so reads text that anyone can write, while it can reach secrets or a token that can change code. A check on who triggered the run does not check who wrote the text. This is the setup behind the 2026 Claude Code Action and Gemini CLI reports.
+
+Not raised when the check is on the author of the text itself (for example a new issue from an `OWNER`), or when the only thing in reach is a token that can comment and label.
+
+Fix: limit the agent's tools, keep secrets out of its job, and keep real keys out of the agent's environment.
+
+### event-text-in-prompt
+
+`${{ github.event.issue.body }}`, `${{ github.event.comment.body }}`, `${{ github.head_ref }}` or similar is pasted into the prompt, the system prompt or the agent's command line, directly or through an environment variable.
+
+Fix: tell the agent which issue or pull request to look at, and let it read the text as data.
+
+### agent-unrestricted
+
+The agent may run any command or skips its sandbox: `--dangerously-skip-permissions`, `bypassPermissions`, `Bash` or `Bash(*)` or an open `WebFetch` in allowed tools, Codex `danger-full-access`, `--dangerously-bypass-approvals-and-sandbox` or `safety-strategy: unsafe`, Gemini yolo mode, Copilot `--allow-all-tools`, Aider `--yes-always`. On workflows that outsiders can steer, this raises the other findings to critical or high. Alone it is info.
+
+### agent-output-in-shell
+
+A later step puts `${{ steps.<agent>.outputs.* }}` into a `run:` script, or evals it through an env variable, so the model's words run as shell code.
+
+Fix: pass the output through an env variable, quote it, never eval it, and check it against what you expect.
+
+### agent-verbose-log
+
+`show_full_output: true` (Claude Code Action) or `gemini_debug: true` (Gemini CLI) on a workflow that reads outsiders' text. Everything the agent reads, including files it should not have opened, goes into a log that anyone can read on a public repository.
+
+### credentials-before-agent
+
+A step earlier in the same job logged in to a cloud or registry and left credentials on disk (`google-github-actions/auth`, `aws-actions/configure-aws-credentials`, `azure/login`, `docker/login-action`, SSH key actions, or a checkout with an SSH key or a stored token), and then an agent that reads outsiders' text runs with file access.
+
+Fix: log in in a separate job, or after the agent.
+
+### agent-shared-workspace
+
+Two agent runs share one checkout, and the first one can write files. The second run loads `AGENTS.md`, `CLAUDE.md` and settings the first may have changed under an outsider's instructions.
+
+Fix: run each pass in its own job with a fresh checkout, or make the first pass read-only.
+
+### agent-runs-pr-code
+
+The job checks out the pull request's head (`ref: ${{ github.event.pull_request.head.sha }}`, `gh pr checkout` and the like) in a run with secrets, then starts an agent there. The agent loads the contributor's `CLAUDE.md`, `AGENTS.md`, `.mcp.json`, `.claude/settings.json` and `.env`.
+
+Fix: check out the base branch for the agent and give it the change as a diff, or use `pull_request`, which has no secrets for forks.
+
+### agent-long-lived-token
+
+The agent gets a stored token (`github_token: ${{ secrets.MY_PAT }}`) instead of the per-run `GITHUB_TOKEN`. A leaked stored token keeps working until someone revokes it.
+
+### agent-self-hosted-fork-pr
+
+`pull_request` from forks starts an agent on a self-hosted runner. Fork runs have no secrets, but your runner keeps files, caches and network access between runs.
+
+### agent-config-unrestricted
+
+A committed `.claude/settings.json`, `.gemini/settings.json` or `.codex/config.toml` turns off permission prompts or allows any shell command, and agents in this repository's workflows load it.
+
+### agentic-workflow-open-roles
+
+A GitHub Agentic Workflows file sets `roles: all` on a trigger outsiders can cause, or gives the agent write permissions instead of using safe outputs.
+
+## Limits
+
+- The scan does not know whether a repository is public. Findings describe public repositories; on a private repository only people with access can open issues or comment.
+- Environments with required reviewers can stop outsiders, but the scan cannot see an environment's rules. It notes the environment and does not treat it as a check.
+- Reusable workflows and actions from other repositories are not fetched.
+- Expressions are read as text, not evaluated, apart from `github.event_name` tests. Values a job writes at run time (`needs.<job>.outputs`) are unknown. A check built in an unusual way may be missed and reported as missing; silence it with an ignore comment.
+- Agents that read issues on a schedule (`gh issue view` in a nightly job) read outsiders' text too; the scan cannot tell what a prompt asks the agent to read.

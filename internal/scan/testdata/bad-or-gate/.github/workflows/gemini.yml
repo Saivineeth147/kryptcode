@@ -1,0 +1,12 @@
+on:
+  issue_comment:
+permissions:
+  contents: read
+jobs:
+  ask:
+    if: github.event.comment.author_association == 'OWNER' || contains(github.event.comment.body, '@gemini')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/run-gemini-cli@v0
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}

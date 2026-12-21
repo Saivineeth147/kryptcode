@@ -1,0 +1,9 @@
+on: issue_comment
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    steps:
+      # kryptcode: ignore[agent-reads-outsider-text]
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}

@@ -16,13 +16,14 @@ kryptcode COMMAND [FLAGS] [ARGS]
 | [`exec`](#exec) | Run an agent with KryptCode set up |
 | [`login`](#login) | Sign in to an OAuth connection in your browser |
 | [`logout`](#logout) | Forget an OAuth sign-in |
+| [`scan`](#scan) | Check CI workflows for AI agents that outsiders can steer |
 | [`ca`](#ca) | Show the CA file and fingerprint |
 | [`version`](#version) | Print the version |
 | [`help`](#help) | Show help |
 
 ## Flags in general
 
-- Every command except `version` and `help` takes `--config PATH`. The default is `$KRYPTCODE_CONFIG` if set, otherwise `~/.kryptcode/kryptcode.yaml`.
+- Every command except `scan`, `version` and `help` takes `--config PATH`. The default is `$KRYPTCODE_CONFIG` if set, otherwise `~/.kryptcode/kryptcode.yaml`.
 - `-flag` and `--flag` are the same. A value can follow a space or `=` (`--agent codex` or `--agent=codex`).
 - Flags go before other arguments. In `kryptcode login github --config x.yaml`, `--config` is read as an argument, and the command fails.
 - `kryptcode COMMAND --help` (or `-h`) prints the command's usage, flags and an example, and exits 0.
@@ -37,6 +38,8 @@ kryptcode COMMAND [FLAGS] [ARGS]
 | 2 | Bad usage: no command, unknown command, or a flag the command does not know. |
 | other | `exec` returns the agent's own exit code. |
 
+`scan` uses 1 for findings at or above `--fail-on`, and 2 for bad usage or when no workflow file could be read.
+
 A missing `--agent` and a wrong number of arguments return 1, not 2.
 
 ## Which commands need the real secrets
@@ -45,7 +48,7 @@ A missing `--agent` and a wrong number of arguments return 1, not 2.
 
 `env`, `exec` and `doctor` run where the agent runs. They read placeholders and agent tokens, but not secret values or OAuth client credentials, so those variables do not need to be set there. Secrets written as `value:` in the config are still read.
 
-`init` and `ca` only use the config's folder.
+`init` and `ca` only use the config's folder. `scan` uses no config.
 
 ---
 
@@ -224,6 +227,28 @@ kryptcode logout [--config PATH] NAME
 
 ```sh
 kryptcode logout github
+```
+
+## scan
+
+Check GitHub Actions workflows for AI agents that outsiders can steer while they hold secrets. See [SCAN.md](SCAN.md) for every rule.
+
+```
+kryptcode scan [--format text|json|sarif] [--fail-on SEVERITY|none] [--min-severity SEVERITY] [--ignore RULE,...] [--list-rules] [PATH ...]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--format` | `text` | `text`, `json` or `sarif` |
+| `--fail-on` | `medium` | Exit 1 if any shown finding is at least this severity; `none` never fails. |
+| `--min-severity` | `low` | Hide findings below this severity. |
+| `--ignore` | | Comma-separated rule ids to skip. |
+| `--list-rules` | | Print the rules and exit. |
+
+`PATH` is a repository checkout (default `.`) or workflow files. Unlike other commands, flags may also come after paths. The scan reads local files only.
+
+```sh
+kryptcode scan --format sarif --fail-on none > kryptcode.sarif
 ```
 
 ## ca

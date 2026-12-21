@@ -1,0 +1,14 @@
+on:
+  issue_comment:
+jobs:
+  plan:
+    if: github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - id: ai
+        uses: actions/ai-inference@v1
+        with:
+          prompt: Suggest a shell command to reproduce the bug.
+      - run: ${{ steps.ai.outputs.response }}

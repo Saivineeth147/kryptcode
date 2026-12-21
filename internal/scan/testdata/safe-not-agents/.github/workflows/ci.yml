@@ -1,0 +1,13 @@
+on: [push, pull_request_target, issue_comment]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "claude -p would go here"
+          gemini --version
+          claude --help
+          codex login --api-key "$K"
+          npm install @openai/codex
+          ls claude-docs/
+          ./scripts/claude-notes.sh

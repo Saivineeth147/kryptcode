@@ -1,0 +1,20 @@
+on:
+  workflow_call:
+    inputs:
+      ask:
+        type: string
+    secrets:
+      key:
+      unused:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.key }}
+          prompt: ${{ inputs.ask }}
+          codex-args: '["--full-auto"]'
+      - run: echo "${{ secrets.unused }}"

@@ -7,6 +7,10 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- `kryptcode scan`: checks GitHub Actions workflows for AI agents (Claude Code, Codex, Gemini CLI and others) that outsiders can start or steer while they hold secrets, follows local composite actions and reusable workflows, and prints text, JSON or SARIF. See [docs/SCAN.md](/docs/scan).
+
 ### Changed
 
 - Renamed from Tollgate, its working name, to KryptCode.

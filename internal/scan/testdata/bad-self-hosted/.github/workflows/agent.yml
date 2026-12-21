@@ -1,0 +1,7 @@
+on: [pull_request]
+jobs:
+  agent:
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@v4
+      - run: codex exec --full-auto "review the diff"
