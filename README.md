@@ -120,7 +120,7 @@ Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP address
 | Method not in upper case (`delete`) | `400`, reason `bad_method` |
 | Placeholder sent to a host its secret is not bound to, in a part of the request the secret is not allowed in, or over plain HTTP | never swapped: passed on unchanged (a placeholder is worthless) and noted in the audit log. With `unbound_placeholder: deny`, `403` with reason `placeholder_for_other_host`, `placeholder_not_allowed_here` or `secret_over_plain_http` |
 | MCP tool call that the tool rules deny | never reaches the server; the agent gets a tool error it can read |
-| Paths with `..`, `//`, or encoded (or double-encoded) slashes and dots | `400`, reason `ambiguous_path`. An encoded slash alone (npm asks for `/@scope%2fname`) is passed on hosts where no rule looks at the path |
+| Paths with `..`, `//`, `..;` or `;` segments, or encoded (or double-encoded) slashes and dots | `400`, reason `ambiguous_path`. An encoded slash alone (npm asks for `/@scope%2fname`) is passed on hosts where no rule looks at the path |
 | `Host` header or TLS name that differs from the tunnel's host | refused |
 | A response KryptCode cannot read (unknown compression) on a request that carried a secret | `502`, fails closed |
 

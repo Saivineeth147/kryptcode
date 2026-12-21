@@ -28,7 +28,7 @@ A refused tunnel has no body: the agent's tool reports something like `CONNECT t
 
 | Reason | Status | Meaning |
 |---|---|---|
-| `ambiguous_path` | 400 | The path has `..`, `//`, or encoded slashes or dots, which servers read in different ways |
+| `ambiguous_path` | 400 | The path has `..`, `//`, a dot or empty segment with `;` parameters (`..;`), or encoded slashes or dots, which servers read in different ways |
 | `bad_method` | 400 | The method is not in upper case (`delete`), which some servers accept as `DELETE` |
 | `graphql_unreadable` | 400 or 415 | A request to a `graphql` endpoint that KryptCode cannot read for certain, such as a persisted query, a repeated key or an unknown body format |
 | `graphql_body_too_large` | 413 | A request to a `graphql` endpoint larger than `max_buffered_body_mb` |

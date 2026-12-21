@@ -303,8 +303,9 @@ func matchSegs(gs, ps []string) bool {
 
 // CleanPath returns the path the policy should see. ok is false when the
 // path could mean different things to KryptCode and to the server: dot
-// segments, doubled slashes, or encoded (or double-encoded) slashes,
-// backslashes or dots.
+// segments (also with path parameters, such as "..;x"), segments that are
+// only parameters (";x"), doubled slashes, or encoded (or double-encoded)
+// slashes, backslashes or dots.
 // Such requests are refused rather than guessed at.
 func CleanPath(decoded, raw string) (string, bool) {
 	if decoded == "" {
@@ -324,6 +325,16 @@ func CleanPath(decoded, raw string) (string, bool) {
 	}
 	if strings.ContainsAny(decoded, "\\\x00") {
 		return "", false
+	}
+	// Servers that take ';' as the start of path parameters (Tomcat,
+	// Spring, Jetty) read "..;x" as "..", and ";x" as an empty segment,
+	// so the same path would name another resource there.
+	for _, seg := range strings.Split(decoded, "/") {
+		if i := strings.IndexByte(seg, ';'); i >= 0 {
+			if head := seg[:i]; head == "" || head == "." || head == ".." {
+				return "", false
+			}
+		}
 	}
 	c := path.Clean(decoded)
 	if strings.HasSuffix(decoded, "/") && c != "/" {

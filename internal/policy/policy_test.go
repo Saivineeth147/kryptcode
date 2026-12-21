@@ -114,6 +114,9 @@ func TestCleanPath(t *testing.T) {
 		{"/v1/messages", "/v1/messages"}: "/v1/messages",
 		{"/v1/", "/v1/"}:                 "/v1/",
 		{"", ""}:                         "/",
+		{"/a;v=1/b", "/a;v=1/b"}:         "/a;v=1/b",
+		{"/a/b..;", "/a/b..;"}:           "/a/b..;",
+		{"/a/...;", "/a/...;"}:           "/a/...;",
 	}
 	for in, want := range good {
 		got, ok := CleanPath(in[0], in[1])
@@ -131,6 +134,15 @@ func TestCleanPath(t *testing.T) {
 		{"/v1/%2e%2e/admin", "/v1/%252e%252e/admin"},
 		{"/a%2Fb", "/a%252Fb"},
 		{"relative", "relative"},
+		{"/repos/me/mine/..;/other", "/repos/me/mine/..;/other"},
+		{"/repos/me/mine/..;x=1/other", "/repos/me/mine/..;x=1/other"},
+		{"/repos/me/mine/..;/other", "/repos/me/mine/..%3b/other"},
+		{"/repos/me/mine/..;/other", "/repos/me/mine/..%3B/other"},
+		{"/a/.;/b", "/a/.;/b"},
+		{"/a/;/b", "/a/;/b"},
+		{"/a/;x/b", "/a/;x/b"},
+		{"/..;/admin", "/..;/admin"},
+		{"/a/..;", "/a/..;"},
 	}
 	for _, in := range bad {
 		if _, ok := CleanPath(in[0], in[1]); ok {

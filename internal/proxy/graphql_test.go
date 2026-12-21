@@ -172,9 +172,25 @@ func TestSecretPaths(t *testing.T) {
 			t.Errorf("%s: upstream got %q, want %q", c.u, got, want)
 		}
 	}
-	// Encoded slashes are refused on a host with a path-scoped secret.
-	resp, _ := h.do(mustReq(t, "GET", "https://other.example.test/me%2fmine/releases/download/v1/a", nil))
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("encoded slash: status %d", resp.StatusCode)
+	// Paths a server could read as another resource are refused before
+	// any secret is swapped: encoded slashes on a host with a path-scoped
+	// secret, and dot segments with path parameters everywhere.
+	n := len(h.seenAt("api.example.test")) + len(h.seenAt("other.example.test"))
+	for _, u := range []string{
+		"https://other.example.test/me%2fmine/releases/download/v1/a",
+		"https://api.example.test/repos/me/mine/..;/other",
+		"https://api.example.test/repos/me/mine/..;x=1/other",
+		"https://api.example.test/repos/me/mine/..%3b/other",
+		"https://api.example.test/repos/me/mine/.;/x",
+		"https://api.example.test/repos/me/mine/;/x",
+	} {
+		req := mustReq(t, "GET", u, nil)
+		req.Header.Set("Authorization", "Bearer kcp_github")
+		if resp, _ := h.do(req); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status %d", u, resp.StatusCode)
+		}
+	}
+	if m := len(h.seenAt("api.example.test")) + len(h.seenAt("other.example.test")); m != n {
+		t.Fatalf("%d refused requests reached the server", m-n)
 	}
 }
