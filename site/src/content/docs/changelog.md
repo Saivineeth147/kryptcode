@@ -12,6 +12,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - `kryptcode scan`: checks GitHub Actions workflows for AI agents (Claude Code, Codex, Gemini CLI and others) that outsiders can start or steer while they hold secrets, follows local composite actions and reusable workflows, and prints text, JSON or SARIF. See [docs/SCAN.md](/docs/scan).
 - `graphql:` reads requests to a GraphQL endpoint and lets queries through but only the mutations you list. Anything it cannot read for certain is refused.
 - `paths:` on a secret limits it to some paths of its hosts; elsewhere the placeholder is left as it is.
+- GitHub Action `Saivineeth147/kryptcode/action` for running Claude Code, Codex or Gemini CLI in GitHub Actions with placeholders instead of real API keys and GitHub tokens. Run mode starts the agent itself as a separate user whose only way out is KryptCode; wrap mode hands placeholders to a vendor action such as `anthropics/claude-code-action`. Runs on Linux runners hosted by GitHub; macOS and Windows runners are not supported yet. See [action/README.md](https://github.com/Saivineeth147/kryptcode/blob/main/action/README.md).
+- Client libraries for Python and TypeScript that set up agent frameworks (OpenAI, Anthropic, LangChain, the Claude Agent SDK, MCP and others) to use placeholders from `kryptcode env`. Not on PyPI or npm yet: the Python library installs from this repository at a release tag, the TypeScript library from the package file attached to a GitHub release. See [sdk/README.md](https://github.com/Saivineeth147/kryptcode/blob/main/sdk/README.md).
 
 ### Changed
 
