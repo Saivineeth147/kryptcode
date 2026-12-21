@@ -156,7 +156,13 @@ const id = (n: string) => `${form}-${n}`;
         show('Too many messages from your network in a short time. Please wait a few minutes, or email', 'err', true);
         return;
       }
-      show('This could not be sent, and nothing was delivered. Please try again, or email', 'err', true);
+      // Only errors raised before the email provider was asked mean nothing was sent.
+      const notSent = ['origin', 'content_type', 'too_large', 'rate_limited', 'bot', 'bot_check', 'encoding', 'json', 'form', 'not_configured', 'send_failed'];
+      if (res && body.error && notSent.includes(body.error)) {
+        show('This could not be sent, and nothing was delivered. Please try again, or email', 'err', true);
+      } else {
+        show('We could not confirm this was sent, so it may or may not have arrived. Please wait a minute before trying again, or email', 'err', true);
+      }
       const code = document.createElement('span');
       code.className = 'sf-code';
       code.textContent = ` (${body.error || (res ? `status ${res.status}` : 'network')})`;

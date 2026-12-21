@@ -63,8 +63,15 @@ export async function POST(request) {
   const ip = request.headers.get('x-real-ip') || 'unknown';
   if (limited(ip)) return reply(429, { ok: false, error: 'rate_limited' });
 
-  const { isBot } = await checkBotId();
-  if (isBot) return reply(403, { ok: false, error: 'bot' });
+  // isDevelopment false: without it, botid answers "human" unchecked whenever
+  // NODE_ENV is not "production". Refuse on any error or a bypassed result.
+  let verdict;
+  try {
+    verdict = await checkBotId({ developmentOptions: { isDevelopment: false } });
+  } catch {
+    return reply(503, { ok: false, error: 'bot_check' });
+  }
+  if (!verdict || verdict.bypassed || verdict.isBot || verdict.isVerifiedBot || !verdict.isHuman) return reply(403, { ok: false, error: 'bot' });
 
   let raw;
   try {
@@ -116,8 +123,11 @@ export async function POST(request) {
       signal: AbortSignal.timeout(10000),
     });
   } catch {
-    return reply(502, { ok: false, error: 'send_failed' }, `${data.form}:unreachable`);
+    // Timeout or network error: Resend may have accepted it before we lost the answer.
+    return reply(504, { ok: false, error: 'send_unknown' }, `${data.form}:unreachable`);
   }
+  // 5xx: Resend may or may not have sent it. 4xx: it refused, nothing was sent.
+  if (res.status >= 500) return reply(502, { ok: false, error: 'send_unknown' }, `${data.form}:resend_${res.status}`);
   if (!res.ok) return reply(502, { ok: false, error: 'send_failed' }, `${data.form}:resend_${res.status}`);
   return reply(200, { ok: true }, data.form);
 }
