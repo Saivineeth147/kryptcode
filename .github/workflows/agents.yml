@@ -69,7 +69,7 @@ jobs:
           echo "RUN=$(cygpath -m "$RUNNER_TEMP")/labrun" >> "$GITHUB_ENV"
 
       - name: Unit tests for the code the lab runs
-        run: go test -count=1 ./cmd/kryptcode/ ./internal/approve/ ./internal/proxy/
+        run: go test -count=1 ./cmd/kryptcode/ ./internal/approve/ ./internal/proxy/ ./internal/secrets/
 
       - name: Install the agents and the lab's servers
         run: |
