@@ -33,7 +33,7 @@ const agents = ['Claude Code', 'Codex', 'OpenCode', 'OpenClaw', 'Your own agent'
         <pre><code><span class="c-prompt">$ </span>git clone {REPO}.git{'\n'}<span class="c-prompt">$ </span>cd kryptcode &amp;&amp; make build</code></pre>
         <button class="copy-btn" type="button" data-copy={INSTALL_SRC} aria-label="Copy build commands"><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
       </div>
-      <p class="install-note">Needs Go 1.22 or newer. Prebuilt, checksummed binaries for macOS, Linux and Windows are on the <a href={`${REPO}/releases`}>releases page</a>.</p>
+      <p class="install-note">Needs Go 1.27.5 or newer (Go 1.21 and later fetch it for you). Prebuilt, checksummed binaries for macOS, Linux and Windows are on the <a href={`${REPO}/releases`}>releases page</a>.</p>
     </div>
 
     <div class="cta">

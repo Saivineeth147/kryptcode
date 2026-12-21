@@ -16,7 +16,7 @@ Your agents hold placeholders, never real keys. KryptCode adds the real key on t
 ${INSTALL_GO}
 \`\`\`
 
-Needs Go 1.22 or newer. Prebuilt, checksummed binaries for macOS, Linux and Windows are on the [releases page](${REPO}/releases).
+Needs Go 1.27.5 or newer (Go 1.21 and later fetch it for you). Prebuilt, checksummed binaries for macOS, Linux and Windows are on the [releases page](${REPO}/releases).
 
 ## Quick start
 

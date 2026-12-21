@@ -2,7 +2,7 @@
 title: "Install"
 description: "Install KryptCode with the one-line installer, a release binary, go install, from source, or in Docker."
 ---
-KryptCode is a single static binary for macOS, Linux and Windows. Each [release](https://github.com/Saivineeth147/kryptcode/releases) has checksummed, signed binaries for all of them.
+KryptCode is a single static binary for macOS, Linux and Windows. Each [release](https://github.com/Saivineeth147/kryptcode/releases) has binaries for all of them, with a signed checksum file and build provenance.
 
 ## One-line installer
 
