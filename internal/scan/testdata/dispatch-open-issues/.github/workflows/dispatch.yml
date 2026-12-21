@@ -1,0 +1,42 @@
+# Laid out like the dispatch examples for run-gemini-cli: new issues go to
+# triage for anyone, comments only for trusted users, and the agent jobs run
+# on what the dispatch job outputs.
+on:
+  issues:
+    types: [opened, reopened]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+permissions:
+  contents: read
+jobs:
+  dispatch:
+    if: |-
+      (github.event_name == 'issues') ||
+      (github.event_name != 'issues' && startsWith(github.event.comment.body, '@ai') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    outputs:
+      command: ${{ steps.route.outputs.command }}
+    steps:
+      - id: route
+        run: echo "command=triage" >> "$GITHUB_OUTPUT"
+  triage:
+    needs: dispatch
+    if: needs.dispatch.outputs.command == 'triage'
+    uses: ./.github/workflows/triage.yml
+    secrets: inherit
+  invoke:
+    needs: dispatch
+    if: needs.dispatch.outputs.command == 'invoke'
+    uses: ./.github/workflows/invoke.yml
+    secrets: inherit
+  comment-only:
+    needs: dispatch
+    if: github.event_name == 'issue_comment'
+    runs-on: ubuntu-latest
+    steps:
+      - run: gemini -p "answer the comment"
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

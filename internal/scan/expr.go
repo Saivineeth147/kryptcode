@@ -73,8 +73,9 @@ func uniq(in []string) []string {
 	return out
 }
 
-// splitOr splits an expression at top level "||".
-func splitOr(expr string) []string {
+// splitTop splits an expression at top-level op ("||" or "&&"), outside
+// parentheses and quoted strings.
+func splitTop(expr, op string) []string {
 	var out []string
 	depth, start := 0, 0
 	inStr := false
@@ -88,13 +89,143 @@ func splitOr(expr string) []string {
 			depth++
 		case c == ')':
 			depth--
-		case c == '|' && depth == 0 && i+1 < len(expr) && expr[i+1] == '|':
+		case depth == 0 && strings.HasPrefix(expr[i:], op):
 			out = append(out, expr[start:i])
-			start = i + 2
-			i++
+			start = i + len(op)
+			i += len(op) - 1
 		}
 	}
 	return append(out, expr[start:])
+}
+
+
+// stripParens removes parentheses that wrap the whole expression.
+func stripParens(e string) string {
+	for {
+		e = strings.TrimSpace(e)
+		if len(e) < 2 || e[0] != '(' || e[len(e)-1] != ')' {
+			return e
+		}
+		depth, inStr := 0, false
+		for i := 0; i < len(e); i++ {
+			switch c := e[i]; {
+			case c == '\'':
+				inStr = !inStr
+			case inStr:
+			case c == '(':
+				depth++
+			case c == ')':
+				depth--
+				if depth == 0 && i != len(e)-1 {
+					return e // "(a) && (b)": the first ")" closes early
+				}
+			}
+		}
+		e = e[1 : len(e)-1]
+	}
+}
+
+// gateKind is what an if: condition does for one event.
+type gateKind int
+
+const (
+	gateOpen  gateKind = iota // an outsider may get through
+	gateShut                  // only trusted users get through
+	gateNever                 // the condition is false for this event
+)
+
+var (
+	eventEqRe = regexp.MustCompile(`(?i)^github\.event_name\s*==\s*'([a-z_]+)'$|^'([a-z_]+)'\s*==\s*github\.event_name$`)
+	eventNeRe = regexp.MustCompile(`(?i)^github\.event_name\s*!=\s*'([a-z_]+)'$|^'([a-z_]+)'\s*!=\s*github\.event_name$`)
+)
+
+// evalGate judges an if: condition for one event ("" when unknown): an
+// "||" is shut only if every branch that can be true is shut, an "&&" is
+// shut if any part is shut, and a github.event_name test is decided for
+// the event, so each trigger is judged on the branches that apply to it.
+func evalGate(cond string, gateSteps map[string]bool, event string) (gateKind, string) {
+	c := strings.TrimSpace(cond)
+	if c == "" {
+		return gateOpen, ""
+	}
+	c = strings.TrimSuffix(strings.TrimPrefix(c, "${{"), "}}")
+	return evalExpr(strings.ToLower(c), gateSteps, strings.ToLower(event), 0)
+}
+
+func evalExpr(e string, gateSteps map[string]bool, event string, depth int) (gateKind, string) {
+	e = stripParens(e)
+	if depth > 20 {
+		return gateOpen, ""
+	}
+	if ors := splitTop(e, "||"); len(ors) > 1 {
+		why, live := "", 0
+		for _, o := range ors {
+			k, w := evalExpr(o, gateSteps, event, depth+1)
+			switch k {
+			case gateNever:
+				continue
+			case gateOpen:
+				return gateOpen, ""
+			}
+			live++
+			if why == "" {
+				why = w
+			}
+		}
+		if live == 0 {
+			return gateNever, "does not run on " + event
+		}
+		return gateShut, why
+	}
+	if ands := splitTop(e, "&&"); len(ands) > 1 {
+		shut, why := false, ""
+		for _, a := range ands {
+			k, w := evalExpr(a, gateSteps, event, depth+1)
+			if k == gateNever {
+				return gateNever, "does not run on " + event
+			}
+			if k == gateShut && !shut {
+				shut, why = true, w
+			}
+		}
+		if shut {
+			return gateShut, why
+		}
+		return gateOpen, ""
+	}
+	if event != "" {
+		if m := eventEqRe.FindStringSubmatch(e); m != nil {
+			if m[1]+m[2] != event {
+				return gateNever, "does not run on " + event
+			}
+			return gateOpen, ""
+		}
+		if m := eventNeRe.FindStringSubmatch(e); m != nil {
+			if m[1]+m[2] == event {
+				return gateNever, "does not run on " + event
+			}
+			return gateOpen, ""
+		}
+	}
+	if ok, w := gateTerm(e, gateSteps); ok && !strings.HasPrefix(e, "!(") {
+		return gateShut, w // "!(check)" lets everyone else in
+	}
+	return gateOpen, ""
+}
+
+// gateIn reports whether an if: condition only lets trusted users through,
+// whatever the event. gateSteps are ids of earlier steps that check the
+// user's permission.
+func gateIn(cond string, gateSteps map[string]bool) (bool, string) {
+	k, why := evalGate(cond, gateSteps, "")
+	return k != gateOpen, why
+}
+
+// gateFor is gateIn for one event; a condition that is false for the
+// event also keeps outsiders out.
+func gateFor(cond string, gateSteps map[string]bool, event string) (bool, string) {
+	k, why := evalGate(cond, gateSteps, event)
+	return k != gateOpen, why
 }
 
 var (
@@ -108,29 +239,6 @@ var (
 	ownerGateRe      = regexp.MustCompile(`(?i)github\.actor\s*==\s*github\.repository_owner|github\.repository_owner\s*==\s*github\.actor`)
 	stepOutputGateRe = regexp.MustCompile(`steps\.([\w-]+)\.outputs`)
 )
-
-// gateIn reports whether an if: condition only lets trusted users through.
-// Every "||" branch must hold a check; a branch with none lets anyone in.
-// gateSteps are ids of earlier steps that check the user's permission.
-func gateIn(cond string, gateSteps map[string]bool) (bool, string) {
-	c := strings.TrimSpace(cond)
-	if c == "" {
-		return false, ""
-	}
-	c = strings.TrimSuffix(strings.TrimPrefix(c, "${{"), "}}")
-	lc := strings.ToLower(c)
-	why := ""
-	for _, d := range splitOr(lc) {
-		ok, w := gateTerm(d, gateSteps)
-		if !ok {
-			return false, ""
-		}
-		if why == "" {
-			why = w
-		}
-	}
-	return true, why
-}
 
 func gateTerm(d string, gateSteps map[string]bool) (bool, string) {
 	if assocEqRe.MatchString(d) {

@@ -537,34 +537,42 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 		}
 	}
 
-	jobGate, jobGateWhy := gateIn(j.If, gateSteps)
-	if !jobGate {
-		jobGate, jobGateWhy = neededGate(wf, j, map[string]bool{})
+	// jobGate judges the job's checks for one event: its own if:, the
+	// jobs it needs, and the calling job of a reusable workflow.
+	jobGate := func(event string) (bool, string) {
+		if ok, why := gateFor(j.If, gateSteps, event); ok {
+			return true, why
+		}
+		if ok, why := neededGate(wf, j, map[string]bool{}, event); ok {
+			return true, why
+		}
+		if ctx.CallerJob != nil && !runsRegardless(j.If) {
+			if ok, why := gateFor(ctx.CallerJob.If, nil, event); ok {
+				return true, why
+			}
+			return neededGate(ctx.CallerWF, ctx.CallerJob, map[string]bool{}, event)
+		}
+		return false, ""
 	}
-	if !jobGate && ctx.CallerJob != nil && !runsRegardless(j.If) {
-		jobGate, jobGateWhy = gateIn(ctx.CallerJob.If, nil)
-		if !jobGate {
-			jobGate, jobGateWhy = neededGate(ctx.CallerWF, ctx.CallerJob, map[string]bool{})
+	// An if: on another job's outputs can't be judged here: whether
+	// outsiders get through depends on what that job writes.
+	dependsOn := ""
+	for _, cond := range []string{j.If, callerIf(ctx)} {
+		if m := needsOutputRe.FindStringSubmatch(cond); m != nil && dependsOn == "" {
+			dependsOn = m[1]
 		}
 	}
-	if j.Environment != "" && !jobGate {
+	if ok, _ := jobGate(""); j.Environment != "" && !ok {
 		a.notes = append(a.notes, fmt.Sprintf("%s:%d: job %q uses environment %q; if it requires reviewers, outsiders cannot start it alone", wf.Path, j.Line, j.ID, j.Environment))
 	}
 
-	var outsiderEvents, maintainerEvents, forkEvents, textEvents []string
+	var maintainerEvents, forkEvents []string
 	for _, t := range ctx.Triggers {
 		switch classify(t) {
-		case startOutsider:
-			outsiderEvents = append(outsiderEvents, eventLabel(t))
 		case startMaintainer:
 			maintainerEvents = append(maintainerEvents, eventLabel(t))
 		case startForkPR:
 			forkEvents = append(forkEvents, eventLabel(t))
-		}
-		// Fork pull requests run with no secrets and a read-only token;
-		// the self-hosted runner check covers the case where that is not enough.
-		if untrustedText(t.Event) && t.Event != "pull_request" {
-			textEvents = append(textEvents, eventLabel(t))
 		}
 	}
 
@@ -579,18 +587,46 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 				a.add(f)
 			}
 		}
-		stepGate, stepGateWhy := gateIn(s.If, gateSteps)
-		gate, gateWhy := jobGate, jobGateWhy
-		if !gate && stepGate {
-			gate, gateWhy = true, stepGateWhy
-		}
-		if !gate && gateBefore[ag.Index] != "" {
-			gate, gateWhy = true, gateBefore[ag.Index]
-		}
 		builtin, opened := builtinGate(ag, ctx.Triggers)
-		if !gate && builtin {
-			gate, gateWhy = true, ag.Name+" only runs for users with write access"
+		// gatedFor judges every check in front of this step for one event.
+		gatedFor := func(event string) (bool, string) {
+			if ok, why := jobGate(event); ok {
+				return true, why
+			}
+			if ok, why := gateFor(s.If, gateSteps, event); ok {
+				return true, why
+			}
+			if gateBefore[ag.Index] != "" {
+				return true, gateBefore[ag.Index]
+			}
+			if builtin {
+				return true, ag.Name + " only runs for users with write access"
+			}
+			return false, ""
 		}
+		// Outsiders can start it through any trigger they can cause and
+		// no check stops; the rest reach it only through trusted users.
+		var outsiderEvents, textEvents []string
+		forkOpen := false
+		gateWhy := ""
+		for _, t := range ctx.Triggers {
+			ok, why := gatedFor(t.Event)
+			// Fork pull requests run with no secrets and a read-only token;
+			// the self-hosted runner check covers the case where that is not enough.
+			if untrustedText(t.Event) && t.Event != "pull_request" && !strings.HasPrefix(why, "does not run") {
+				textEvents = append(textEvents, eventLabel(t))
+			}
+			if classify(t) == startOutsider && !ok {
+				outsiderEvents = append(outsiderEvents, eventLabel(t))
+			}
+			if classify(t) == startForkPR && !ok {
+				forkOpen = true
+			}
+			if ok && gateWhy == "" && untrustedText(t.Event) && !strings.HasPrefix(why, "does not run") {
+				gateWhy = why
+			}
+		}
+		gate := len(outsiderEvents) == 0
 		r := a.reachOf(wf, j, steps, ag, ctx, perms)
 		unsafe := unsafeMode(ag.Family, ag.Inputs, ag.Args)
 		inj := injections(ag, wf, j)
@@ -598,9 +634,20 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 		outsider := len(outsiderEvents) > 0 && !gate && !ctx.Unknown
 		textUntrusted := len(textEvents) > 0 && !ctx.Unknown
 
-		// 1. Anyone can start an agent that holds secrets.
+		// 1a. Outsiders may reach it, but only if another job's output
+		// lets them; the scan can't tell what that job writes.
 		reported := false
-		if outsider && (ag.Tools || r.sensitive()) {
+		if outsider && dependsOn != "" && (ag.Tools || r.sensitive()) && r.strong() {
+			why := []string{
+				"started by " + strings.Join(outsiderEvents, ", ") + ", which any GitHub user can cause on a public repository",
+				fmt.Sprintf("whether it runs depends on what job %q outputs, which the scan cannot work out", dependsOn),
+			}
+			why = appendUnsafe(why, unsafe, inj)
+			add(Finding{Rule: RuleOutsiderStart, Severity: Medium, where: loc, Title: fmt.Sprintf("Outsiders may reach %s, depending on what job %q outputs, and it can reach %s", ag.Name, dependsOn, short(r.list())), Why: why, Reaches: r.list(), Fix: "Check who triggered the run in the job that decides (an author_association or actor check in its if:), or in this job's own if:. " + keepKeysOff, Kryptcode: r.Kryptcode})
+			reported = true
+		}
+		// 1. Anyone can start an agent that holds secrets.
+		if !reported && outsider && (ag.Tools || r.sensitive()) {
 			sev := Low
 			title := fmt.Sprintf("Anyone can start %s here", ag.Name)
 			switch {
@@ -775,7 +822,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			}
 		}
 		// 11. Fork pull requests start an agent on a self-hosted runner.
-		if len(forkEvents) > 0 && j.SelfHosted && !gate && ag.Tools {
+		if len(forkEvents) > 0 && forkOpen && j.SelfHosted && ag.Tools {
 			sev := Medium
 			if len(unsafe) > 0 {
 				sev = High
@@ -823,6 +870,15 @@ func authorOnlyText(gateWhy string, ts []trigger) bool {
 	return true
 }
 
+var needsOutputRe = regexp.MustCompile(`needs\s*\.\s*([\w-]+)\s*\.\s*outputs`)
+
+func callerIf(ctx context) string {
+	if ctx.CallerJob == nil {
+		return ""
+	}
+	return ctx.CallerJob.If
+}
+
 var regardlessRe = regexp.MustCompile(`(?i)\b(always|failure|cancelled)\s*\(`)
 
 // runsRegardless reports whether an if: lets a job run even when a job it
@@ -832,7 +888,7 @@ func runsRegardless(cond string) bool { return regardlessRe.MatchString(cond) }
 // neededGate looks for a check on who triggered the run in the jobs j
 // needs, directly or through their own needs. A skipped needed job skips
 // j too, unless j's if: uses always(), failure() or cancelled().
-func neededGate(wf *workflow, j *job, seen map[string]bool) (bool, string) {
+func neededGate(wf *workflow, j *job, seen map[string]bool, event string) (bool, string) {
 	if wf == nil || runsRegardless(j.If) {
 		return false, ""
 	}
@@ -845,7 +901,7 @@ func neededGate(wf *workflow, j *job, seen map[string]bool) (bool, string) {
 			if dep.ID != n {
 				continue
 			}
-			if ok, why := gateIn(dep.If, nil); ok {
+			if ok, why := gateFor(dep.If, nil, event); ok {
 				return true, why + " in job " + strconv.Quote(dep.ID)
 			}
 			if checksPermission(dep, false) {
@@ -854,7 +910,7 @@ func neededGate(wf *workflow, j *job, seen map[string]bool) (bool, string) {
 			if strings.Contains(strings.ReplaceAll(j.If, " ", ""), "needs."+dep.ID+".outputs") && checksPermission(dep, true) {
 				return true, "permission check in job " + strconv.Quote(dep.ID)
 			}
-			if ok, why := neededGate(wf, dep, seen); ok {
+			if ok, why := neededGate(wf, dep, seen, event); ok {
 				return true, why
 			}
 		}

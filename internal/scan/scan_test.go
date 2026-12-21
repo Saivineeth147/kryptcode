@@ -37,9 +37,12 @@ var fixtures = map[string][]string{
 	"bad-settings":        {"agent-config-unrestricted low", "agent-unrestricted info"},
 	// A check in a needed job carries over: no "anyone can start" finding,
 	// but the agent still reads outsiders' text while holding a key.
-	"gated-needs":             {"agent-reads-outsider-text medium"},
-	"gated-dispatch-pattern":  {"agent-reads-outsider-text medium", "agent-reads-outsider-text medium"},
-	"bad-needs-always":        {"outsider-starts-agent high"},
+	"gated-needs":            {"agent-reads-outsider-text medium"},
+	"gated-dispatch-pattern": {"agent-reads-outsider-text medium", "agent-reads-outsider-text medium"},
+	"bad-needs-always":       {"outsider-starts-agent high"},
+	// New issues reach the dispatch job for anyone; the agent jobs run on
+	// its output, which the scan cannot evaluate, so medium, not high.
+	"dispatch-open-issues":    {"outsider-starts-agent medium", "outsider-starts-agent medium", "agent-reads-outsider-text medium"},
 	"safe-agentic":            nil,
 	"safe-fork-pr":            nil,
 	"safe-gated-author":       nil,
@@ -205,6 +208,29 @@ func TestGate(t *testing.T) {
 	for c, want := range cases {
 		if got, _ := gateIn(c, map[string]bool{"perm": true}); got != want {
 			t.Errorf("%q: got %v, want %v", c, got, want)
+		}
+	}
+}
+
+func TestGatePerEvent(t *testing.T) {
+	cond := "(github.event_name == 'issues') || contains(fromJSON('[\"OWNER\",\"MEMBER\"]'), github.event.comment.author_association)"
+	cases := []struct {
+		cond, event string
+		want        bool
+	}{
+		{cond, "issue_comment", true},
+		{cond, "issues", false},
+		{"github.event_name == 'issue_comment' && github.event.comment.author_association == 'OWNER'", "issues", true}, // never runs on issues
+		{"github.event_name != 'issues'", "issues", true},
+		{"github.event_name != 'issues'", "issue_comment", false},
+		{"(contains(github.event.comment.body, '@x') || github.event.comment.author_association == 'OWNER')", "issue_comment", false},
+		{"!(github.event.comment.author_association == 'OWNER')", "issue_comment", false},
+		{"!github.event.pull_request.head.repo.fork", "pull_request_target", true},
+		{"((github.event_name == 'issues' && github.event.issue.author_association == 'OWNER')) || (github.event_name == 'issue_comment' && github.event.comment.author_association == 'MEMBER')", "issues", true},
+	}
+	for _, c := range cases {
+		if got, _ := gateFor(c.cond, nil, c.event); got != c.want {
+			t.Errorf("%q on %s: got %v, want %v", c.cond, c.event, got, c.want)
 		}
 	}
 }

@@ -15,7 +15,7 @@ Researchers have shown that text from strangers can make AI agents in GitHub Act
 
 The scan looks at all three for every agent step it finds:
 
-- **Who can start it.** The workflow's triggers, `if:` conditions on the job and step and on the jobs it `needs` (unless its own `if:` uses `always()`, `failure()` or `cancelled()`), permission check steps, and the agent action's own write-access check (and the inputs that turn it off).
+- **Who can start it.** The workflow's triggers, `if:` conditions on the job and step and on the jobs it `needs` (unless its own `if:` uses `always()`, `failure()` or `cancelled()`), permission check steps, and the agent action's own write-access check (and the inputs that turn it off). Each trigger is judged on its own: in `github.event_name == 'issues' || <author check>`, the author check still counts for comments.
 - **What it reads.** Issue, pull request and comment text, event fields pasted into the prompt, and repository files from a pull request checkout.
 - **What it can reach.** Secrets in its environment or inputs, the `GITHUB_TOKEN` and its permissions, OIDC, credential files left by earlier login steps, and values written to `GITHUB_ENV`.
 
@@ -94,6 +94,8 @@ Most fixes come down to three things:
 
 Any GitHub user can start the agent (by opening an issue, commenting, or opening a pull request against `pull_request_target`), nothing checks who they are, and the agent can reach secrets or a write token. Also raised when an input turns off the action's own check: `allowed_non_write_users: "*"`, `allowed_bots: "*"`, `allow-users: "*"`, `allow-bots: true`, or Dependabot in an allowed bot list (anyone can make Dependabot the actor with an `@dependabot recreate` comment).
 
+When the agent job runs on another job's outputs (`if: needs.dispatch.outputs.command == 'invoke'`) and an outsider can reach that other job, the scan cannot tell what it will output, so the finding is medium and says so.
+
 Fix: check `author_association` or the actor in `if:`, remove the inputs that open the gate, and keep real keys out of the agent's environment.
 
 ### agent-reads-outsider-text
@@ -163,5 +165,5 @@ A GitHub Agentic Workflows file sets `roles: all` on a trigger outsiders can cau
 - The scan does not know whether a repository is public. Findings describe public repositories; on a private repository only people with access can open issues or comment.
 - Environments with required reviewers can stop outsiders, but the scan cannot see an environment's rules. It notes the environment and does not treat it as a check.
 - Reusable workflows and actions from other repositories are not fetched.
-- Expressions are read as text, not evaluated. A check built in an unusual way may be missed and reported as missing; silence it with an ignore comment.
+- Expressions are read as text, not evaluated, apart from `github.event_name` tests. Values a job writes at run time (`needs.<job>.outputs`) are unknown. A check built in an unusual way may be missed and reported as missing; silence it with an ignore comment.
 - Agents that read issues on a schedule (`gh issue view` in a nightly job) read outsiders' text too; the scan cannot tell what a prompt asks the agent to read.
