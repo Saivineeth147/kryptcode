@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  isUnclear,
   parseInput, validRef, rawURL, blobURL, shareHash, readHash, pickInitial, actionFiles, localUses,
   apiError, MAX_FILE, MAX_WORKFLOWS,
 } from '../src/lib/checker-core.mjs';
@@ -131,4 +132,14 @@ test('apiError explains GitHub answers', () => {
   assert.equal(apiError(res(422), 'o/r').kind, 'ref');
   assert.equal(apiError(res(451), 'o/r').kind, 'blocked');
   assert.equal(apiError(res(500), 'o/r').kind, 'http');
+});
+
+test('isUnclear', () => {
+  assert.equal(isUnclear({ certainty: 'unclear' }), true);
+  assert.equal(isUnclear({ confidence: 'unclear' }), true);
+  assert.equal(isUnclear({ unclear: true }), true);
+  assert.equal(isUnclear({ unclear: 'yes' }), false);
+  assert.equal(isUnclear({ certainty: 'likely' }), false);
+  assert.equal(isUnclear({}), false);
+  assert.equal(isUnclear(null), false);
 });

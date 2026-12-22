@@ -48,6 +48,11 @@ const LOCAL = 'kryptcode scan';
         <button class="btn btn-ghost" type="button" data-ck-copy>Copy link</button>
       </div>
       <ol class="ck-findings" data-ck-findings></ol>
+      <div class="ck-unclear" data-ck-unclear hidden>
+        <h3 data-ck-unc-h></h3>
+        <p class="ck-sub">The rules saw something that could be a problem but could not tell from the files alone, for example who is allowed to start a workflow or what a step can reach. Someone who knows the repository has to look.</p>
+        <ol class="ck-findings" data-ck-unc-list></ol>
+      </div>
       <details class="ck-more" data-ck-info hidden>
         <summary data-ck-info-sum></summary>
         <ol class="ck-findings" data-ck-info-list></ol>
@@ -82,7 +87,7 @@ const LOCAL = 'kryptcode scan';
 <script>
   import {
     API, MAX_TOTAL, GitHubError, apiError, parseInput, validRef, rawURL, blobURL,
-    shareHash, readHash, pickInitial, actionFiles, localUses, isWorkflow, SETTINGS_FILES, MAX_FILE,
+    shareHash, readHash, isUnclear, pickInitial, actionFiles, localUses, isWorkflow, SETTINGS_FILES, MAX_FILE,
   } from '../lib/checker-core.mjs';
 
   const root = document.querySelector<HTMLElement>('.checker')!;
@@ -99,6 +104,9 @@ const LOCAL = 'kryptcode scan';
   const info = root.querySelector<HTMLDetailsElement>('[data-ck-info]')!;
   const infoSum = root.querySelector<HTMLElement>('[data-ck-info-sum]')!;
   const infoList = root.querySelector<HTMLOListElement>('[data-ck-info-list]')!;
+  const unc = root.querySelector<HTMLElement>('[data-ck-unclear]')!;
+  const uncH = root.querySelector<HTMLElement>('[data-ck-unc-h]')!;
+  const uncList = root.querySelector<HTMLOListElement>('[data-ck-unc-list]')!;
   const checked = root.querySelector<HTMLElement>('[data-ck-checked]')!;
   const share = root.querySelector<HTMLElement>('[data-ck-share]')!;
   const link = root.querySelector<HTMLInputElement>('[data-ck-link]')!;
@@ -320,10 +328,12 @@ const LOCAL = 'kryptcode scan';
   const SEV_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
 
   function renderFinding(f: any, rules: Map<string, any>, ctx: { owner: string; repo: string; ref: string }) {
-    const li = el('li', `ck-f sev-${f.severity}`);
+    const unclear = isUnclear(f);
+    const li = el('li', unclear ? 'ck-f sev-unclear' : `ck-f sev-${f.severity}`);
     const head = el('div', 'ck-f-head');
-    head.append(el('span', 'ck-sev', String(f.severity).toUpperCase()));
+    head.append(el('span', 'ck-sev', unclear ? 'UNCLEAR' : String(f.severity).toUpperCase()));
     head.append(el('strong', 'ck-f-title', f.title || rules.get(f.rule)?.Name || f.rule));
+    if (f.severity !== 'info') head.append(el('span', 'ck-verify', unclear ? 'needs a person to decide' : 'needs a human check'));
     li.append(head);
     const where = el('p', 'ck-where');
     const a = el('a', '', `${f.path}${f.line ? ':' + f.line : ''}`);
@@ -352,10 +362,12 @@ const LOCAL = 'kryptcode scan';
   function showResult(out: any, ctx: { owner: string; repo: string; ref: string; isDefault: boolean; nWorkflows: number; skipped: string[]; notes: string[] }) {
     list.replaceChildren();
     infoList.replaceChildren();
+    uncList.replaceChildren();
     checked.replaceChildren();
     const rules = new Map<string, any>((out.rules || []).map((r: any) => [r.ID ?? r.id, r]));
     const all: any[] = (out.findings || []).slice().sort((x: any, y: any) => SEV_ORDER.indexOf(x.severity) - SEV_ORDER.indexOf(y.severity));
-    const main = all.filter((f) => f.severity !== 'info');
+    const main = all.filter((f) => f.severity !== 'info' && !isUnclear(f));
+    const unclear = all.filter((f) => f.severity !== 'info' && isUnclear(f));
     const minor = all.filter((f) => f.severity === 'info');
     const files: string[] = out.files || [];
     const errors: string[] = [...(out.errors || []), ...ctx.skipped];
@@ -367,8 +379,11 @@ const LOCAL = 'kryptcode scan';
       headline.textContent = `${name} has no workflow files on ${ctx.isDefault ? 'its default branch' : ctx.ref}.`;
       sub.textContent = 'There is nothing in .github/workflows for these rules to check.';
     } else if (main.length > 0) {
-      headline.textContent = `${main.length} problem${main.length === 1 ? '' : 's'} found in ${name}`;
-      sub.textContent = counts.map(([s, n]) => `${n} ${s}`).join(', ') + '. Each one says where it is and how to fix it.';
+      headline.textContent = `${main.length} likely problem${main.length === 1 ? '' : 's'} in ${name}`;
+      sub.textContent = counts.map(([s, n]) => `${n} ${s}`).join(', ') + '. The rules read the workflow files only and can be wrong, so each one needs a human check before anyone acts on it. Each says where it is and how to fix it.';
+    } else if (unclear.length > 0) {
+      headline.textContent = `${unclear.length} thing${unclear.length === 1 ? '' : 's'} in ${name} the rules could not settle`;
+      sub.textContent = 'No likely problems, but the items below need someone who knows the repository to look.';
     } else if (agents === 0) {
       headline.textContent = `No AI agent steps found in ${name}`;
       sub.textContent = `None of the ${files.length} workflow file${files.length === 1 ? '' : 's'} checked runs an AI agent these rules know, so there was nothing for them to flag.`;
@@ -376,12 +391,21 @@ const LOCAL = 'kryptcode scan';
       headline.textContent = `None of the rules matched in ${name}`;
       sub.textContent = `The rules found ${agents} AI agent step${agents === 1 ? '' : 's'} and none of the patterns they look for. That does not prove the workflows are secure; it means these known problems were not found.`;
     }
-    if (errors.length > 0 && main.length === 0) {
+    if (errors.length > 0 && main.length === 0 && unclear.length === 0) {
       sub.textContent += ` ${errors.length} file${errors.length === 1 ? '' : 's'} could not be checked, so the result is not complete.`;
     }
 
     for (const f of main) list.append(renderFinding(f, rules, ctx));
     list.hidden = main.length === 0;
+    if (unclear.length) {
+      unc.hidden = false;
+      uncH.textContent = main.length
+        ? `Also ${unclear.length} unclear, not counted as problems`
+        : 'Unclear';
+      for (const f of unclear) uncList.append(renderFinding(f, rules, ctx));
+    } else {
+      unc.hidden = true;
+    }
     if (minor.length) {
       info.hidden = false;
       infoSum.textContent = `${minor.length} note${minor.length === 1 ? '' : 's'} that only matter if outsiders can start these workflows`;
@@ -520,7 +544,7 @@ const LOCAL = 'kryptcode scan';
   fromHash();
 </script>
 
-<style>
+<style is:global>
   .checker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
   .checker > * { min-width: 0; }
   .ck-form { padding: 22px; }
@@ -558,6 +582,10 @@ const LOCAL = 'kryptcode scan';
   .ck-why { margin: 0 0 8px; padding-left: 20px; color: var(--text-2); font-size: 15px; }
   .ck-fix { margin: 0 0 8px; font-size: 15px; }
   .ck-rule { font-size: 14px; color: var(--accent); }
+  .ck-f.sev-unclear { border-left-color: var(--border-strong); border-left-style: dashed; }
+  .ck-verify { font-size: 13px; color: var(--muted); }
+  .ck-unclear { margin-bottom: 18px; }
+  .ck-unclear h3 { font-size: 19px; margin-bottom: 6px; }
   .ck-more { margin-bottom: 18px; }
   .ck-more summary { cursor: pointer; color: var(--text-2); margin-bottom: 12px; }
   .ck-checked { padding: 18px 20px; font-size: 15px; color: var(--text-2); overflow-wrap: anywhere; }

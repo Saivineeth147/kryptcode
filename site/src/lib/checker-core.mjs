@@ -176,3 +176,10 @@ export function apiError(res, what) {
   if (res.status === 422) return new GitHubError('ref', 'That branch, tag or commit was not found.');
   return new GitHubError('http', `GitHub answered ${res.status} for ${what}. Try again in a minute.`);
 }
+
+// A finding the rules could not settle. The scanner marks it with
+// "certainty": "unclear"; "confidence": "unclear" and "unclear": true are
+// accepted too, so the page works with either spelling.
+export function isUnclear(f) {
+  return !!f && (f.certainty === 'unclear' || f.confidence === 'unclear' || f.unclear === true);
+}

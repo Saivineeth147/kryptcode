@@ -6,6 +6,9 @@
 # the Go runtime glue next to it. Run from the repository root or site/;
 # needs the Go version in go.mod. The output is committed, so the site
 # build does not need Go.
+#
+# After any change to internal/scan, rerun this and then `npm test` in site/:
+# the tests compare the browser build with `kryptcode scan` on every fixture.
 set -eu
 cd "$(dirname "$0")/../.."
 out=site/public/scanner
