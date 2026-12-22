@@ -5,14 +5,16 @@
 
 // Command wasm builds the kryptcode scan rules for the browser, for the
 // repository checker on kryptcode.com. It registers one function,
-// kryptcodeScan(files), where files maps repository-relative paths to
-// file text, and returns the result as JSON. Build it with
+// kryptcodeScan(files, repo), where files maps repository-relative paths
+// to file text and repo is the optional owner/name, and returns the result
+// as JSON. Build it with
 // site/scripts/build-scan-wasm.sh.
 package main
 
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"syscall/js"
 
 	"github.com/Saivineeth147/kryptcode/internal/scan"
@@ -31,9 +33,13 @@ func scanFiles(_ js.Value, args []js.Value) (ret any) {
 			ret = string(b)
 		}
 	}()
-	if len(args) != 1 || args[0].Type() != js.TypeObject {
-		b, _ := json.Marshal(output{Error: "kryptcodeScan needs one object of path: text"})
+	if len(args) < 1 || len(args) > 2 || args[0].Type() != js.TypeObject {
+		b, _ := json.Marshal(output{Error: "kryptcodeScan needs one object of path: text, and optionally the owner/name"})
 		return string(b)
+	}
+	var opts scan.Options
+	if len(args) == 2 && args[1].Type() == js.TypeString {
+		opts.Repo = validRepo(args[1].String())
 	}
 	keys := js.Global().Get("Object").Call("keys", args[0])
 	files := make(map[string][]byte, keys.Length())
@@ -45,7 +51,7 @@ func scanFiles(_ js.Value, args []js.Value) (ret any) {
 		}
 		files[k] = []byte(v.String())
 	}
-	res, err := scan.Memory(files)
+	res, err := scan.MemoryWith(files, opts)
 	out := output{Result: res, Rules: scan.Rules}
 	if err != nil {
 		out.Error = err.Error()
@@ -55,6 +61,26 @@ func scanFiles(_ js.Value, args []js.Value) (ret any) {
 	}
 	b, _ := json.Marshal(out)
 	return string(b)
+}
+
+// validRepo returns s when it looks like a GitHub owner/name, else "".
+// A name that is not a real repository name only makes repository tests
+// come out unclear, never wrongly decided.
+func validRepo(s string) string {
+	owner, name, ok := strings.Cut(s, "/")
+	if !ok || owner == "" || name == "" || len(s) > 140 {
+		return ""
+	}
+	for _, r := range s {
+		ok := r == '/' || r == '-' || r == '_' || r == '.' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+		if !ok {
+			return ""
+		}
+	}
+	if strings.Count(s, "/") != 1 {
+		return ""
+	}
+	return s
 }
 
 func main() {

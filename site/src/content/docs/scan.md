@@ -43,6 +43,12 @@ The scan looks at all three for every agent step it finds:
 
 Exit status is 0 when nothing reaches `--fail-on`, 1 when something does, and 2 for a usage error or when no file could be read.
 
+### Unclear findings
+
+Some findings depend on something the files don't show: an environment that may require reviewers, a repository variable in `if:`, a test on `github.repository` when the scan doesn't know the repository's name, a gate job that runs a script the scan can't read, or a job that runs on another job's outputs. These are marked unclear: `"certainty": "unclear"` in JSON, with `"unresolved"` saying what is unknown, level `note` in SARIF, and their own "Needs a human check" section in the text output, which also shows the severity they would have if the workflow can run. `--min-severity` filters them by that severity like any other finding, and they never change the exit status.
+
+The scan reads the repository's name from the checkout's `origin` remote. Copied workflows often keep `if: github.repository == 'their/original'`; with the name known, such a job is judged not to run.
+
 ## Silencing a finding
 
 Add a comment on the step's first line, on the line above it, or on the job's line:
@@ -97,7 +103,11 @@ Most fixes come down to three things:
 
 Any GitHub user can start the agent (by opening an issue, commenting, or opening a pull request against `pull_request_target`), nothing checks who they are, and the agent can reach secrets or a write token. Also raised when an input turns off the action's own check: `allowed_non_write_users: "*"`, `allowed_bots: "*"`, `allow-users: "*"`, `allow-bots: true`, or Dependabot in an allowed bot list (anyone can make Dependabot the actor with an `@dependabot recreate` comment).
 
-When the agent job runs on another job's outputs (`if: needs.dispatch.outputs.command == 'invoke'`) and an outsider can reach that other job, the scan cannot tell what it will output, so the finding is medium and says so.
+When the agent job runs on another job's outputs (`if: needs.dispatch.outputs.command == 'invoke'`) and an outsider can reach that other job, the scan cannot tell what it will output, so the finding is medium and unclear, unless that job looks up the user's permission (in a step, in `actions/github-script`, or in a repository script it runs), which counts as a check.
+
+What counts as a check: an `author_association` or actor test in `if:`, a test on the opener's user id or login, `pull_request.merged == true`, a `workflow_run` that follows only pushes, schedules or manual runs (read from the followed workflow's own triggers, or from `github.event.workflow_run.event` and `head_repository` tests), the GitHub Agentic Workflows membership check (`GH_AW_REQUIRED_ROLES`) through `needs:`, and a permission lookup in a needed job. A job with `always()` still depends on a needed job when it also tests `needs.<job>.result != 'skipped'`.
+
+What counts as reach: a secret or token the agent process can read, a `GITHUB_TOKEN` with a write scope other than `copilot-requests`, or `id-token: write`. A key held by a proxy the agent can't read doesn't count: `openai/codex-action` with its default `drop-sudo` or `unprivileged-user` strategy, variables a gh-aw firewall leaves out with `--exclude-env`, an agent started with `env -i`, and a model call with no tools, such as `actions/ai-inference`. Anyone being able to start such an agent is still reported, as low.
 
 Fix: check `author_association` or the actor in `if:`, remove the inputs that open the gate, and keep real keys out of the agent's environment.
 
@@ -166,7 +176,8 @@ A GitHub Agentic Workflows file sets `roles: all` on a trigger outsiders can cau
 ## Limits
 
 - The scan does not know whether a repository is public. Findings describe public repositories; on a private repository only people with access can open issues or comment.
-- Environments with required reviewers can stop outsiders, but the scan cannot see an environment's rules. It notes the environment and does not treat it as a check.
+- Environments with required reviewers can stop outsiders, but the scan cannot see an environment's rules. A finding behind an environment is marked unclear.
+- Work handed to another repository or service (a dispatch to another repository, a webhook) is not followed.
 - Reusable workflows and actions from other repositories are not fetched.
 - Expressions are read as text, not evaluated, apart from `github.event_name` tests. Values a job writes at run time (`needs.<job>.outputs`) are unknown. A check built in an unusual way may be missed and reported as missing; silence it with an ignore comment.
 - Agents that read issues on a schedule (`gh issue view` in a nightly job) read outsiders' text too; the scan cannot tell what a prompt asks the agent to read.

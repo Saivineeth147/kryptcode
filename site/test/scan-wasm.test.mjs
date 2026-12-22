@@ -11,7 +11,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, cpSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -50,12 +50,16 @@ async function load() {
 
 let bin;
 function goScan(dir) {
+  return goScanPath(join(fixtures, dir));
+}
+
+function goScanPath(path) {
   if (!bin) {
     bin = join(mkdtempSync(join(tmpdir(), 'kc-')), 'kryptcode');
     execFileSync('go', ['build', '-o', bin, './cmd/kryptcode'], { cwd: repo, stdio: 'ignore' });
   }
   // --min-severity info so nothing is hidden; the page shows every finding.
-  const out = execFileSync(bin, ['scan', '--format', 'json', '--min-severity', 'info', '--fail-on', 'none', join(fixtures, dir)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const out = execFileSync(bin, ['scan', '--format', 'json', '--min-severity', 'info', '--fail-on', 'none', path], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return JSON.parse(out);
 }
 
@@ -71,6 +75,30 @@ test('browser scan matches kryptcode scan on every fixture', async () => {
     assert.equal(got.agent_steps, want.agent_steps, d);
     assert.deepEqual(got.files, want.files, d);
   }
+});
+
+test('browser scan uses the repository name like kryptcode scan does', async () => {
+  const scan = await load();
+  const d = 'unclear-repo-guard';
+  const files = tree(join(fixtures, d));
+  // Without a name, the repository test stays open and the finding is unclear.
+  const open = JSON.parse(scan(files));
+  assert.deepEqual(open.findings, goScan(d).findings);
+  assert.ok(open.findings.some((f) => f.certainty === 'unclear' && (f.unresolved || []).length > 0));
+  // With a name, both the browser and the command line decide it the same way.
+  for (const name of ['example-org/example-tool', 'someone-else/fork']) {
+    const tmp = mkdtempSync(join(tmpdir(), 'kc-repo-'));
+    cpSync(join(fixtures, d), tmp, { recursive: true });
+    mkdirSync(join(tmp, '.git'));
+    writeFileSync(join(tmp, '.git', 'config'), `[remote "origin"]\n\turl = https://github.com/${name}.git\n`);
+    const got = JSON.parse(scan(files, name));
+    assert.equal(got.error, undefined, name);
+    assert.deepEqual(got.findings, goScanPath(tmp).findings, name);
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  // A malformed name is ignored rather than trusted.
+  assert.deepEqual(JSON.parse(scan(files, 'a/b/c')).findings, open.findings);
+  assert.deepEqual(JSON.parse(scan(files, 5)).findings, open.findings);
 });
 
 test('browser scan handles bad input without throwing', async () => {

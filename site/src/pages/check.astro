@@ -78,6 +78,7 @@ const LOCAL = 'kryptcode scan';
         <li>The rules run in your browser, as WebAssembly built from the same Go code as <code>kryptcode scan</code>. Nothing about the repository or the result is sent to kryptcode.com.</li>
         <li>The link to a result holds only the repository name and branch, after the <code>#</code>, which browsers do not send to any server.</li>
         <li>GitHub lets each network make 60 requests an hour without a sign-in, so about 30 checks an hour.</li>
+        <li>It can miss an agent that a workflow starts from inside a local action's code or a Python script, and work that a workflow hands to another repository or service, because those are not in the workflow files it reads.</li>
         <li>It looks for AI agents in workflows only. For other workflow problems, use a general tool such as <a href="https://docs.zizmor.sh/">zizmor</a>.</li>
       </ul>
     </section>
@@ -350,6 +351,14 @@ const LOCAL = 'kryptcode scan';
       li.append(ul);
     }
     if (Array.isArray(f.reaches) && f.reaches.length) li.append(el('p', 'ck-reach', `Can reach: ${f.reaches.join('; ')}`));
+    if (unclear && Array.isArray(f.unresolved) && f.unresolved.length) {
+      const open = el('div', 'ck-open');
+      open.append(el('p', 'ck-open-h', 'What the files don\'t settle:'));
+      const ul = el('ul', 'ck-why');
+      for (const u of f.unresolved) ul.append(el('li', '', String(u)));
+      open.append(ul);
+      li.append(open);
+    }
     const fix = el('p', 'ck-fix');
     fix.append(el('strong', '', 'Fix: '), document.createTextNode(String(f.fix || '')));
     li.append(fix);
@@ -421,6 +430,7 @@ const LOCAL = 'kryptcode scan';
     facts.append(branchLi);
     facts.append(el('li', '', `${files.length} workflow and action file${files.length === 1 ? '' : 's'}, ${agents} AI agent step${agents === 1 ? '' : 's'}, ${rules.size} rules.`));
     facts.append(el('li', '', 'Only GitHub Actions workflows, the local actions they use and agent settings files committed to the repository. Not the repository\'s code, other branches, or secrets and settings that only GitHub sees.'));
+    facts.append(el('li', '', 'It can miss an agent started from inside a local action\'s code or a Python script, and work a workflow hands to another repository or service.'));
     checked.append(facts);
     if (files.length) {
       const d = el('details');
@@ -499,7 +509,7 @@ const LOCAL = 'kryptcode scan';
       const got = await collect(repo, step);
       step('Checking...');
       const scan = await scanReady;
-      const out = JSON.parse(scan(got.files));
+      const out = JSON.parse(scan(got.files, `${repo.owner}/${repo.repo}`));
       if (out.error) throw new Error(out.error);
       if (id !== running) return;
       say('');
@@ -584,6 +594,7 @@ const LOCAL = 'kryptcode scan';
   .ck-rule { font-size: 14px; color: var(--accent); }
   .ck-f.sev-unclear { border-left-color: var(--border-strong); border-left-style: dashed; }
   .ck-verify { font-size: 13px; color: var(--muted); }
+  .ck-open-h { margin: 0 0 4px; font-size: 14.5px; font-weight: 600; color: var(--text); }
   .ck-unclear { margin-bottom: 18px; }
   .ck-unclear h3 { font-size: 19px; margin-bottom: 6px; }
   .ck-more { margin-bottom: 18px; }
