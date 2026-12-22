@@ -1,0 +1,49 @@
+# Muse Code, for run-plugins.sh. It runs start hooks but shows nothing they say, so the skills do the talking.
+AGENT_NAME=muse MODEL_KEY=$LAB_MODEL_KEY_OPENAI HOOK=none
+
+mu_env() { clean_env HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" MUSE_NO_AUTO_UPDATE=1 TERM=dumb "$@"; }
+cli() { mu_env PATH="$BASE_PATH" muse "$@"; }
+setup() {
+  mkdir -p "$H/.config/muse"
+  echo '{"schema_version":1,"provider":"meta","model":"lab-model","endpoint_transport":{"base_url":"https://model.lab.test/v1","auth":"bearer"}}' > "$H/.config/muse/settings.json"
+  cp "$H/.config/muse/settings.json" "$P/muse-settings.before"
+}
+launch() {
+  local mode=$1 pre=() env=(PATH="$WITH_PATH" RUN="$RUN" KC="$KC" LAB_PATH="$LAB_PATH")
+  case $mode in
+    behind|down) pre=("$KC" exec --agent muse --config "$LAB_CFG" --) ;;
+    bare) env+=(KRYPTCODE_CONFIG="$LAB_CFG" SSL_CERT_FILE="$RUN/pki/bundle.pem" META_API_KEY=lab-key OTHER_API_KEY="$REAL_LOOKING") ;;
+  esac
+  cd "${CWD:-$RUN/work}" || return
+  mu_env "${env[@]}" ${pre[@]+"${pre[@]}"} timeout 120 muse exec --approval-mode never --approval-judge off "SCENARIO=$SC" </dev/null >"$OUT" 2>"$OUT.stderr"
+  cd "$RUN"
+}
+message() { :; }
+install_checks() {
+  local o="$P/muse-install.txt" id
+  cli plugins validate "$SRC/plugins/kryptcode" >"$o" 2>&1; has "plugins validate accepts the plugin" "$o" "valid	kryptcode" "skills=4" "hooks=1"
+  publish 0.0.1
+  { cli plugins marketplace add kryptcode https://github.com/Saivineeth147/kryptcode.git; cli plugins install kryptcode@kryptcode; } >"$o" 2>&1
+  has "installs from the repository" "$o" "installed	kryptcode	0.0.1"
+  cli plugins install kryptcode@kryptcode >"$o" 2>&1; cli plugins list >>"$o" 2>&1
+  same "a second install changes nothing" "$(grep -c '^kryptcode	0.0.1	enabled=true' "$o")" 1 || cat "$o"
+  publish "$VERSION"
+  { cli plugins marketplace update kryptcode; cli plugins update kryptcode; cli plugins install kryptcode@kryptcode; } >"$o" 2>&1; cli plugins list >>"$o" 2>&1
+  same "updates over an older copy" "$(grep -c "^kryptcode	$VERSION	enabled=true" "$o")" 1 || cat "$o"
+  cli plugins inspect kryptcode >"$o" 2>&1; has "Muse asks before it runs the hook" "$o" "status=review_needed" "selectors=Bash(kryptcode status)"
+  cli plugins approve kryptcode >"$o" 2>&1; cli plugins inspect kryptcode >>"$o" 2>&1; hasnt "after approval nothing is left to review" "$o" "review_needed"
+  id=$(grep -o 'plugin:kryptcode:hook:[^	 ]*' "$o" | head -1)
+  echo '{"hook_event_name":"SessionStart","source":"startup"}' > "$P/muse-hook.json"
+  mu_env PATH="$KCBIN:$BASE_PATH" OTHER_API_KEY="$REAL_LOOKING" muse plugins hook test "$id" --fixture "$P/muse-hook.json" --json >"$o" 2>&1
+  hasnt "the start hook makes no claim: Muse hides the session from it" "$o" "is on for" "behind KryptCode" "$REAL_LOOKING"; cat "$o" >> "$P/muse-hook.txt"
+}
+uninstall_checks() {
+  local o="$P/muse-uninstall.txt"
+  { cli plugins remove kryptcode --delete-data; cli plugins marketplace remove kryptcode; cli plugins list; } >"$o" 2>&1
+  hasnt "uninstalls while the gateway runs" "$o" "enabled=true"
+  same "the user's own settings are unchanged" "$(jq -S 'with_entries(select(.key as $k | $b[0] | has($k)))' --slurpfile b "$P/muse-settings.before" "$H/.config/muse/settings.json")" "$(jq -S . "$P/muse-settings.before")"
+  info "Muse itself adds these settings: $(jq -c --slurpfile b "$P/muse-settings.before" 'with_entries(select(.key as $k | $b[0] | has($k) | not))' "$H/.config/muse/settings.json")"
+  info "files left: $(find "$H/.local/share/muse" "$H/.config/muse" -path '*kryptcode*' -type f | wc -l | tr -d ' ')"
+  behind plugin-status "$P/muse-gone.out"; results > "$P/muse-gone.txt"
+  has "after uninstall the gateway still protects the session" "$P/muse-gone.txt" "KryptCode: ON for this session"
+}

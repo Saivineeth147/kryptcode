@@ -54,7 +54,7 @@ install_checks() {
   publish "$VERSION"
   { cli plugin marketplace update; cli plugin update kryptcode; } >"$o" 2>&1
   has "updates over an older copy" "$o" "$VERSION"
-  same "still installed once" "$(cli plugin list 2>/dev/null | grep -c '^ *kryptcode-')" 1
+  cli plugin list >"$o" 2>&1; same "still installed once" "$(grep -c '^ *kryptcode-' "$o")" 1 || cat "$o"
 }
 uninstall_checks() {
   local o="$P/grok-uninstall.txt"

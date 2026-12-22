@@ -116,6 +116,13 @@ class H(BaseHTTPRequestHandler):
              "x_api_key": self.headers.get("x-api-key", ""), "authorization": self.headers.get("Authorization", "")})
         if self.path.startswith("/v1/models"):
             return self.send_json(200, {"object": "list", "data": [{"id": "lab-model", "object": "model", "created": 0, "owned_by": "lab"}]})
+        if self.path.split("?")[0].endswith("/muse-code/models"):  # Muse will not start without this list
+            info = {"name": "Lab", "family": "lab", "release_date": "2026-01-01", "is_hidden": False, "attachment": False,
+                    "reasoning": False, "temperature": False, "tool_call": True, "modalities": {"input": ["text"], "output": ["text"]},
+                    "limit": {"context": 200000, "output": 8000}, "options": {}, "variants": {}, "description": "lab",
+                    "cost": {"input": "0", "output": "0", "cached": "0", "currency": "USD"}}
+            return self.send_json(200, {"object": "list", "data": [{"id": "lab-model", "object": "model", "created": 0,
+                                                                    "owned_by": "lab", "metadata": {"muse-code": info}}]})
         self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
