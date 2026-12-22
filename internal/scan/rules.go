@@ -1332,7 +1332,7 @@ func prHeadCheckout(steps []step) bool {
 
 func eventLabel(t trigger) string {
 	if t.DispatchedBy != "" {
-		return "a workflow_dispatch sent by " + t.DispatchedBy
+		return "a " + t.Event + " sent by " + t.DispatchedBy
 	}
 	if len(t.Types) == 0 {
 		return t.Event

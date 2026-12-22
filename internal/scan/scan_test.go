@@ -84,14 +84,27 @@ var fixtures = map[string][]string{
 	"unclear-dispatch-chain":     {"agent-unrestricted info", "outsider-starts-agent critical unclear"},
 	"safe-ghaw-lock-with-source": nil,
 	"bad-dollar-local":           {"outsider-starts-agent critical"}, // "$/" is this repository, like "./"
-	"safe-agentic":               nil,
-	"safe-fork-pr":               nil,
-	"safe-gated-author":          nil,
-	"safe-ignored":               nil,
-	"safe-kryptcode":             nil,
-	"safe-not-agents":            nil,
-	"safe-reusable-no-caller":    nil,
-	"safe-trusted-triggers":      {"agent-unrestricted info"},
+	// F-63: every dispatch form outsiders can send leads to the workflow it
+	// starts, as unclear. A repository_dispatch of another type starts nothing.
+	"unclear-dispatch-gh-api":       {"outsider-starts-agent high unclear"},
+	"unclear-dispatch-curl":         {"outsider-starts-agent high unclear"},
+	"unclear-dispatch-script":       {"outsider-starts-agent high unclear"},
+	"unclear-repo-dispatch-script":  {"outsider-starts-agent high unclear"},
+	"unclear-repo-dispatch-action":  {"outsider-starts-agent high unclear"},
+	"unclear-repo-dispatch-gh-api":  {"outsider-starts-agent high unclear"},
+	"unclear-repo-dispatch-curl":    {"outsider-starts-agent high unclear"},
+	"unclear-dispatch-named-repo":   {"outsider-starts-agent high unclear"}, // this repository's name unknown
+	"safe-repo-dispatch-other-type": nil,
+	"bad-sudo-keep-env":             {"outsider-starts-agent critical"}, // F-64: sudo -E keeps the secrets
+	"gated-owner-only":              {"agent-reads-outsider-text high"}, // F-67: only the owner
+	"safe-agentic":                  nil,
+	"safe-fork-pr":                  nil,
+	"safe-gated-author":             nil,
+	"safe-ignored":                  nil,
+	"safe-kryptcode":                nil,
+	"safe-not-agents":               nil,
+	"safe-reusable-no-caller":       nil,
+	"safe-trusted-triggers":         {"agent-unrestricted info"},
 }
 
 func TestFixtures(t *testing.T) {
@@ -646,4 +659,22 @@ func mustRead(t *testing.T, p string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+func TestDispatchToAnotherRepository(t *testing.T) {
+	dir := filepath.Join("testdata", "unclear-dispatch-named-repo")
+	res, err := RepoWith(dir, Options{Repo: "example-org/this-repo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 0 {
+		t.Fatalf("a dispatch to another repository starts nothing here: %+v", res.Findings)
+	}
+	res, err = RepoWith(dir, Options{Repo: "example-org/other-repo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 1 || !res.Findings[0].Unclear() {
+		t.Fatalf("a dispatch to this repository by name is followed: %+v", res.Findings)
+	}
 }

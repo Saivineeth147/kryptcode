@@ -15,6 +15,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 - `kryptcode scan` reported many agents as open to anyone when they were not: it now follows GitHub Agentic Workflows role checks through `needs:` (also for jobs that use `always()` with a result test), reads `roles:` under `on:`, skips compiled lock files whose first comment line is long, judges `workflow_run` by the workflows it follows, and counts user-id allowlists, merged pull requests, `github.repository` tests and permission lookups in gate scripts as checks.
 - `kryptcode scan` no longer counts keys held by a proxy the agent can't read (codex-action's default strategy, a gh-aw firewall's `--exclude-env`, model calls with no tools) or `copilot-requests: write` as reachable. Where proof of a gate or a proxy is missing, the finding is unclear rather than dropped: agents run as another user, agents started by a dispatch from a job outsiders can start, gate scripts that don't call a permission lookup.
+- `kryptcode scan` follows dispatches from jobs outsiders can start to the workflows they start, in every common form (`gh workflow run`, the REST endpoints through `gh api` or `curl`, `actions/github-script`, `peter-evans/repository-dispatch`), and reports them as unclear.
 - `kryptcode scan` follows same-repository references written with `$/` (reusable workflows and local actions) like `./`.
 - `kryptcode scan` no longer reads agent names inside quoted text, HTML entities, assignments, `command -v` lookups or case patterns as agent runs.
 

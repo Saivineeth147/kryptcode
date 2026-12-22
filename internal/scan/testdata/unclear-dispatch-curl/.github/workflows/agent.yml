@@ -1,0 +1,13 @@
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        required: true
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "look at issue $ISSUE"
+        env:
+          ISSUE: ${{ inputs.issue }}
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

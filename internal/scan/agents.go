@@ -349,10 +349,18 @@ func callInSegment(seg string) (cliCall, bool) {
 			case "runuser", "setpriv", "su-exec", "gosu", "chpst", "su":
 				c.OtherUser = true
 			case "sudo":
+				other, keep := false, false
 				for m := k + 1; m < len(f) && strings.HasPrefix(f[m], "-"); m++ {
 					if f[m] == "-u" || strings.HasPrefix(f[m], "--user") {
-						c.OtherUser = true
+						other = true
 					}
+					// -E passes the environment, secrets included.
+					if f[m] == "-E" || strings.HasPrefix(f[m], "--preserve-env") {
+						keep = true
+					}
+				}
+				if other && !keep {
+					c.OtherUser = true
 				}
 			}
 		}

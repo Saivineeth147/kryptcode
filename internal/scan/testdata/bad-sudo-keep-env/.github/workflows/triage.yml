@@ -1,0 +1,10 @@
+on:
+  issues:
+    types: [opened]
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}
+    steps:
+      - run: sudo -E -u agent claude -p "label it" --dangerously-skip-permissions

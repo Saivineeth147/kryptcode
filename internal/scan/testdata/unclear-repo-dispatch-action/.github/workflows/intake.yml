@@ -1,0 +1,14 @@
+on:
+  issues:
+    types: [opened]
+permissions:
+  actions: write
+  contents: write
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: peter-evans/repository-dispatch@v3
+        with:
+          event-type: triage
+          client-payload: '{"issue": "${{ github.event.issue.number }}"}'

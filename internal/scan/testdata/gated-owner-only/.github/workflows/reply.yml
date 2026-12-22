@@ -1,0 +1,11 @@
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  reply:
+    if: github.event.comment.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "answer" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

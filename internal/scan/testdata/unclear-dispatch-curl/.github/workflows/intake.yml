@@ -1,0 +1,16 @@
+on:
+  issues:
+    types: [opened]
+permissions:
+  actions: write
+  contents: write
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/agent.yml/dispatches" \
+            -d '{"ref":"main","inputs":{"issue":"1"}}'
+        env:
+          GH_TOKEN: ${{ github.token }}

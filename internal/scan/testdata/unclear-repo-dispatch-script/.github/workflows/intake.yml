@@ -1,0 +1,17 @@
+on:
+  issues:
+    types: [opened]
+permissions:
+  actions: write
+  contents: write
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            await github.rest.repos.createDispatchEvent({
+              owner: context.repo.owner, repo: context.repo.repo,
+              event_type: 'triage', client_payload: { issue: context.issue.number },
+            });

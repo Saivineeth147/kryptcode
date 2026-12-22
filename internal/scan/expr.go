@@ -260,7 +260,9 @@ var (
 	runEventRe = regexp.MustCompile(`(?i)github\.event\.workflow_run\.event\s*==\s*'([a-z_]+)'|'([a-z_]+)'\s*==\s*github\.event\.workflow_run\.event`)
 	mergedRe   = regexp.MustCompile(`(?i)pull_request\.merged\s*(==\s*true)?\s*$|pull_request\.merged\s*==\s*true`)
 	// userIDRe is a check on one user by numeric id or login.
-	userIDRe     = regexp.MustCompile(`(?i)^github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(?:id|login)\s*==\s*('[^']+'|[0-9]+)$|^('[^']+'|[0-9]+)\s*==\s*github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(?:id|login)$`)
+	userIDRe = regexp.MustCompile(`(?i)^github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(?:id|login)\s*==\s*('[^']+'|[0-9]+)$|^('[^']+'|[0-9]+)\s*==\s*github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(?:id|login)$`)
+	// ownerSideRe compares a user field with the repository's owner.
+	ownerSideRe  = regexp.MustCompile(`(?i)^github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(login|id)\s*==\s*github\.repository_owner(_id)?$|^github\.repository_owner(_id)?\s*==\s*github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(login|id)$`)
 	userIDListRe = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(?:id|login)\s*\)`)
 )
 
@@ -285,6 +287,9 @@ func gateTerm(d string, gateSteps map[string]bool) (bool, string) {
 	}
 	if ownerGateRe.MatchString(d) {
 		return true, "check on who triggered it"
+	}
+	if ownerSideRe.MatchString(d) {
+		return true, "check that the repository owner triggered it"
 	}
 	if m := userIDRe.FindStringSubmatch(d); m != nil && !strings.HasSuffix(m[1]+m[2], "[bot]") {
 		return true, "check on who opened it"

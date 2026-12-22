@@ -1,0 +1,11 @@
+on:
+  repository_dispatch:
+    types: [triage]
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "look at issue $ISSUE"
+        env:
+          ISSUE: ${{ github.event.client_payload.issue }}
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

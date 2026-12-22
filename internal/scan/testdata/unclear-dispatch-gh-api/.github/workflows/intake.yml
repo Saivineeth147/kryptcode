@@ -1,0 +1,13 @@
+on:
+  issues:
+    types: [opened]
+permissions:
+  actions: write
+  contents: write
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh api -X POST repos/${{ github.repository }}/actions/workflows/agent.yml/dispatches -f ref=main -f "inputs[issue]=${{ github.event.issue.number }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
