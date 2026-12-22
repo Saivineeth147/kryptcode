@@ -49,10 +49,10 @@ Update with `grok plugin marketplace update` and `grok plugin update kryptcode`.
 muse plugins marketplace add kryptcode https://github.com/Saivineeth147/kryptcode.git
 muse plugins install kryptcode@kryptcode
 muse plugins approve kryptcode
-kryptcode exec --agent muse -- muse
+kryptcode exec --agent muse -- muse --sandbox-network enabled
 ```
 
-`approve` lets the plugin run its hook and lets its skills run their one command each without asking. Muse hides the session's environment from hooks, so there is no start message: ask for the KryptCode status skill instead.
+`approve` lets the plugin run its hook and lets its skills run their one command each without asking. Muse hides the session's environment from hooks, so there is no start message: ask for the KryptCode status skill instead. `--sandbox-network enabled` is explained under [Muse Code](muse-code.md).
 
 Update with `muse plugins marketplace update kryptcode` and `muse plugins update kryptcode`, then approve again if Muse asks. Remove with `muse plugins remove kryptcode --delete-data` and `muse plugins marketplace remove kryptcode`.
 

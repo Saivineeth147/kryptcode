@@ -339,6 +339,9 @@ Next:
 
 // startCommand is the command that starts an agent through KryptCode.
 func startCommand(agent, bin string) string {
+	if bin == "muse" {
+		bin += " --sandbox-network enabled" // see museNetwork
+	}
 	return "kryptcode exec --agent " + agent + " -- " + bin
 }
 

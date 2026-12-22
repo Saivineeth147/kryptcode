@@ -4,8 +4,10 @@ description: "Run Muse Code through KryptCode."
 source: "docs/agents/muse-code.md"
 ---
 ```sh
-kryptcode exec --agent muse -- muse
+kryptcode exec --agent muse -- muse --sandbox-network enabled
 ```
+
+By default Muse's sandbox gives the commands it runs a proxy of its own, which goes straight to the internet. Muse's own requests then still go through KryptCode, but your rules and the audit log miss everything the commands send. The commands only have placeholders, so no real key leaves that way. `--sandbox-network enabled` sends commands through KryptCode; Muse then stops asking you about each new destination, and the rest of its sandbox stays on. `kryptcode exec` refuses to start Muse without a choice. To keep Muse's own check instead, pass `--sandbox-network proxy-only`.
 
 Muse Code reads `HTTPS_PROXY` and trusts the CA bundle in `SSL_CERT_FILE`, which `kryptcode exec` points at your system roots plus the KryptCode CA. Ask the [KryptCode plugin](/docs/agents/plugins) for its status skill to see that it worked.
 

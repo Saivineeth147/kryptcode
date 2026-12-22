@@ -66,6 +66,9 @@ var opaque = []string{"sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powers
 // background process, a note for the user, and an error when it would and
 // that cannot be prevented. env is the agent's environment.
 func ownProcess(argv, env []string) ([]string, string, error) {
+	if err := museNetwork(argv); err != nil {
+		return nil, "", err
+	}
 	for _, m := range sharedModes {
 		bin, i := program(argv[0]), 0
 		if slices.Contains(runners, bin) {
@@ -123,6 +126,30 @@ func (m sharedMode) apply(argv []string, i int, env []string) ([]string, string,
 		return argv, "", nil
 	}
 	return slices.Insert(slices.Clone(argv), i+1, m.off), note, nil
+}
+
+// museNetwork refuses to start Muse Code without a choice about its sandbox.
+// By default the sandbox gives commands a proxy of its own, which goes straight
+// to the internet: KryptCode's rules and log would miss everything they send.
+func museNetwork(argv []string) error {
+	isMuse := func(a string) bool { return program(a) == "muse" }
+	i := slices.IndexFunc(argv, isMuse)
+	if i < 0 || i > 0 && !slices.Contains(runners, program(argv[0])) {
+		return nil
+	}
+	args := argv[i+1:]
+	for n, a := range args {
+		if a == "--" {
+			break
+		}
+		if slices.Contains([]string{"--sandbox-network", "--disable-sandbox", "--yolo"}, a) || strings.HasPrefix(a, "--sandbox-network=") ||
+			n == 0 && slices.Contains([]string{"-h", "--help", "-V", "--version", "auth", "config", "export", "init", "login", "logout", "mcp", "model-profile", "plugins", "sandbox", "schema", "sessions", "skills", "trace", "usage", "voice"}, a) {
+			return nil
+		}
+	}
+	return errors.New("by default, the sandbox of Muse Code sends what commands do on the network past KryptCode. Choose one: " +
+		"muse --sandbox-network enabled (they go through KryptCode and its rules; Muse stops asking per destination) or " +
+		"muse --sandbox-network proxy-only (only Muse's own requests go through KryptCode)")
 }
 
 // knowsOff asks the agent whether it has the option. Only a clear no counts
