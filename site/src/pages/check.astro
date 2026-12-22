@@ -79,7 +79,7 @@ const LOCAL = 'kryptcode scan';
         <li>The rules run in your browser, as WebAssembly built from the same Go code as <code>kryptcode scan</code>. Nothing about the repository or the result is sent to kryptcode.com.</li>
         <li>The link to a result holds only the repository name and branch, after the <code>#</code>, which browsers do not send to any server.</li>
         <li>GitHub lets each network make 60 requests an hour without a sign-in, so about 20 checks an hour.</li>
-        <li>It can miss an agent that a workflow starts from inside a local action's code or a Python script, and work that a workflow hands to another repository or service, because those are not in the workflow files it reads. An agent workflow started by another workflow's dispatch is shown as unclear.</li>
+        <li>It can miss an agent that a workflow starts from inside a local action's code or a Python script, and work that a workflow hands to another repository or service, because those are not in the workflow files it reads. When a workflow outsiders can start dispatches another workflow in the same repository in a common way (gh workflow run, the dispatches API, github-script or repository-dispatch), the agent it starts is shown as unclear; dispatches written in other ways can be missed.</li>
         <li>It looks for AI agents in workflows only. For other workflow problems, use a general tool such as <a href="https://docs.zizmor.sh/">zizmor</a>.</li>
       </ul>
     </section>
