@@ -89,21 +89,34 @@ const actionAdvice = "run the agent through " + ActionRef + ", which runs the ag
 
 // Finding is one problem found in a workflow.
 type Finding struct {
-	Rule      string   `json:"rule"`
-	Severity  Severity `json:"severity"`
-	Path      string   `json:"path"`
-	Line      int      `json:"line"`
-	Job       string   `json:"job,omitempty"`
-	Step      string   `json:"step,omitempty"`
-	Agent     string   `json:"agent,omitempty"`
-	Via       string   `json:"via,omitempty"`
-	Title     string   `json:"title"`
-	Why       []string `json:"why,omitempty"`
-	Reaches   []string `json:"reaches,omitempty"`
-	Fix       string   `json:"fix"`
-	Kryptcode bool     `json:"-"`
-	where     `json:"-"`
+	Rule     string   `json:"rule"`
+	Severity Severity `json:"severity"`
+	Path     string   `json:"path"`
+	Line     int      `json:"line"`
+	Job      string   `json:"job,omitempty"`
+	Step     string   `json:"step,omitempty"`
+	Agent    string   `json:"agent,omitempty"`
+	Via      string   `json:"via,omitempty"`
+	Title    string   `json:"title"`
+	Why      []string `json:"why,omitempty"`
+	Reaches  []string `json:"reaches,omitempty"`
+	Fix      string   `json:"fix"`
+	// Certainty is "unclear" when the finding depends on something the
+	// files don't show, such as an environment's required reviewers or a
+	// repository variable; Unresolved says what. Unclear findings are
+	// shown apart and never fail the scan.
+	Certainty  string   `json:"certainty,omitempty"`
+	Unresolved []string `json:"unresolved,omitempty"`
+	Kryptcode  bool     `json:"-"`
+	where      `json:"-"`
 }
+
+// CertaintyUnclear marks a finding that needs a human check.
+const CertaintyUnclear = "unclear"
+
+// Unclear reports whether the finding depends on something the scan
+// could not see.
+func (f *Finding) Unclear() bool { return f.Certainty == CertaintyUnclear }
 
 func (f *Finding) fill() {
 	if f.Path == "" {

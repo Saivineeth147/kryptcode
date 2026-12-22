@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -30,15 +31,33 @@ type Result struct {
 	Generated []string  `json:"skipped_generated,omitempty"`
 }
 
+// Options change how a scan reads a repository. The zero value is fine.
+type Options struct {
+	// Repo is the repository's owner/name. It decides tests such as
+	// if: github.repository == 'owner/name', which copied workflows keep
+	// from the repository they came from. RepoWith reads it from the
+	// checkout's origin remote when it is empty; with no name, such a
+	// test is reported as unclear.
+	Repo string
+}
+
 // Repo scans a repository checkout: its .github/workflows directory,
 // local actions those workflows use, and agent settings files.
 func Repo(root string) (*Result, error) {
+	return RepoWith(root, Options{})
+}
+
+// RepoWith is Repo with options.
+func RepoWith(root string, o Options) (*Result, error) {
+	if o.Repo == "" {
+		o.Repo = originRepo(root)
+	}
 	st, err := os.Stat(root)
 	if err != nil {
 		return nil, err
 	}
 	if !st.IsDir() {
-		return Files(RootOf(root), []string{root})
+		return FilesWith(RootOf(root), []string{root}, o)
 	}
 	dir := filepath.Join(root, ".github", "workflows")
 	entries, err := os.ReadDir(dir)
@@ -53,7 +72,28 @@ func Repo(root string) (*Result, error) {
 		}
 	}
 	sort.Strings(files)
-	return Files(root, files)
+	return FilesWith(root, files, o)
+}
+
+var remoteRe = regexp.MustCompile(`(?m)^\s*url\s*=\s*\S*github\.com[:/]+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?\s*$`)
+
+// originRepo reads owner/name from .git/config's origin remote, or "".
+func originRepo(root string) string {
+	b, err := readLimited(filepath.Join(root, ".git", "config"))
+	if err != nil {
+		return ""
+	}
+	s := string(b)
+	if i := strings.Index(s, `[remote "origin"]`); i >= 0 {
+		s = s[i:]
+		if j := strings.Index(s[1:], "\n["); j >= 0 {
+			s = s[:j+1]
+		}
+		if m := remoteRe.FindStringSubmatch(s); m != nil {
+			return m[1]
+		}
+	}
+	return ""
 }
 
 // RootOf guesses the repository root for a single workflow file.
@@ -72,11 +112,16 @@ func RootOf(file string) string {
 // Files scans the given workflow files. root is used to find local
 // actions and reusable workflows and to print short paths.
 func Files(root string, files []string) (*Result, error) {
+	return FilesWith(root, files, Options{})
+}
+
+// FilesWith is Files with options.
+func FilesWith(root string, files []string, o Options) (*Result, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
 	}
-	a := &analyzer{root: absRoot}
+	a := &analyzer{root: absRoot, repo: o.Repo}
 	a.readFile = func(rel string) ([]byte, error) {
 		p, ok := a.inside(filepath.Join(absRoot, filepath.FromSlash(rel)))
 		if !ok {
@@ -94,6 +139,18 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 
 	var wfs []*workflow
 	byPath := map[string]*workflow{}
+	// A compiled lock file is skipped when its .md source is scanned;
+	// alone, it is read like any workflow, gates and all.
+	hasSource := map[string]bool{}
+	given := map[string]bool{}
+	for _, f := range files {
+		given[f] = true
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, ".lock.yml") && given[strings.TrimSuffix(f, ".lock.yml")+".md"] {
+			hasSource[f] = true
+		}
+	}
 	for _, f := range files {
 		rel := a.rel(f)
 		src, err := readWF(f)
@@ -113,7 +170,7 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 			}
 			w = wmd
 		} else {
-			if strings.HasSuffix(f, ".lock.yml") && isGeneratedLock(src) {
+			if strings.HasSuffix(f, ".lock.yml") && isGeneratedLock(src) && hasSource[f] {
 				res.Generated = append(res.Generated, rel)
 				continue
 			}
@@ -164,6 +221,8 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 			}
 		}
 	}
+
+	resolveWorkflowRuns(wfs)
 
 	hasAgent := false
 	for _, w := range wfs {
@@ -243,14 +302,103 @@ func readLimited(p string) ([]byte, error) {
 
 // isGeneratedLock spots compiled GitHub Agentic Workflows. Their .md
 // source is scanned instead: the compiler adds a firewall and a key proxy
-// that the lock file's agent command alone does not show.
+// that the lock file's agent command alone does not show. The marks sit
+// in the comment block at the top, whose first lines can be long.
 func isGeneratedLock(src []byte) bool {
 	head := src
-	if len(head) > 2048 {
-		head = head[:2048]
+	if len(head) > 64<<10 {
+		head = head[:64<<10]
 	}
-	h := string(head)
+	var top strings.Builder
+	for _, l := range strings.Split(string(head), "\n") {
+		t := strings.TrimSpace(l)
+		if t != "" && !strings.HasPrefix(t, "#") {
+			break
+		}
+		top.WriteString(t)
+		top.WriteString("\n")
+	}
+	h := top.String()
+	if strings.Contains(h, "# gh-aw-metadata:") {
+		return true
+	}
 	return strings.Contains(h, "gh-aw") && strings.Contains(strings.ToLower(h), "do not edit")
+}
+
+// resolveWorkflowRuns works out who can start the runs each workflow_run
+// trigger follows, from those workflows' own triggers. A run that follows
+// only pushes, schedules or manual runs can't be caused by an outsider. A
+// pull_request run from a fork does lead to a workflow_run with secrets.
+func resolveWorkflowRuns(wfs []*workflow) {
+	byName := map[string]*workflow{}
+	for _, w := range wfs {
+		if w.Agentic != nil {
+			continue
+		}
+		if w.Name != "" {
+			byName[w.Name] = w
+		}
+		byName[w.Path] = w
+		byName[filepath.Base(w.Path)] = w
+	}
+	var classOf func(w *workflow, depth int) (startClass, bool)
+	classOf = func(w *workflow, depth int) (startClass, bool) {
+		best, known := startTrusted, true
+		for _, t := range w.Triggers {
+			c := classify(t)
+			if t.Event == "workflow_run" {
+				if depth > 4 {
+					return startOutsider, false
+				}
+				c, known = startTrusted, true
+				for _, n := range t.Workflows {
+					up, ok := byName[n]
+					if !ok {
+						return startOutsider, false
+					}
+					uc, k := classOf(up, depth+1)
+					if !k {
+						return startOutsider, false
+					}
+					if uc == startForkPR {
+						uc = startOutsider // the follow-up run has secrets
+					}
+					if uc > c {
+						c = uc
+					}
+				}
+				if len(t.Workflows) == 0 {
+					return startOutsider, false
+				}
+			}
+			if c > best {
+				best = c
+			}
+		}
+		return best, known
+	}
+	for _, w := range wfs {
+		for i := range w.Triggers {
+			t := &w.Triggers[i]
+			if t.Event != "workflow_run" || len(t.Workflows) == 0 {
+				continue
+			}
+			var missing []string
+			for _, n := range t.Workflows {
+				if _, ok := byName[n]; !ok {
+					missing = append(missing, n)
+				}
+			}
+			if len(missing) > 0 {
+				t.UpstreamMissing = missing
+				continue
+			}
+			probe := &workflow{Triggers: []trigger{{Event: "workflow_run", Workflows: t.Workflows}}}
+			if c, ok := classOf(probe, 0); ok {
+				t.Upstream = &c
+			}
+		}
+	}
 }
 
 // rel turns a path into a slash path relative to the root.

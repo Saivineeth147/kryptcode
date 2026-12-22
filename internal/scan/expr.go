@@ -143,15 +143,21 @@ var (
 // shut if any part is shut, and a github.event_name test is decided for
 // the event, so each trigger is judged on the branches that apply to it.
 func evalGate(cond string, gateSteps map[string]bool, event string) (gateKind, string) {
+	return evalGateRepo(cond, gateSteps, event, "")
+}
+
+// evalGateRepo is evalGate for a repository whose owner/name is known
+// ("" when not), so a github.repository test can be decided.
+func evalGateRepo(cond string, gateSteps map[string]bool, event, repo string) (gateKind, string) {
 	c := strings.TrimSpace(cond)
 	if c == "" {
 		return gateOpen, ""
 	}
 	c = strings.TrimSuffix(strings.TrimPrefix(c, "${{"), "}}")
-	return evalExpr(strings.ToLower(c), gateSteps, strings.ToLower(event), 0)
+	return evalExpr(strings.ToLower(c), gateSteps, strings.ToLower(event), strings.ToLower(repo), 0)
 }
 
-func evalExpr(e string, gateSteps map[string]bool, event string, depth int) (gateKind, string) {
+func evalExpr(e string, gateSteps map[string]bool, event, repo string, depth int) (gateKind, string) {
 	e = stripParens(e)
 	if depth > 20 {
 		return gateOpen, ""
@@ -159,7 +165,7 @@ func evalExpr(e string, gateSteps map[string]bool, event string, depth int) (gat
 	if ors := splitTop(e, "||"); len(ors) > 1 {
 		why, live := "", 0
 		for _, o := range ors {
-			k, w := evalExpr(o, gateSteps, event, depth+1)
+			k, w := evalExpr(o, gateSteps, event, repo, depth+1)
 			switch k {
 			case gateNever:
 				continue
@@ -179,7 +185,7 @@ func evalExpr(e string, gateSteps map[string]bool, event string, depth int) (gat
 	if ands := splitTop(e, "&&"); len(ands) > 1 {
 		shut, why := false, ""
 		for _, a := range ands {
-			k, w := evalExpr(a, gateSteps, event, depth+1)
+			k, w := evalExpr(a, gateSteps, event, repo, depth+1)
 			if k == gateNever {
 				return gateNever, "does not run on " + event
 			}
@@ -205,6 +211,13 @@ func evalExpr(e string, gateSteps map[string]bool, event string, depth int) (gat
 			}
 			return gateOpen, ""
 		}
+	}
+	if m := repoEqRe.FindStringSubmatch(e); m != nil && repo != "" {
+		want := m[1] + m[2]
+		if strings.Contains(want, "/") && want != repo || !strings.Contains(want, "/") && !strings.HasPrefix(repo, want+"/") {
+			return gateNever, "runs only in " + want
+		}
+		return gateOpen, ""
 	}
 	if ok, w := gateTerm(e, gateSteps); ok && !strings.HasPrefix(e, "!(") {
 		return gateShut, w // "!(check)" lets everyone else in
@@ -235,11 +248,20 @@ var (
 	assocListRe      = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*[\w.]*author_association(\s*\|\|\s*[\w.]*author_association)*\s*\)`)
 	actorEqRe        = regexp.MustCompile(`(?i)(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user|issue\.user|review\.user)\.login)\s*==\s*'([^']+)'|'([^']+)'\s*==\s*(github\.(actor|triggering_actor)|github\.event\.sender\.login)`)
 	actorListRe      = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user)\.login)\s*\)`)
-	forkCheckRe      = regexp.MustCompile(`(?i)head\.repo\.full_name\s*==\s*github\.repository|github\.repository\s*==\s*[\w.]*head\.repo\.full_name|head\.repo\.fork\s*==\s*false|!\s*github\.event\.pull_request\.head\.repo\.fork`)
+	forkCheckRe      = regexp.MustCompile(`(?i)head_?\.?repo(sitory)?\.full_name\s*==\s*github\.repository|github\.repository\s*==\s*[\w.]*head_?\.?repo(sitory)?\.full_name|head\.repo\.fork\s*==\s*false|head_repository\.fork\s*==\s*false|!\s*github\.event\.(pull_request\.head\.repo|workflow_run\.head_repository)\.fork`)
 	eventNameRe      = regexp.MustCompile(`(?i)github\.event_name\s*==\s*'([a-z_]+)'`)
 	labelGateRe      = regexp.MustCompile(`(?i)github\.event\.label\.name\s*==|==\s*github\.event\.label\.name`)
 	ownerGateRe      = regexp.MustCompile(`(?i)github\.actor\s*==\s*github\.repository_owner|github\.repository_owner\s*==\s*github\.actor`)
 	stepOutputGateRe = regexp.MustCompile(`steps\.([\w-]+)\.outputs`)
+	// repoEqRe is a test that the run is in one repository or owner,
+	// which copied workflows keep from where they came from.
+	repoEqRe = regexp.MustCompile(`^github\.(?:repository|repository_owner)\s*==\s*'([^']+)'$|^'([^']+)'\s*==\s*github\.(?:repository|repository_owner)$`)
+	// runEventRe is a test on the event of the run a workflow_run follows.
+	runEventRe = regexp.MustCompile(`(?i)github\.event\.workflow_run\.event\s*==\s*'([a-z_]+)'|'([a-z_]+)'\s*==\s*github\.event\.workflow_run\.event`)
+	mergedRe   = regexp.MustCompile(`(?i)pull_request\.merged\s*(==\s*true)?\s*$|pull_request\.merged\s*==\s*true`)
+	// userIDRe is a check on one user by numeric id or login.
+	userIDRe     = regexp.MustCompile(`(?i)github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(?:id|login)\s*==\s*'?([^'\s)]+)'?|'?([^'\s(]+)'?\s*==\s*github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(?:id|login)`)
+	userIDListRe = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*github\.event\.(?:pull_request\.user|issue\.user|comment\.user|review\.user|sender)\.(?:id|login)\s*\)`)
 )
 
 func gateTerm(d string, gateSteps map[string]bool) (bool, string) {
@@ -263,6 +285,20 @@ func gateTerm(d string, gateSteps map[string]bool) (bool, string) {
 	}
 	if ownerGateRe.MatchString(d) {
 		return true, "check on who triggered it"
+	}
+	if m := userIDRe.FindStringSubmatch(d); m != nil && !strings.HasSuffix(m[1]+m[2], "[bot]") {
+		return true, "check on who opened it"
+	}
+	if m := userIDListRe.FindStringSubmatch(d); m != nil && !strings.Contains(m[1], "[bot]") {
+		return true, "check on who opened it"
+	}
+	if m := runEventRe.FindStringSubmatch(d); m != nil && !strings.Contains(d, "!=") {
+		if ev := m[1] + m[2]; classify(trigger{Event: ev}) == startTrusted && ev != "pull_request" {
+			return true, "runs only after a " + ev + " run"
+		}
+	}
+	if mergedRe.MatchString(d) && !strings.Contains(d, "!") && !strings.Contains(d, "false") {
+		return true, "runs only on merged pull requests, and merging needs write access"
 	}
 	// "github.event_name == 'push'" only lets trusted events through.
 	if m := eventNameRe.FindStringSubmatch(d); len(m) > 1 && classify(trigger{Event: m[1]}) == startTrusted && !strings.Contains(d, "!=") {

@@ -22,6 +22,12 @@ const memRoot = "/repo"
 // in .github/workflows; the other files are read when a workflow or
 // agent settings check asks for them.
 func Memory(files map[string][]byte) (*Result, error) {
+	return MemoryWith(files, Options{})
+}
+
+// MemoryWith is Memory with options; pass Options.Repo when the
+// repository's owner/name is known, as it can't be read from files.
+func MemoryWith(files map[string][]byte, o Options) (*Result, error) {
 	absRoot, err := filepath.Abs(memRoot)
 	if err != nil {
 		return nil, err
@@ -48,7 +54,7 @@ func Memory(files map[string][]byte) (*Result, error) {
 		}
 		return b, nil
 	}
-	a := &analyzer{root: absRoot, readFile: get}
+	a := &analyzer{root: absRoot, readFile: get, repo: o.Repo}
 	var wfs []string
 	for k := range clean {
 		if path.Dir(k) != ".github/workflows" {

@@ -1,0 +1,14 @@
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+  copilot-requests: write
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}
+    steps:
+      - run: |
+          sudo runuser -u agent -- env -i HOME=/home/agent PATH=/usr/bin ANTHROPIC_BASE_URL=http://127.0.0.1:9000 claude -p "label it"

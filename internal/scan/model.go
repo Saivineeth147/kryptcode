@@ -35,12 +35,17 @@ func (p permissions) write() (write, ok bool) {
 		return true, true
 	}
 	for k, v := range p.Scopes {
-		if v == "write" && k != "id-token" {
+		if v == "write" && !billingOnly[k] {
 			return true, true
 		}
 	}
 	return false, true
 }
+
+// billingOnly scopes change nothing in the repository: id-token is
+// counted apart as OIDC, and copilot-requests only lets the run use
+// Copilot on the account's bill.
+var billingOnly = map[string]bool{"id-token": true, "copilot-requests": true}
 
 // weakScopes can only post comments, labels and statuses.
 var weakScopes = map[string]bool{"issues": true, "pull-requests": true, "discussions": true, "statuses": true, "checks": true}
@@ -55,7 +60,7 @@ func (p permissions) strongWrite() bool {
 		return true
 	}
 	for k, v := range p.Scopes {
-		if v == "write" && k != "id-token" && !weakScopes[k] {
+		if v == "write" && !billingOnly[k] && !weakScopes[k] {
 			return true
 		}
 	}
@@ -68,7 +73,7 @@ func (p permissions) writeScopes() []string {
 	}
 	var out []string
 	for k, v := range p.Scopes {
-		if v == "write" && k != "id-token" {
+		if v == "write" && !billingOnly[k] {
 			out = append(out, k+": write")
 		}
 	}
@@ -80,6 +85,13 @@ type trigger struct {
 	Event string
 	Types []string // empty means the event's default types
 	Line  int
+	// Workflows are the names a workflow_run trigger follows.
+	Workflows []string
+	// Upstream, for workflow_run, is who can start the runs it follows,
+	// once those workflows are found in the repository.
+	Upstream *startClass
+	// UpstreamMissing names followed workflows not found here.
+	UpstreamMissing []string
 }
 
 type step struct {
@@ -297,6 +309,7 @@ func parseTriggers(n *yaml.Node) []trigger {
 		for _, kv := range mapPairs(n) {
 			t := trigger{Event: kv[0].Value, Line: kv[0].Line}
 			t.Types = strList(get(kv[1], "types"))
+			t.Workflows = strList(get(kv[1], "workflows"))
 			out = append(out, t)
 		}
 		return out
@@ -434,6 +447,32 @@ func parseAction(src []byte) ([]step, error) {
 	return parseSteps(get(runs, "steps")), nil
 }
 
+// agenticOnlyKeys are settings under on: in GitHub Agentic Workflows
+// that are not events.
+var agenticOnlyKeys = map[string]bool{
+	"roles": true, "bots": true, "skip-if-match": true, "skip-if-no-match": true,
+	"stop-after": true, "reaction": true, "manual-approval": true, "status-comment": true,
+	"skip-roles": true, "skip-bots": true, "forks": true, "lock-for-agent": true,
+}
+
+// agenticTriggers drops gh-aw settings from the triggers and turns a
+// command trigger into the comment events it compiles to.
+func agenticTriggers(ts []trigger) []trigger {
+	var out []trigger
+	for _, t := range ts {
+		switch {
+		case agenticOnlyKeys[t.Event]:
+		case t.Event == "command" || t.Event == "slash_command":
+			for _, e := range []string{"issues", "issue_comment", "pull_request_review_comment", "discussion_comment"} {
+				out = append(out, trigger{Event: e, Line: t.Line})
+			}
+		default:
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // parseAgenticMarkdown reads the YAML front matter of a GitHub Agentic
 // Workflows .md file. ok is false if the file has none or no "on".
 func parseAgenticMarkdown(path string, src []byte) (*workflow, bool, error) {
@@ -460,9 +499,11 @@ func parseAgenticMarkdown(path string, src []byte) (*workflow, bool, error) {
 		Lines: strings.Split(s, "\n"),
 	}
 	hasOn := false
+	var onNode *yaml.Node
 	for _, kv := range mapPairs(root) {
 		if kv[0].Value == "on" || kv[0].Value == "true" {
-			w.Triggers = parseTriggers(kv[1])
+			w.Triggers = agenticTriggers(parseTriggers(kv[1]))
+			onNode = kv[1]
 			hasOn = true
 		}
 	}
@@ -474,9 +515,12 @@ func parseAgenticMarkdown(path string, src []byte) (*workflow, bool, error) {
 		w.Triggers[i].Line++
 	}
 	a := &agenticFrontmatter{}
-	if r := get(root, "roles"); r != nil {
-		a.Roles = strList(r)
-		a.RolesLine = r.Line + 1
+	// roles sits at the top level in older files and under on: now.
+	for _, n := range []*yaml.Node{root, resolve(onNode)} {
+		if r := get(n, "roles"); r != nil {
+			a.Roles = strList(r)
+			a.RolesLine = r.Line + 1
+		}
 	}
 	if e := get(root, "engine"); e != nil {
 		if e.Kind == yaml.MappingNode {

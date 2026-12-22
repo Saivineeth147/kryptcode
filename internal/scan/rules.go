@@ -32,6 +32,9 @@ var maintainerTypes = map[string]bool{
 }
 
 func classify(t trigger) startClass {
+	if t.Event == "workflow_run" && t.Upstream != nil {
+		return *t.Upstream
+	}
 	switch t.Event {
 	case "issues", "discussion", "pull_request_target":
 		if len(t.Types) > 0 {
@@ -62,6 +65,22 @@ func untrustedText(event string) bool {
 		return true
 	}
 	return false
+}
+
+// untrustedTrigger is untrustedText for a trigger: a workflow_run that
+// follows only trusted runs carries no outsider text.
+func untrustedTrigger(t trigger) bool {
+	if t.Event == "workflow_run" && t.Upstream != nil && *t.Upstream == startTrusted {
+		return false
+	}
+	return untrustedText(t.Event)
+}
+
+// trustedRun reports whether a gate means the run never carries
+// outsiders' text: it doesn't run for the event, or only after a trusted
+// run such as a push.
+func trustedRun(why string) bool {
+	return strings.HasPrefix(why, "does not run") || strings.HasPrefix(why, "runs only after a ") || strings.HasPrefix(why, "runs only in ")
 }
 
 // prTriggers are events where "@dependabot recreate" or similar can make
@@ -120,11 +139,18 @@ var (
 
 // analyzer checks one repository.
 type analyzer struct {
+	repo     string // owner/name when known, for github.repository tests
 	root     string
 	findings []Finding
 	notes    []string
 	agents   int
 	readFile func(string) ([]byte, error)
+}
+
+// gateFor is gateFor with the repository's name, when known.
+func (a *analyzer) gateFor(cond string, gateSteps map[string]bool, event string) (bool, string) {
+	k, why := evalGateRepo(cond, gateSteps, event, a.repo)
+	return k != gateOpen, why
 }
 
 func (a *analyzer) add(f Finding) {
@@ -264,6 +290,20 @@ type reach struct {
 	OIDC       bool
 	CredFiles  []string
 	Kryptcode  bool
+	// Proxied secrets are used for the agent by a proxy it can't read,
+	// so a hijacked agent can spend them but not steal them.
+	Proxied []string
+}
+
+var excludeEnvRe = regexp.MustCompile(`--exclude-env[= ]+["']?([A-Za-z0-9_,\s]+?)["']?(?:\s+--|\s*\\?\n|$)`)
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 // sensitive is true when the agent can reach anything worth stealing.
@@ -297,13 +337,51 @@ func (r reach) list() []string {
 func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx context, perms permissions) reach {
 	var r reach
 	var texts []string
+	// Proxied inputs: codex-action hands its API key to a proxy, and the
+	// agent can't read it unless the safety strategy is read-only or
+	// unsafe (or the runner is Windows, where it can't drop privileges).
+	proxied := map[string]bool{}
+	if ag.Action != nil && ag.Action.Repo == "openai/codex-action" {
+		st := strings.ToLower(strings.TrimSpace(ag.Inputs["safety-strategy"].Text))
+		if (st == "" || st == "drop-sudo" || st == "unprivileged-user") && !strings.Contains(strings.ToLower(j.RunsOn), "windows") {
+			for k := range ag.Inputs {
+				if strings.Contains(k, "api-key") || k == "openai-api-key" {
+					proxied[k] = true
+				}
+			}
+		}
+	}
+	// gh-aw's firewall keeps the variables in --exclude-env out of the
+	// agent's container.
+	excluded := map[string]bool{}
+	if ag.CLI != nil {
+		for _, m := range excludeEnvRe.FindAllStringSubmatch(ag.Step.Run, -1) {
+			for _, n := range strings.Split(m[1], ",") {
+				excluded[strings.Trim(strings.TrimSpace(n), `"'`)] = true
+			}
+		}
+	}
+	var proxNames []string
 	for _, m := range []map[string]value{wf.Env, j.Env, ag.Step.Env} {
-		for _, v := range m {
+		for k, v := range m {
+			if ag.CLI != nil && ag.CLI.CleanEnv && !strings.Contains(ag.CLI.Prefix, k+"=") {
+				continue // env -i: only variables on the command line reach it
+			}
+			if excluded[k] {
+				n, _ := secretNames(v.Text)
+				proxNames = append(proxNames, n...)
+				continue
+			}
 			texts = append(texts, v.Text)
 		}
 	}
 	if ag.Action != nil {
-		for _, v := range ag.Step.With {
+		for k, v := range ag.Step.With {
+			if proxied[k] {
+				n, _ := secretNames(v.Text)
+				proxNames = append(proxNames, n...)
+				continue
+			}
 			texts = append(texts, v.Text)
 		}
 	}
@@ -357,10 +435,25 @@ func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx
 		}
 	}
 	r.Secrets = uniq(names)
-	// Agent actions take the workflow token by default, and a checkout
-	// that keeps its credentials leaves it in .git/config.
-	if ag.Action != nil || checkoutPersists {
+	// A model call with no tools can't read anything: the action uses
+	// the key and token itself, so they count as proxied.
+	if ag.Action != nil && !ag.Action.Tools {
+		proxNames = append(proxNames, r.Secrets...)
+		r.Secrets, r.AllSecrets, r.CredFiles = nil, false, nil
+	}
+	for _, n := range uniq(proxNames) {
+		if !contains(r.Secrets, n) {
+			r.Proxied = append(r.Proxied, n)
+		}
+	}
+	// Agent actions take the workflow token by default (codex-action
+	// doesn't pass it on), and a checkout that keeps its credentials
+	// leaves it in .git/config.
+	if ag.Action != nil && ag.Action.Repo != "openai/codex-action" && ag.Action.Tools || checkoutPersists {
 		r.Token = "GITHUB_TOKEN"
+	}
+	if ag.Action != nil && !ag.Action.Tools {
+		r.Token = "" // the action uses the token itself; the model can't
 	}
 	if r.Token != "" {
 		w, known := perms.write()
@@ -540,17 +633,17 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 	// jobGate judges the job's checks for one event: its own if:, the
 	// jobs it needs, and the calling job of a reusable workflow.
 	jobGate := func(event string) (bool, string) {
-		if ok, why := gateFor(j.If, gateSteps, event); ok {
+		if ok, why := a.gateFor(j.If, gateSteps, event); ok {
 			return true, why
 		}
-		if ok, why := neededGate(wf, j, map[string]bool{}, event); ok {
+		if ok, why := a.neededGate(wf, j, map[string]bool{}, event); ok {
 			return true, why
 		}
 		if ctx.CallerJob != nil && !runsRegardless(j.If) {
-			if ok, why := gateFor(ctx.CallerJob.If, nil, event); ok {
+			if ok, why := a.gateFor(ctx.CallerJob.If, nil, event); ok {
 				return true, why
 			}
-			return neededGate(ctx.CallerWF, ctx.CallerJob, map[string]bool{}, event)
+			return a.neededGate(ctx.CallerWF, ctx.CallerJob, map[string]bool{}, event)
 		}
 		return false, ""
 	}
@@ -593,7 +686,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			if ok, why := jobGate(event); ok {
 				return true, why
 			}
-			if ok, why := gateFor(s.If, gateSteps, event); ok {
+			if ok, why := a.gateFor(s.If, gateSteps, event); ok {
 				return true, why
 			}
 			if gateBefore[ag.Index] != "" {
@@ -613,7 +706,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			ok, why := gatedFor(t.Event)
 			// Fork pull requests run with no secrets and a read-only token;
 			// the self-hosted runner check covers the case where that is not enough.
-			if untrustedText(t.Event) && t.Event != "pull_request" && !strings.HasPrefix(why, "does not run") {
+			if untrustedTrigger(t) && t.Event != "pull_request" && !trustedRun(why) {
 				textEvents = append(textEvents, eventLabel(t))
 			}
 			if classify(t) == startOutsider && !ok {
@@ -622,7 +715,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			if classify(t) == startForkPR && !ok {
 				forkOpen = true
 			}
-			if ok && gateWhy == "" && untrustedText(t.Event) && !strings.HasPrefix(why, "does not run") {
+			if ok && gateWhy == "" && untrustedTrigger(t) && !trustedRun(why) {
 				gateWhy = why
 			}
 		}
@@ -643,7 +736,8 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 				fmt.Sprintf("whether it runs depends on what job %q outputs, which the scan cannot work out", dependsOn),
 			}
 			why = appendUnsafe(why, unsafe, inj)
-			add(Finding{Rule: RuleOutsiderStart, Severity: Medium, where: loc, Title: fmt.Sprintf("Outsiders may reach %s, depending on what job %q outputs, and it can reach %s", ag.Name, dependsOn, short(r.list())), Why: why, Reaches: r.list(), Fix: "Check who triggered the run in the job that decides (an author_association or actor check in its if:), or in this job's own if:. " + keepKeysOff, Kryptcode: r.Kryptcode})
+			un := append([]string{fmt.Sprintf("whether it runs depends on what job %q outputs", dependsOn)}, a.unresolved(wf, j, s, ctx)...)
+			add(Finding{Rule: RuleOutsiderStart, Severity: Medium, where: loc, Title: fmt.Sprintf("Outsiders may reach %s, depending on what job %q outputs, and it can reach %s", ag.Name, dependsOn, short(r.list())), Why: why, Reaches: r.list(), Fix: "Check who triggered the run in the job that decides (an author_association or actor check in its if:), or in this job's own if:. " + keepKeysOff, Certainty: CertaintyUnclear, Unresolved: un, Kryptcode: r.Kryptcode})
 			reported = true
 		}
 		// 1. Anyone can start an agent that holds secrets.
@@ -668,7 +762,11 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 				why = append(why, "nothing checks who triggered it (no author_association or actor check in if:)")
 			}
 			why = appendUnsafe(why, unsafe, inj)
-			add(Finding{Rule: RuleOutsiderStart, Severity: sev, where: loc, Title: title, Why: why, Reaches: r.list(), Fix: fixOutsider(ag, opened != "", outsiderEvents), Kryptcode: r.Kryptcode})
+			f := Finding{Rule: RuleOutsiderStart, Severity: sev, where: loc, Title: title, Why: why, Reaches: r.list(), Fix: fixOutsider(ag, opened != "", outsiderEvents), Kryptcode: r.Kryptcode}
+			if un := a.unresolved(wf, j, s, ctx); len(un) > 0 {
+				f.Certainty, f.Unresolved = CertaintyUnclear, un
+			}
+			add(f)
 			reported = true
 		}
 		// 2. Gated, but the agent reads text an outsider wrote.
@@ -885,14 +983,120 @@ var regardlessRe = regexp.MustCompile(`(?i)\b(always|failure|cancelled)\s*\(`)
 // needs was skipped or failed.
 func runsRegardless(cond string) bool { return regardlessRe.MatchString(cond) }
 
+// stillNeedsRe finds "needs.X.result != 'skipped'" and "needs.X.result ==
+// 'success'", which keep a job from running when X was skipped, even
+// next to always().
+var stillNeedsRe = regexp.MustCompile(`(?i)needs\s*\.\s*([\w-]+)\s*\.\s*result\s*(!=\s*'skipped'|==\s*'success')`)
+
+var varsRe = regexp.MustCompile(`(?i)\bvars\s*\.\s*([A-Za-z0-9_]+)`)
+
+// unresolved lists what in front of job j the files can't settle: an
+// environment that may require reviewers, a repository variable, a test
+// on the repository's name when the name isn't known, or a gate job that
+// runs a script the scan couldn't read.
+func (a *analyzer) unresolved(wf *workflow, j *job, s *step, ctx context) []string {
+	var out []string
+	conds := []string{j.If, s.If, callerIf(ctx)}
+	jobs := []*job{j}
+	if ctx.CallerJob != nil {
+		jobs = append(jobs, ctx.CallerJob)
+	}
+	// Needed jobs whose skip also skips this one.
+	seen := map[string]bool{}
+	var walk func(w *workflow, jj *job, depth int)
+	walk = func(w *workflow, jj *job, depth int) {
+		if w == nil || depth > 8 {
+			return
+		}
+		for _, n := range requiredNeeds(jj) {
+			if seen[n] {
+				continue
+			}
+			seen[n] = true
+			for _, d := range w.Jobs {
+				if d.ID == n {
+					conds = append(conds, d.If)
+					jobs = append(jobs, d)
+					walk(w, d, depth+1)
+				}
+			}
+		}
+	}
+	walk(wf, j, 0)
+	if ctx.CallerJob != nil {
+		walk(ctx.CallerWF, ctx.CallerJob, 0)
+	}
+	for _, jj := range jobs {
+		if jj.Environment != "" {
+			out = append(out, fmt.Sprintf("job %q uses environment %q; if that environment requires reviewers, outsiders can't start it alone, and its settings aren't in the files", jj.ID, jj.Environment))
+		}
+	}
+	for _, c := range conds {
+		for _, m := range varsRe.FindAllStringSubmatch(c, -1) {
+			out = append(out, fmt.Sprintf("it runs only when repository variable %s allows it, and its value isn't in the files", m[1]))
+		}
+		if a.repo == "" {
+			for _, t := range splitAll(c) {
+				if m := repoEqRe.FindStringSubmatch(strings.ToLower(t)); m != nil {
+					out = append(out, fmt.Sprintf("it runs only in %s, and the scan wasn't told this repository's name", m[1]+m[2]))
+				}
+			}
+		}
+	}
+	for _, jj := range jobs[1:] {
+		for i := range jj.Steps {
+			if a.scriptChecks(&jj.Steps[i]) == scriptUnknown {
+				out = append(out, fmt.Sprintf("job %q runs a script the scan couldn't read, and it may check who triggered the run", jj.ID))
+				break
+			}
+		}
+	}
+	return uniq(out)
+}
+
+// splitAll breaks a condition into its && and || terms.
+func splitAll(cond string) []string {
+	c := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(cond), "${{"), "}}")
+	var out []string
+	for _, o := range splitTop(stripParens(c), "||") {
+		for _, a := range splitTop(stripParens(o), "&&") {
+			out = append(out, stripParens(a))
+		}
+	}
+	return out
+}
+
+// requiredNeeds lists the needed jobs whose skip also skips j.
+func requiredNeeds(j *job) []string {
+	if !runsRegardless(j.If) {
+		return j.Needs
+	}
+	// With always(), only an explicit result test on every || branch
+	// keeps the job tied to a needed job.
+	var out []string
+	for _, br := range splitTop(stripParens(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(j.If), "${{"), "}}")), "||") {
+		ms := stillNeedsRe.FindAllStringSubmatch(br, -1)
+		if len(ms) == 0 {
+			return nil
+		}
+		if out == nil {
+			for _, m := range ms {
+				out = append(out, m[1])
+			}
+		}
+	}
+	return out
+}
+
 // neededGate looks for a check on who triggered the run in the jobs j
 // needs, directly or through their own needs. A skipped needed job skips
-// j too, unless j's if: uses always(), failure() or cancelled().
-func neededGate(wf *workflow, j *job, seen map[string]bool, event string) (bool, string) {
-	if wf == nil || runsRegardless(j.If) {
+// j too, unless j's if: uses always(), failure() or cancelled() without
+// also testing that job's result.
+func (a *analyzer) neededGate(wf *workflow, j *job, seen map[string]bool, event string) (bool, string) {
+	if wf == nil {
 		return false, ""
 	}
-	for _, n := range j.Needs {
+	for _, n := range requiredNeeds(j) {
 		if seen[n] {
 			continue
 		}
@@ -901,16 +1105,16 @@ func neededGate(wf *workflow, j *job, seen map[string]bool, event string) (bool,
 			if dep.ID != n {
 				continue
 			}
-			if ok, why := gateFor(dep.If, nil, event); ok {
+			if ok, why := a.gateFor(dep.If, nil, event); ok {
 				return true, why + " in job " + strconv.Quote(dep.ID)
 			}
-			if checksPermission(dep, false) {
+			if a.checksPermission(dep, false) {
 				return true, "permission check in job " + strconv.Quote(dep.ID)
 			}
-			if strings.Contains(strings.ReplaceAll(j.If, " ", ""), "needs."+dep.ID+".outputs") && checksPermission(dep, true) {
+			if strings.Contains(strings.ReplaceAll(j.If, " ", ""), "needs."+dep.ID+".outputs") && a.checksPermission(dep, true) {
 				return true, "permission check in job " + strconv.Quote(dep.ID)
 			}
-			if ok, why := neededGate(wf, dep, seen, event); ok {
+			if ok, why := a.neededGate(wf, dep, seen, event); ok {
 				return true, why
 			}
 		}
@@ -918,12 +1122,25 @@ func neededGate(wf *workflow, j *job, seen map[string]bool, event string) (bool,
 	return false, ""
 }
 
+var (
+	// scriptPermRe finds a permission lookup in JavaScript or Python.
+	scriptPermRe = regexp.MustCompile(`getCollaboratorPermissionLevel|checkCollaborator|collaborators/[^\s/]*/permission|/permission\b|getMembershipForUserInOrg|checkMembershipForUser|teams/[^\s]+/memberships/`)
+	// scriptFileRe finds a repository script run by a step.
+	scriptFileRe = regexp.MustCompile(`(?:^|\s)(?:node|python3?|bash|sh|tsx|ts-node|deno run|bun)\s+(?:[\w-]+\s+)*?\.?/?((?:\.github|scripts|tools)/[\w./-]+\.(?:js|mjs|cjs|ts|py|sh))`)
+	requireRe    = regexp.MustCompile(`require\(\s*['"]\$\{\{\s*github\.workspace\s*\}\}/([^'"]+)['"]\s*\)|require\(\s*['"]\./([^'"]+)['"]\s*\)`)
+)
+
 // checksPermission reports whether a job has a step that stops the job
 // when the user lacks permission, or, with outputs, one that reports it.
-func checksPermission(j *job, outputs bool) bool {
+// gh-aw's pre_activation membership check counts unless its roles are
+// "all", and so does a permission lookup in a script the step runs.
+func (a *analyzer) checksPermission(j *job, outputs bool) bool {
 	for i := range j.Steps {
 		s := &j.Steps[i]
 		if s.Run != "" && permAPIRe.MatchString(s.Run) && (outputs || permStopRe.MatchString(s.Run)) {
+			return true
+		}
+		if roles, ok := s.Env["GH_AW_REQUIRED_ROLES"]; ok && outputs && !listHas(strings.ToLower(roles.Text), "all") && strings.TrimSpace(roles.Text) != "" {
 			return true
 		}
 		if outputs {
@@ -932,9 +1149,64 @@ func checksPermission(j *job, outputs bool) bool {
 					return true
 				}
 			}
+			if a.scriptChecks(s) == scriptYes {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+type scriptVerdict int
+
+const (
+	scriptNone    scriptVerdict = iota // no script
+	scriptYes                          // the script looks up the user's permission
+	scriptNo                           // a script we read, with no such lookup
+	scriptUnknown                      // a script we could not read
+)
+
+// scriptChecks reads the code a step runs (inline github-script or a
+// repository file) and looks for a permission lookup.
+func (a *analyzer) scriptChecks(s *step) scriptVerdict {
+	var code []string
+	var files []string
+	if matchRepo(s.Uses, "actions/github-script") {
+		code = append(code, s.With["script"].Text)
+		for _, m := range requireRe.FindAllStringSubmatch(s.With["script"].Text, -1) {
+			files = append(files, m[1]+m[2])
+		}
+	}
+	for _, m := range scriptFileRe.FindAllStringSubmatch(s.Run, -1) {
+		files = append(files, m[1])
+	}
+	if len(code) == 0 && len(files) == 0 {
+		return scriptNone
+	}
+	for _, c := range code {
+		if scriptPermRe.MatchString(c) {
+			return scriptYes
+		}
+	}
+	unknown := false
+	for _, f := range files {
+		if a.readFile == nil {
+			unknown = true
+			continue
+		}
+		b, err := a.readFile(strings.TrimPrefix(f, "./"))
+		if err != nil {
+			unknown = true
+			continue
+		}
+		if scriptPermRe.Match(b) {
+			return scriptYes
+		}
+	}
+	if unknown {
+		return scriptUnknown
+	}
+	return scriptNo
 }
 
 func hasEvent(ts []trigger, events ...string) bool {
