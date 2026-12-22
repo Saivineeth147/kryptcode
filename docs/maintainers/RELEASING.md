@@ -4,7 +4,7 @@ Releases are cut from `main` by pushing a signed-off version tag. The release wo
 
 When the agent plugin needs a command that is new in this release, `main` moves last, because agents install the plugin from `main`: tag the release branch, publish the release, then fast-forward `main` to the tag. Otherwise everyone who installs in between gets a plugin that fails. The version in `plugins/kryptcode/.claude-plugin/plugin.json` must match the tag.
 
-`plugins/kryptcode-directory` is the edition for plugin directories. It is not in our marketplace file. Raise its version with every change to that folder, or people who have it get no update. Its skills must start with the full plugin's text; `go test ./cmd/kryptcode` checks that.
+`plugins/kryptcode-directory` is the edition for plugin directories. It is not in our marketplace file. Raise its version with every change to that folder, or people who have it get no update. Its skills repeat the full plugin's lines, except those listed in `cmd/kryptcode/plugin_test.go`, and hold no links and no setup steps; `go test ./cmd/kryptcode` checks that.
 
 1. Make sure `main` is green and `make check` passes locally.
 2. Move the "Unreleased" items in `CHANGELOG.md` under the new version with today's date. Commit with sign-off.

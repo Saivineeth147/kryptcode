@@ -6,7 +6,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Added
 
-- A directory edition of the plugin (`plugins/kryptcode-directory`), for plugin directories that take no hooks: the same skills without the check at the start of a session. Installing from this repository still gives the full plugin.
+- A directory edition of the plugin (`plugins/kryptcode-directory`), for plugin directories that take no hooks: the status, refusals and scan skills, without the check at the start of a session. Installing from this repository still gives the full plugin.
 
 ## [0.4.0] - 2026-12-22
 

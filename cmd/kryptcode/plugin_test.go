@@ -13,35 +13,43 @@ import (
 	"testing"
 )
 
-// The directory edition of the plugin goes to directories that take no hooks
-// and no commands allowed in advance. Its skills are the full plugin's, plus
-// what is different there, so a fix in one must reach the other.
+// The directory edition of the plugin goes to directories that take no hooks,
+// no commands allowed in advance and no plugin that has people set up or
+// install something. Its skills are the full plugin's, except the lines
+// listed here, so a fix in one must reach the other.
 func TestDirectoryEditionMatchesThePlugin(t *testing.T) {
 	const full, dir = "../../plugins/kryptcode", "../../plugins/kryptcode-directory"
-	want := []string{".claude-plugin/plugin.json", "README.md", "icon.png"}
-	skills, err := os.ReadDir(filepath.Join(full, "skills"))
-	if err != nil {
-		t.Fatal(err)
+	const missing = "If `kryptcode` is not found, "
+	reworded := map[string][]string{ // how the full plugin's lines start
+		"refusals": {"description: ", "- A refusal is the user's own rule", missing},
+		"scan":     {"description: ", missing},
+		"status":   {"description: ", "If your shell runs in a sandbox", missing},
 	}
-	for _, s := range skills {
-		rel := "skills/" + s.Name() + "/SKILL.md"
+	want := []string{".claude-plugin/icon.png", ".claude-plugin/plugin.json", "README.md"}
+	for name, starts := range reworded {
+		rel := "skills/" + name + "/SKILL.md"
 		want = append(want, rel)
 		a, b := readText(t, full, rel), readText(t, dir, rel)
-		if strings.Contains(b, "allowed-tools") {
-			t.Errorf("%s allows a command in advance", rel)
-		}
-		var shared []string
-		for _, line := range strings.SplitAfter(a, "\n") {
-			if !strings.HasPrefix(line, "allowed-tools:") {
-				shared = append(shared, line)
+		for _, bad := range []string{"allowed-tools", "://", "kryptcode init", "kryptcode exec"} {
+			if strings.Contains(b, bad) {
+				t.Errorf("%s has %q", rel, bad)
 			}
 		}
-		if !strings.HasPrefix(b, strings.Join(shared, "")) {
-			t.Errorf("%s does not start with the full plugin's text", rel)
+		has := strings.Split(b, "\n")
+		for _, line := range strings.Split(a, "\n") {
+			i := slices.IndexFunc(starts, func(p string) bool { return strings.HasPrefix(line, p) })
+			if i >= 0 {
+				starts = slices.Delete(starts, i, i+1)
+			} else if !strings.HasPrefix(line, "allowed-tools:") && !slices.Contains(has, line) {
+				t.Errorf("%s lacks the full plugin's line %q", rel, line)
+			}
+		}
+		if len(starts) > 0 {
+			t.Errorf("the full plugin's %s has no line that starts with %q", rel, starts)
 		}
 	}
 	var got []string
-	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
