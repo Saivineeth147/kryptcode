@@ -114,7 +114,7 @@ func TestOwnProcessOldCodex(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in for Codex is a shell script")
 	}
-	dir, err := os.MkdirTemp("", "kc") // t.TempDir can be too long for a socket's path
+	dir, err := os.MkdirTemp("/tmp", "kc") // t.TempDir is too long for a socket's path on macOS
 	if err != nil {
 		t.Fatal(err)
 	}

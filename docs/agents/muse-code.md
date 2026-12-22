@@ -1,0 +1,20 @@
+# Muse Code
+
+```sh
+kryptcode exec --agent muse -- muse
+```
+
+Muse Code reads `HTTPS_PROXY` and trusts the CA bundle in `SSL_CERT_FILE`, which `kryptcode exec` points at your system roots plus the KryptCode CA. Ask the [KryptCode plugin](plugins.md) for its status skill to see that it worked.
+
+If your config is from before KryptCode 0.4.0, add the agent: run `kryptcode init` again, which writes `agents/muse.token` and leaves your config as it is, then add this under `agents:`, allow `api.meta.ai` under `rules:` and restart `kryptcode run`:
+
+```yaml
+  - name: muse
+    token_file: agents/muse.token
+```
+
+Notes:
+
+- Muse needs `api.meta.ai`, also when your model comes from somewhere else. The starter config allows it.
+- To keep your Meta key out of Muse, give KryptCode a secret with `from_env: META_API_KEY`, `hosts: [api.meta.ai]` and `export_as: [META_API_KEY]`. Muse prefers that variable over a browser sign-in.
+- Checked with Muse Code 1.5.1 and a custom model endpoint. A Meta account or key through KryptCode has not been checked.

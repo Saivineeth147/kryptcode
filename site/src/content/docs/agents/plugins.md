@@ -46,9 +46,34 @@ kryptcode exec --agent grok -- grok
 
 Update with `grok plugin marketplace update` and `grok plugin update kryptcode`. Remove with `grok plugin uninstall kryptcode` and `grok plugin marketplace remove kryptcode`. Grok keeps the name under `[plugins]` in `config.toml` and a copy in its marketplace cache; neither is loaded.
 
+## Muse Code
+
+```sh
+muse plugins marketplace add kryptcode https://github.com/Saivineeth147/kryptcode.git
+muse plugins install kryptcode@kryptcode
+muse plugins approve kryptcode
+kryptcode exec --agent muse -- muse
+```
+
+`approve` lets the plugin run its hook and lets its skills run their one command each without asking. Muse hides the session's environment from hooks, so there is no start message: ask for the KryptCode status skill instead.
+
+Update with `muse plugins marketplace update kryptcode` and `muse plugins update kryptcode`, then approve again if Muse asks. Remove with `muse plugins remove kryptcode --delete-data` and `muse plugins marketplace remove kryptcode`.
+
+## GitHub Copilot CLI
+
+```sh
+copilot plugin marketplace add Saivineeth147/kryptcode
+copilot plugin install kryptcode@kryptcode
+kryptcode exec --agent copilot -- copilot
+```
+
+Copilot shows no start message. The plugin tells the model instead, and asks it to tell you when the session is not protected. To check for yourself, ask for `/kryptcode:status`.
+
+Update with `copilot plugin marketplace update kryptcode` and `copilot plugin update kryptcode@kryptcode`. Remove with `copilot plugin uninstall kryptcode@kryptcode` and `copilot plugin marketplace remove kryptcode`.
+
 ## What it does
 
-When a session starts, it shows one line (in Grok, only when something is wrong): on, not protecting this session, not answering, or could not be confirmed. If a variable looks like it still holds a real key, the line names the variable, never the value.
+When a session starts, it shows one line (in Grok only when something is wrong; in Muse and Copilot not at all, see above): on, not protecting this session, not answering, or could not be confirmed. If a variable looks like it still holds a real key, the line names the variable, never the value.
 
 | Skill | What it runs |
 |---|---|
