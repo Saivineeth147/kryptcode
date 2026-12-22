@@ -512,18 +512,17 @@ const LOCAL = 'kryptcode scan';
     const h = readHash(location.hash);
     if (!h) return;
     input.value = h.input;
-    if (h.ref) {
-      refInput.value = h.ref;
-      branch.open = true;
-    }
-    run(h.input, h.ref);
+    refInput.value = h.ref || '';
+    if (h.ref) branch.open = true;
+    run(h.input, h.ref || '');
   }
   window.addEventListener('hashchange', fromHash);
   fromHash();
 </script>
 
 <style>
-  .checker { display: grid; gap: 22px; }
+  .checker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .checker > * { min-width: 0; }
   .ck-form { padding: 22px; }
   .ck-form label { display: block; font-weight: 600; margin-bottom: 8px; }
   .ck-row { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -561,7 +560,7 @@ const LOCAL = 'kryptcode scan';
   .ck-rule { font-size: 14px; color: var(--accent); }
   .ck-more { margin-bottom: 18px; }
   .ck-more summary { cursor: pointer; color: var(--text-2); margin-bottom: 12px; }
-  .ck-checked { padding: 18px 20px; font-size: 15px; color: var(--text-2); }
+  .ck-checked { padding: 18px 20px; font-size: 15px; color: var(--text-2); overflow-wrap: anywhere; }
   .ck-checked h3 { font-size: 17px; color: var(--text); margin-bottom: 8px; }
   .ck-checked ul { margin: 0 0 8px; padding-left: 20px; }
   .ck-checked summary { cursor: pointer; }
