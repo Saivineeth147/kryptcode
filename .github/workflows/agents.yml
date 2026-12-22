@@ -104,7 +104,7 @@ jobs:
           # the plugin checks run with a space in the lab's path
           if [ "$RUNNER_OS" = Windows ]; then
             case "${{ inputs.agents }}" in
-              muse) u=https://dev.meta.ai/install.ps1 ;; grok2) u=https://x.ai/cli/unified/install.ps1 ;; *) u= ;;
+              muse*) u=https://dev.meta.ai/install.ps1 ;; grok2) u=https://x.ai/cli/unified/install.ps1 ;; *) u= ;;
             esac
             if [ -n "$u" ]; then
               curl -fsSL "$u" -o "$RUN/inst.ps1"; cat "$RUN/inst.ps1"; echo "=== run"
@@ -113,6 +113,7 @@ jobs:
               name=muse; [ "${{ inputs.agents }}" = grok2 ] && name=grok
               d=$(dirname "$(grep -E "/$name\.(exe|cmd)$" "$RUN/found.txt" | head -1)"); echo "dir: $d"; [ -e "$d/$name.exe" ] || { cat "$d/$name.cmd"; printf '#!/bin/sh\nexec "%s.cmd" "$@"\n' "$d/$name" > "$d/$name"; }  # Git Bash does not find a .cmd by itself
               PATH="$d:$PATH"; export PATH; "$name" --version; "$name" plugins --help 2>&1 | head -5
+              if [ "${{ inputs.agents }}" = muse-try ]; then bash test/agents/muse-try.sh; exit; fi
               bash test/agents/run-plugins.sh "${name}"; exit
             fi
           fi
@@ -129,7 +130,7 @@ jobs:
         if: always() && inputs.agents != 'explore' 
         run: |
           cd "$RUN/plug" 2>/dev/null || exit 0
-          for f in *.msg *.txt; do echo "=== $f"; cut -c1-300 "$f" | tail -25; done
+          for f in *.msg *.txt *.stderr; do echo "=== $f"; cut -c1-300 "$f" | tail -25; done
 
       - name: Results
         if: always() && inputs.agents != 'explore' 
