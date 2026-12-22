@@ -1,0 +1,25 @@
+# Sends a dispatch to build.yml only, with expressions and template
+# strings in its inputs: the agent workflow is never started.
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  kick:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const channel = 'stable'
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'build.yml',
+              ref: 'main',
+              inputs: {
+                commit: '${{ github.event.issue.number }}',
+                note: `channel ${channel}`,
+              },
+            })

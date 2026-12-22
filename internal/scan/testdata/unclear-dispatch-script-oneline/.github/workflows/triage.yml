@@ -1,0 +1,14 @@
+on:
+  issues:
+    types: [opened]
+jobs:
+  kick:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({owner: context.repo.owner, repo: context.repo.repo, workflow_id: "agent.yml", ref: "main", inputs: {}})

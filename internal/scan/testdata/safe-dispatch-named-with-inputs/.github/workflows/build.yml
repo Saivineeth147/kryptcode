@@ -1,0 +1,10 @@
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        type: string
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make build

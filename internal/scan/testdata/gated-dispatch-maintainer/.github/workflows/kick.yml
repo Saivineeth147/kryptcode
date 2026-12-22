@@ -1,0 +1,13 @@
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  kick:
+    if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run agent.yml
+        env:
+          GH_TOKEN: ${{ github.token }}

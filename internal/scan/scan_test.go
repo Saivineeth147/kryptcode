@@ -97,14 +97,32 @@ var fixtures = map[string][]string{
 	"safe-repo-dispatch-other-type": nil,
 	"bad-sudo-keep-env":             {"outsider-starts-agent critical"}, // F-64: sudo -E keeps the secrets
 	"gated-owner-only":              {"agent-reads-outsider-text high"}, // F-67: only the owner
-	"safe-agentic":                  nil,
-	"safe-fork-pr":                  nil,
-	"safe-gated-author":             nil,
-	"safe-ignored":                  nil,
-	"safe-kryptcode":                nil,
-	"safe-not-agents":               nil,
-	"safe-reusable-no-caller":       nil,
-	"safe-trusted-triggers":         {"agent-unrestricted info"},
+	// F-63: more ways to send a dispatch.
+	"unclear-dispatch-script-oneline":  {"outsider-starts-agent high unclear"},
+	"unclear-dispatch-spread-repo":     {"outsider-starts-agent high unclear"},
+	"unclear-dispatch-octokit-request": {"outsider-starts-agent high unclear"},
+	"unclear-dispatch-curl-expr":       {"outsider-starts-agent high unclear"},
+	"unclear-dispatch-numeric-id":      {"outsider-starts-agent high unclear"}, // any listener
+	"unclear-dispatch-script-file":     {"outsider-starts-agent high unclear"}, // type set at run time
+	"unclear-repo-dispatch-oneline":    {"outsider-starts-agent high unclear"},
+	"unclear-slash-command-anyone":     {"outsider-starts-agent high unclear"},
+	"gated-slash-command-writers":      nil, // dispatches for writers only
+	"gated-event-name-check":           nil, // names the event, sends nothing
+	"safe-dispatch-named-with-inputs":  nil, // starts build.yml only
+	"gated-dispatch-maintainer":        nil, // only writers start the dispatch
+	// F-69: the issue or PR author gates only events where they act.
+	"bad-issue-author-on-comment":     {"outsider-starts-agent critical"},
+	"bad-pr-author-on-review-comment": {"outsider-starts-agent critical"},
+	"bad-issue-assoc-on-comment":      {"outsider-starts-agent critical"},
+	"gated-issue-author-on-issues":    {"agent-unrestricted info"},
+	"safe-agentic":                    nil,
+	"safe-fork-pr":                    nil,
+	"safe-gated-author":               nil,
+	"safe-ignored":                    nil,
+	"safe-kryptcode":                  nil,
+	"safe-not-agents":                 nil,
+	"safe-reusable-no-caller":         nil,
+	"safe-trusted-triggers":           {"agent-unrestricted info"},
 }
 
 func TestFixtures(t *testing.T) {

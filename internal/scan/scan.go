@@ -443,13 +443,13 @@ var (
 	wfDispatchURLRe = regexp.MustCompile(`repos/(\$\{\{[^}]*\}\}|\$\{?GITHUB_REPOSITORY\}?|[^/\s"']+/[^/\s"']+)/actions/workflows/([^/\s"']+)/dispatches`)
 	// repoDispatchURLRe is the REST path for a repository_dispatch.
 	repoDispatchURLRe = regexp.MustCompile(`repos/(\$\{\{[^}]*\}\}|\$\{?GITHUB_REPOSITORY\}?|[^/\s"']+/[^/\s"']+)/dispatches\b`)
-	eventTypeRe       = regexp.MustCompile(`event_type["']?\s*[:=]\s*\\?["']?([\w.:/-]+)`)
-	dispatchJSRe      = regexp.MustCompile(`createWorkflowDispatch\s*\(\s*\{([^}]*)\}`)
-	dispatchEventJSRe = regexp.MustCompile(`createDispatchEvent\s*\(\s*\{([^}]*)\}`)
-	jsWorkflowIDRe    = regexp.MustCompile(`workflow_id\s*:\s*['"\x60]([^'"\x60]+)['"\x60]`)
-	jsEventTypeRe     = regexp.MustCompile(`event_type\s*:\s*['"\x60]([^'"\x60]+)['"\x60]`)
-	jsRepoRe          = regexp.MustCompile(`repo\s*:\s*['"]([^'"]+)['"]`)
-	jsOwnerRe         = regexp.MustCompile(`owner\s*:\s*['"]([^'"]+)['"]`)
+	// A value after ":" counts only when quoted, so a JS variable
+	// (event_type: process.env.KIND) reads as unknown.
+	eventTypeRe    = regexp.MustCompile(`event_type["']?\s*(?:=\s*\\?["']?([\w.:/-]+)|:\s*\\?["']([\w.:/-]+))`)
+	jsWorkflowIDRe = regexp.MustCompile(`workflow_id\s*:\s*['"\x60]([^'"\x60]+)['"\x60]`)
+	jsEventTypeRe  = regexp.MustCompile(`event_type\s*:\s*['"\x60]([^'"\x60]+)['"\x60]`)
+	jsRepoRe       = regexp.MustCompile(`\brepo\s*:\s*['"]([^'"]+)['"]`)
+	jsOwnerRe      = regexp.MustCompile(`\bowner\s*:\s*['"]([^'"]+)['"]`)
 )
 
 // dispatchTarget is one dispatch found in a step: a workflow by name or
@@ -466,18 +466,34 @@ type dispatchTarget struct {
 // createWorkflowDispatch and createDispatchEvent in actions/github-script,
 // and repository-dispatch actions. A dispatch to another repository is
 // left out; one that may be to this one is kept.
-func (a *analyzer) stepDispatches(st *step) []dispatchTarget {
+func (a *analyzer) stepDispatches(st *step) ([]dispatchTarget, int) {
 	var out []dispatchTarget
+	other := 0 // dispatches read as going to another repository
+	// Text the step runs: its script, github-script code, and the
+	// repository scripts it starts.
+	var blobs []string
 	if run := stripShellComments(st.Run); run != "" {
-		for _, line := range strings.Split(strings.ReplaceAll(run, "\\\n", " "), "\n") {
+		blobs = append(blobs, strings.ReplaceAll(run, "\\\n", " "))
+	}
+	isScript := matchRepo(st.Uses, "actions/github-script")
+	if isScript {
+		blobs = append(blobs, st.With["script"].Text)
+	}
+	blobs = append(blobs, a.stepScriptFiles(st)...)
+	for _, b := range blobs {
+		for _, line := range strings.Split(b, "\n") {
 			if m := ghRunRe.FindStringSubmatch(line); m != nil {
 				if r := ghRepoFlagRe.FindStringSubmatch(line); r == nil || a.maybeSameRepo(r[1]) {
 					out = append(out, dispatchTarget{Event: "workflow_dispatch", Workflow: readable(m[1])})
+				} else {
+					other++
 				}
 			}
 			for _, m := range wfDispatchURLRe.FindAllStringSubmatch(line, -1) {
 				if a.maybeSameRepo(m[1]) {
 					out = append(out, dispatchTarget{Event: "workflow_dispatch", Workflow: readable(m[2])})
+				} else {
+					other++
 				}
 			}
 			if strings.Contains(line, "/actions/workflows/") {
@@ -486,32 +502,33 @@ func (a *analyzer) stepDispatches(st *step) []dispatchTarget {
 			for _, m := range repoDispatchURLRe.FindAllStringSubmatch(line, -1) {
 				if a.maybeSameRepo(m[1]) {
 					t := ""
-					if e := eventTypeRe.FindStringSubmatch(run); e != nil {
-						t = readable(e[1])
+					if e := eventTypeRe.FindStringSubmatch(b); e != nil {
+						t = readable(e[1] + e[2])
 					}
 					out = append(out, dispatchTarget{Event: "repository_dispatch", Type: t})
+				} else {
+					other++
 				}
 			}
 		}
-	}
-	if matchRepo(st.Uses, "actions/github-script") {
-		code := st.With["script"].Text
-		for _, m := range dispatchJSRe.FindAllStringSubmatch(code, -1) {
-			if !a.jsSameRepo(m[1]) {
+		for _, arg := range jsCallArgs(b, "createWorkflowDispatch") {
+			if !a.jsSameRepo(arg) {
+				other++
 				continue
 			}
 			wf := ""
-			if w := jsWorkflowIDRe.FindStringSubmatch(m[1]); w != nil {
+			if w := jsWorkflowIDRe.FindStringSubmatch(arg); w != nil {
 				wf = readable(w[1])
 			}
 			out = append(out, dispatchTarget{Event: "workflow_dispatch", Workflow: wf})
 		}
-		for _, m := range dispatchEventJSRe.FindAllStringSubmatch(code, -1) {
-			if !a.jsSameRepo(m[1]) {
+		for _, arg := range jsCallArgs(b, "createDispatchEvent") {
+			if !a.jsSameRepo(arg) {
+				other++
 				continue
 			}
 			t := ""
-			if e := jsEventTypeRe.FindStringSubmatch(m[1]); e != nil {
+			if e := jsEventTypeRe.FindStringSubmatch(arg); e != nil {
 				t = readable(e[1])
 			}
 			out = append(out, dispatchTarget{Event: "repository_dispatch", Type: t})
@@ -522,16 +539,120 @@ func (a *analyzer) stepDispatches(st *step) []dispatchTarget {
 			continue
 		}
 		if r := strings.TrimSpace(st.With["repository"].Text); r != "" && !a.maybeSameRepo(r) {
+			other++
 			continue
 		}
 		out = append(out, dispatchTarget{Event: "repository_dispatch", Type: readable(st.With["event-type"].Text)})
 	}
-	if matchRepo(st.Uses, "benc-uk/workflow-dispatch") || matchRepo(st.Uses, "the-actions-org/workflow-dispatch") || matchRepo(st.Uses, "aurelien-baudet/workflow-dispatch") {
-		if r := strings.TrimSpace(st.With["repo"].Text); r == "" || a.maybeSameRepo(r) {
-			out = append(out, dispatchTarget{Event: "workflow_dispatch", Workflow: readable(st.With["workflow"].Text)})
+	for _, act := range workflowDispatchActions {
+		if !matchRepo(st.Uses, act) {
+			continue
+		}
+		if r := strings.TrimSpace(st.With["repo"].Text); r != "" && !a.maybeSameRepo(r) {
+			other++
+			continue
+		}
+		out = append(out, dispatchTarget{Event: "workflow_dispatch", Workflow: readable(st.With["workflow"].Text)})
+	}
+	// Catch-all: dispatch words in what the step runs that no form above
+	// settled. The step may start any workflow that listens for either
+	// event, so each is reported as unclear.
+	if len(out) == 0 && other == 0 {
+		hit := false
+		for _, b := range blobs {
+			if dispatchMarkRe.MatchString(b) {
+				hit = true
+			}
+		}
+		if hit || isDispatchAction(st) {
+			out = append(out, dispatchTarget{Event: "workflow_dispatch"}, dispatchTarget{Event: "repository_dispatch"})
+		}
+	}
+	return out, other
+}
+
+var (
+	// dispatchMarkRe is any sign that a step sends a dispatch.
+	// Event names alone (a check of context.eventName) and the words
+	// "workflow run" in prose send nothing, so they don't count.
+	dispatchMarkRe          = regexp.MustCompile(`(?i)/dispatches\b|createWorkflowDispatch|createDispatchEvent|\bgh\s+workflow\s+run\b`)
+	workflowDispatchActions = []string{"benc-uk/workflow-dispatch", "the-actions-org/workflow-dispatch", "aurelien-baudet/workflow-dispatch", "convictional/trigger-workflow-and-wait", "lasith-kg/dispatch-workflow"}
+)
+
+func isDispatchAction(st *step) bool {
+	u := usesRepo(st.Uses)
+	if matchRepo(st.Uses, "peter-evans/slash-command-dispatch") {
+		// It dispatches only for commenters with this permission, write
+		// when not set.
+		switch strings.ToLower(strings.TrimSpace(st.With["permission"].Text)) {
+		case "none", "read", "triage":
+			return true
+		}
+		return false
+	}
+	return u != "" && (strings.Contains(u, "dispatch") || strings.Contains(u, "trigger-workflow"))
+}
+
+// stepScriptFiles reads the repository scripts a step runs.
+func (a *analyzer) stepScriptFiles(st *step) []string {
+	var files []string
+	for _, m := range scriptFileRe.FindAllStringSubmatch(st.Run, -1) {
+		files = append(files, m[1])
+	}
+	if matchRepo(st.Uses, "actions/github-script") {
+		for _, m := range requireRe.FindAllStringSubmatch(st.With["script"].Text, -1) {
+			files = append(files, m[1]+m[2])
+		}
+	}
+	var out []string
+	for _, f := range files {
+		if a.readFile == nil {
+			continue
+		}
+		if b, err := a.readFile(strings.TrimPrefix(f, "./")); err == nil {
+			out = append(out, string(b))
 		}
 	}
 	return out
+}
+
+// jsCallArgs gives the text inside the object passed to each call of
+// name in JavaScript, matching braces to any depth, so expressions and
+// template strings inside it don't cut it short.
+func jsCallArgs(b, name string) []string {
+	var out []string
+	for i := 0; ; {
+		j := strings.Index(b[i:], name)
+		if j < 0 {
+			return out
+		}
+		k := i + j + len(name)
+		i = k
+		rest := strings.TrimLeft(b[k:], " \t\r\n")
+		if !strings.HasPrefix(rest, "(") {
+			continue
+		}
+		rest = strings.TrimLeft(rest[1:], " \t\r\n")
+		if !strings.HasPrefix(rest, "{") {
+			out = append(out, "") // a variable: nothing to read
+			continue
+		}
+		depth := 0
+		for n, c := range rest {
+			if c == '{' {
+				depth++
+			} else if c == '}' {
+				depth--
+				if depth == 0 {
+					out = append(out, rest[1:n])
+					break
+				}
+			}
+		}
+		if depth != 0 {
+			out = append(out, rest[1:]) // unbalanced: read what is there
+		}
+	}
 }
 
 // readable keeps a fixed name and gives "" for one set at run time.
@@ -559,6 +680,9 @@ func (a *analyzer) maybeSameRepo(v string) bool {
 
 // jsSameRepo judges the owner and repo of a github-script call.
 func (a *analyzer) jsSameRepo(args string) bool {
+	if strings.Contains(args, "...context.repo") {
+		return true
+	}
 	r := jsRepoRe.FindStringSubmatch(args)
 	if r == nil {
 		return true // context.repo or a variable
@@ -641,7 +765,8 @@ func (a *analyzer) findDispatches(wfs []*workflow) map[string][]dispatch {
 			}
 			for i := range j.Steps {
 				st := &j.Steps[i]
-				for _, t := range a.stepDispatches(st) {
+				targets, _ := a.stepDispatches(st)
+				for _, t := range targets {
 					d := dispatch{From: fmt.Sprintf("%s:%d (job %q)", w.Path, st.Line, j.ID), Event: t.Event}
 					var cands []*workflow
 					if t.Workflow != "" {
@@ -649,7 +774,10 @@ func (a *analyzer) findDispatches(wfs []*workflow) map[string][]dispatch {
 						if len(cands) == 0 {
 							cands = byName[filepath.Base(t.Workflow)]
 						}
-					} else {
+					}
+					if len(cands) == 0 {
+						// A name set at run time, a numeric id or a file
+						// not found: any listener may be the one started.
 						cands = wfs
 					}
 					for _, dst := range cands {
