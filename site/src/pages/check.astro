@@ -63,8 +63,8 @@ const LOCAL = 'kryptcode scan';
     <section class="prose ck-local" aria-labelledby="ck-local-h">
       <h2 id="ck-local-h">Run the same check on your machine</h2>
       <p>The checker uses the scan rules from KryptCode, the open source gateway that keeps real keys away from AI agents. In a clone of the repository, on Linux or macOS:</p>
-      <div class="code"><pre><code><span class="c-prompt">$ </span>{INSTALL}
-<span class="c-prompt">$ </span>{LOCAL}</code></pre><button class="copy-btn" type="button" data-copy={`${INSTALL}\n${LOCAL}`} aria-label="Copy the commands"><span set:html={icons.copy} /><span class="lbl">Copy</span></button></div>
+      <pre><code>{INSTALL}
+{LOCAL}</code></pre>
       <p>It reads local files only and works on private repositories and other branches too. Other ways to install are on the <a href="/docs/install">install page</a>, and the <a href="/docs/scan">scan docs</a> explain every rule and how to run it in CI.</p>
 
       <h2 id="ck-how">What this page does</h2>
@@ -464,6 +464,8 @@ const LOCAL = 'kryptcode scan';
       for (let n = parsed.refPath.length; n >= 1 && refs.length < 4; n--) refs.push(parsed.refPath.slice(0, n).join('/'));
     }
     const id = ++running;
+    result.hidden = true;
+    share.hidden = true;
     go.disabled = true;
     go.setAttribute('aria-busy', 'true');
     const step = (s: string) => id === running && say(s);
