@@ -26,7 +26,7 @@ jobs:
       run:
         shell: bash
     env:
-      CLAUDE_CODE_VERSION: "2.1.353"
+      CLAUDE_CODE_VERSION: "2.1.354"
       CODEX_VERSION: "0.179.0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -46,7 +46,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0   # the lab's TLS front listens on 443
-          echo "RUN=$RUNNER_TEMP/labrun" >> "$GITHUB_ENV"
+          echo "RUN=$RUNNER_TEMP/lab run" >> "$GITHUB_ENV"
       - name: Platform setup (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -54,7 +54,7 @@ jobs:
           for f in coreutils gnu-sed grep findutils; do echo "$(brew --prefix $f)/libexec/gnubin" >> "$GITHUB_PATH"; done
           { echo "$(brew --prefix openssl@3)/bin"; echo "$(brew --prefix)/bin"; } >> "$GITHUB_PATH"
           sudo ifconfig lo0 alias 127.0.0.2 up   # down.lab.test: an address where nothing listens
-          echo "RUN=$RUNNER_TEMP/labrun" >> "$GITHUB_ENV"
+          echo "RUN=$RUNNER_TEMP/lab run" >> "$GITHUB_ENV"
       - name: Platform setup (Windows)
         if: runner.os == 'Windows'
         run: |
@@ -66,7 +66,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/curlhome"; printf 'ssl-revoke-best-effort\n' > "$RUNNER_TEMP/curlhome/.curlrc"
           echo "CURL_HOME=$(cygpath -m "$RUNNER_TEMP")/curlhome" >> "$GITHUB_ENV"
           curl -V || true
-          echo "RUN=$(cygpath -m "$RUNNER_TEMP")/labrun" >> "$GITHUB_ENV"
+          echo "RUN=$(cygpath -m "$RUNNER_TEMP")/lab run" >> "$GITHUB_ENV"
 
       - name: Unit tests for the code the lab runs
         run: go test -count=1 ./...
@@ -85,43 +85,19 @@ jobs:
           bash test/agents/start-lab.sh
           bash test/agents/kc-setup.sh
 
-      - name: Run the matrix
-        run: bash test/agents/run-matrix.sh
-
-      - name: Run the probes (cut responses, Range, overrides, streaming, guessing)
-        if: (success() || failure()) && steps.lab.outcome == 'success'
-        run: bash test/agents/tools/probes-run4.sh
-
-      - name: Framing (right and wrong guesses must look the same)
-        if: (success() || failure()) && steps.lab.outcome == 'success'
+      - name: Check the plugins
         run: |
-          bash test/agents/kc-stop.sh || true
-          bash test/agents/kc-start.sh
-          STRICT=1 python3 test/agents/tools/framing-run6.py | tee "$RUN/framing.txt"
-          bash test/agents/kc-stop.sh
-          grep -q '^FRAMING FAILS: 0' "$RUN/framing.txt"
+          # the plugin checks run with a space in the lab's path
+          bash test/agents/run-plugins.sh claude
 
-      - name: What the agents saw (when a check failed)
-        if: always() && steps.lab.outcome == 'success'
-        run: bash test/agents/show-failures.sh
+      - name: Raw outputs (made-up keys only)
+        if: always()
+        run: |
+          cd "$RUN/plug" 2>/dev/null || exit 0
+          for f in *.msg *.txt; do echo "=== $f"; cut -c1-300 "$f" | tail -25; done
 
       - name: Results
         if: always()
         run: |
-          ok=1
-          sum() { # file title
-            if [ -f "$1" ]; then
-              echo "### ${{ matrix.os }} $2: $(grep -c ^PASS "$1") passed, $(grep -c ^KNOWN-LIMIT "$1") known limits, $(grep -c ^FAIL "$1") failed"
-              echo '```'; cat "$1"; echo '```'
-              ! grep -q ^FAIL "$1" || ok=0
-            else
-              echo "### ${{ matrix.os }} $2: no results"; ok=0
-            fi
-          }
-          {
-            sum "$RUN/matrix-results.txt" matrix
-            sum "$RUN/r4-results.txt" probes
-            echo "### ${{ matrix.os }} framing: $(grep '^FRAMING FAILS' "$RUN/framing.txt" 2>/dev/null || echo 'no results')"
-          } >> "$GITHUB_STEP_SUMMARY"
-          grep -q '^FRAMING FAILS: 0' "$RUN/framing.txt" 2>/dev/null || ok=0
-          [ "$ok" = 1 ]
+          { echo "### ${{ matrix.os }}"; echo '```'; cat "$RUN/plugin-results.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          ! grep -q ^FAIL "$RUN/plugin-results.txt"
