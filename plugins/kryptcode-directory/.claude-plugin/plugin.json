@@ -1,0 +1,18 @@
+{
+  "name": "kryptcode",
+  "displayName": "KryptCode",
+  "version": "0.4.0",
+  "description": "Ask whether this session runs behind the KryptCode gateway, so your agent holds placeholders instead of real API keys. Needs the free KryptCode program.",
+  "author": {
+    "name": "Sai Vineeth Arumalla",
+    "url": "https://kryptcode.com"
+  },
+  "homepage": "https://kryptcode.com/docs/agents/plugins",
+  "repository": "https://github.com/Saivineeth147/kryptcode",
+  "license": "Apache-2.0",
+  "keywords": ["security", "secrets", "api-keys", "proxy", "audit-log"],
+  "icon": "./icon.png",
+  "documentationUrl": "https://kryptcode.com/docs/agents/plugins",
+  "supportUrl": "https://github.com/Saivineeth147/kryptcode/issues",
+  "privacyPolicyUrl": "https://kryptcode.com/privacy"
+}

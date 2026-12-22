@@ -119,7 +119,7 @@ bad_token_check() {
 }
 
 for AGENT in "$@"; do
-  bg_check() { :; }; unset ECHOED
+  bg_check() { :; }; edition_checks() { :; }; unset ECHOED
   . "$LAB/plugins/$AGENT.sh"
   H="$P/home $AGENT"; rm -rf "$H"; mkdir -p "$H"; git_config "$H"
   setup
@@ -127,6 +127,7 @@ for AGENT in "$@"; do
   install_checks
   common_checks
   uninstall_checks
+  edition_checks
 done
 bash "$LAB/kc-stop.sh" >/dev/null 2>&1
 ! grep -q '^FAIL' "$RES"

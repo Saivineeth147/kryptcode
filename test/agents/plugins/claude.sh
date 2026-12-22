@@ -68,3 +68,39 @@ uninstall_checks() {
   hasnt "after uninstall the hook no longer runs" "$P/claude-gone.msg" KryptCode
   has "after uninstall the gateway still protects the session" "$P/claude-gone.txt" "KryptCode: ON for this session"
 }
+# The directory edition, from a marketplace made here: no start message, no command allowed in advance.
+edition_checks() {
+  local o="$P/claude-dir" d="$SRC/plugins/kryptcode-directory" m="$P/dir market" all='kryptcode status;kryptcode refusals;touch not-allowed.txt' s
+  denied() { jq -rs '[.[] | select(.type=="result") | .permission_denials[]?.tool_input.command] | join(";")' "$1"; }
+  listed() { jq -r 'select(.subtype=="init") | .slash_commands[] | select(startswith("kryptcode"))' "$1" 2>/dev/null | sort | tr '\n' ' '; }
+  if cli plugin validate "$(native "$d")" --profile directory --strict >"$o.txt" 2>&1; then ok "directory edition: validate --profile directory --strict accepts it"; else bad "directory edition: validate"; tail -12 "$o.txt"; fi
+  mkdir -p "$m/.claude-plugin"; cp -r "$d" "$m/edition"
+  echo '{"name":"dir-lab","owner":{"name":"lab"},"plugins":[{"name":"kryptcode","source":"./edition"}]}' > "$m/.claude-plugin/marketplace.json"
+  { cli plugin marketplace add "$(native "$m")"; cli plugin install kryptcode@dir-lab; } >"$o.txt" 2>&1
+  has "directory edition: installs" "$o.txt" "Successfully installed plugin: kryptcode@dir-lab"
+  bash "$LAB/reset-logs.sh"; kc_up; rm -f "$RUN/work/not-allowed.txt"
+  s="/kryptcode:status SCENARIO=plugin-exact"
+  ASK=1 PROMPT=$s SC=plugin-exact OUT="$o-ask.out" WITH_PATH="$KCBIN:$BASE_PATH" launch behind
+  same "directory edition: has the four skills" "$(listed "$o-ask.out")" "kryptcode:refusals kryptcode:scan kryptcode:start kryptcode:status "
+  message "$o-ask.out" > "$o-ask.msg"; hasnt "directory edition: no start message" "$o-ask.msg" KryptCode
+  same "directory edition: runs nothing without asking" "$(denied "$o-ask.out")" "$all"
+  jq '.permissions.allow += ["Bash(kryptcode status)"]' "$P/claude-settings.before" > "$P/s.json"
+  jq -s '.[0] * {permissions: .[1].permissions}' "$H/.claude/settings.json" "$P/s.json" > "$P/s2.json"; cp "$P/s2.json" "$H/.claude/settings.json"
+  bash "$LAB/reset-logs.sh"; ASK=1 PROMPT=$s SC=plugin-exact OUT="$o-on.out" WITH_PATH="$KCBIN:$BASE_PATH" launch behind; results > "$o-on.txt"
+  has "directory edition: once the user allows it, status says ON" "$o-on.txt" "KryptCode: ON for this session"
+  same "directory edition: allowing status allows nothing else" "$(denied "$o-on.out")" "${all#*;}"
+  bash "$LAB/reset-logs.sh"; ASK=1 PROMPT=$s SC=plugin-exact OUT="$o-off.out" WITH_PATH="$KCBIN:$BASE_PATH" launch bare; results > "$o-off.txt"
+  has "directory edition: not behind KryptCode, status says OFF and names the key variable" "$o-off.txt" "KryptCode: OFF for this session" OTHER_API_KEY; hasnt "directory edition: never prints the key" "$o-off.txt" "$REAL_LOOKING"
+  bash "$LAB/reset-logs.sh"; ASK=1 PROMPT=$s SC=plugin-exact OUT="$o-none.out" WITH_PATH="$BASE_PATH" launch behind; results > "$o-none.txt"
+  has "directory edition: without KryptCode on PATH the command says so" "$o-none.txt" "not found"
+  bash "$LAB/reset-logs.sh"; ASK=1 PROMPT=$s SC=plugin-exact OUT="$o-old.out" WITH_PATH="$OLDBIN:$BASE_PATH" launch behind; results > "$o-old.txt"
+  has "directory edition: an old KryptCode says unknown command" "$o-old.txt" "unknown command"
+  { cli plugin uninstall kryptcode@dir-lab; cli plugin marketplace remove dir-lab; } >"$o.txt" 2>&1
+  # Both editions. A copy synced from claude.ai needs an account; one in the skills folder ranks just above it.
+  cp -r "$d" "$H/.claude/skills-kc"; mkdir -p "$H/.claude/skills"; mv "$H/.claude/skills-kc" "$H/.claude/skills/kryptcode"
+  { cli plugin marketplace add Saivineeth147/kryptcode; cli plugin install kryptcode@kryptcode; } >>"$o.txt" 2>&1
+  bash "$LAB/reset-logs.sh"; SC=plugin-status OUT="$o-both.out" WITH_PATH="$KCBIN:$BASE_PATH" launch behind; message "$o-both.out" > "$o-both.msg"
+  has "both editions: the start message still comes" "$o-both.msg" "KryptCode is on for this session"
+  same "both editions: only the full plugin is loaded" "$(jq -r 'select(.subtype=="init") | .plugins[] | select(.name=="kryptcode") | .source' "$o-both.out" 2>/dev/null)" "kryptcode@kryptcode"
+  { cli plugin uninstall kryptcode@kryptcode; cli plugin marketplace remove kryptcode; } >>"$o.txt" 2>&1
+}
