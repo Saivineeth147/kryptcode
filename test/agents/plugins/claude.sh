@@ -81,7 +81,7 @@ edition_checks() {
   bash "$LAB/reset-logs.sh"; kc_up; rm -f "$RUN/work/not-allowed.txt"
   s="/kryptcode:status SCENARIO=plugin-exact"
   ASK=1 PROMPT=$s SC=plugin-exact OUT="$o-ask.out" WITH_PATH="$KCBIN:$BASE_PATH" launch behind
-  same "directory edition: has the four skills" "$(listed "$o-ask.out")" "kryptcode:refusals kryptcode:scan kryptcode:start kryptcode:status "
+  same "directory edition: has the three skills" "$(listed "$o-ask.out")" "kryptcode:refusals kryptcode:scan kryptcode:status "
   message "$o-ask.out" > "$o-ask.msg"; hasnt "directory edition: no start message" "$o-ask.msg" KryptCode
   same "directory edition: runs nothing without asking" "$(denied "$o-ask.out")" "$all"
   jq '.permissions.allow += ["Bash(kryptcode status)"]' "$P/claude-settings.before" > "$P/s.json"
