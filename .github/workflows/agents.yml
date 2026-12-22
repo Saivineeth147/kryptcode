@@ -76,11 +76,11 @@ jobs:
 
       - name: Install the agents and the lab's servers
         run: |
-          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" "@openai/codex@$CODEX_VERSION"
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" "@openai/codex@$CODEX_VERSION" "@xai-official/grok@1.0.116"
           mkdir -p "$RUN/nm" && cd "$RUN/nm"
           npm init -y >/dev/null
           npm install --no-audit --no-fund @modelcontextprotocol/sdk@1.32.3 @modelcontextprotocol/server-everything@1.0.0 express@5 oidc-provider@9.16.2
-          claude --version; codex --version
+          claude --version; codex --version; grok --version
 
       - name: Start the lab
         id: lab
