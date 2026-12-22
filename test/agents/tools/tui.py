@@ -67,7 +67,7 @@ def shown():
 threading.Thread(target=pump, daemon=True).start()
 start, typed = time.time(), bool(texts)
 again = typed
-while time.time() - start < 30 and not gone() and not until.search(shown()) and (texts or not typed or time.time() - last < 7):
+while time.time() - start < float(os.environ.get("TUI_MAX", 30)) and not gone() and not until.search(shown()) and (texts or not typed or time.time() - last < 7):
     if texts and buf and time.time() - last > 2:
         write(texts.pop(0).encode())
         time.sleep(0.5)
