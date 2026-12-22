@@ -115,7 +115,18 @@ var fixtures = map[string][]string{
 	// F-70, F-71
 	"unclear-dispatch-gh-global-flags":      {"outsider-starts-agent high unclear"},
 	"unclear-slash-command-permission-expr": {"outsider-starts-agent high unclear"},
-	"gated-dispatch-maintainer":             nil, // only writers start the dispatch
+	// F-74: a check that doesn't stop its job when it fails is no gate.
+	"bad-check-continue-on-error":          {"event-text-in-prompt high", "outsider-starts-agent critical"},
+	"unclear-check-continue-on-error-expr": {"event-text-in-prompt high", "outsider-starts-agent critical unclear"},
+	"unclear-gate-job-continue-on-error":   {"event-text-in-prompt high", "outsider-starts-agent critical unclear"},
+	"bad-check-or-true":                    {"event-text-in-prompt high", "outsider-starts-agent critical"},
+	"bad-check-set-plus-e":                 {"event-text-in-prompt high", "outsider-starts-agent critical"},
+	"gated-check-set-plus-e-exit":          {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	"bad-check-exit-zero":                  {"event-text-in-prompt high", "outsider-starts-agent critical"},
+	"bad-same-job-always":                  {"event-text-in-prompt high", "outsider-starts-agent critical"},
+	"unclear-gate-script-catches":          {"event-text-in-prompt high", "outsider-starts-agent medium unclear"},
+	"gated-gate-script-catch-fails":        {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	"gated-dispatch-maintainer":            nil, // only writers start the dispatch
 	// F-69: the issue or PR author gates only events where they act.
 	"bad-issue-author-on-comment":     {"outsider-starts-agent critical"},
 	"bad-pr-author-on-review-comment": {"outsider-starts-agent critical"},

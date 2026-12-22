@@ -1,0 +1,20 @@
+# The agent step runs with always(), so a failed check before it in the
+# same job doesn't stop it.
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  reply:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          p=$(gh api "repos/$R/collaborators/$A/permission" --jq .permission)
+          [ "$p" = admin ] || exit 1
+        env:
+          R: ${{ github.repository }}
+          A: ${{ github.event.comment.user.login }}
+      - if: always()
+        run: claude -p "$BODY" --dangerously-skip-permissions
+        env:
+          BODY: ${{ github.event.comment.body }}
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

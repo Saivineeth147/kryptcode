@@ -2,7 +2,7 @@
 
 Releases are cut from `main` by pushing a signed-off version tag. The release workflow does the rest.
 
-When the agent plugin needs a command that is new in this release, `main` moves last, because agents install the plugin from `main`: tag the release branch, publish the release, then fast-forward `main` to the tag. Otherwise everyone who installs in between gets a plugin that fails. The version in `plugins/kryptcode/.claude-plugin/plugin.json` must match the tag.
+When the agent plugin needs a command that is new in this release, `main` moves last, because agents install the plugin from `main`: tag the release branch, publish the release, then fast-forward `main` to the tag. Otherwise everyone who installs in between gets a plugin that fails. The version in `plugins/kryptcode/.claude-plugin/plugin.json` is the release that last changed the plugin, so raise it to the new tag only in a release that changes `plugins/kryptcode`.
 
 `plugins/kryptcode-directory` is the edition for plugin directories. It is not in our marketplace file. Raise its version with every change to that folder, or people who have it get no update. Its skills repeat the full plugin's lines, except those listed in `cmd/kryptcode/plugin_test.go`, and hold no links and no setup steps; `go test ./cmd/kryptcode` checks that.
 
@@ -14,13 +14,13 @@ When the agent plugin needs a command that is new in this release, `main` moves 
    git push origin v0.4.0
    ```
 4. The workflow tests, builds archives for Linux, macOS and Windows (amd64 and arm64), writes `checksums.txt`, an SPDX SBOM per archive, a Sigstore signature and certificate for the checksums, and a build provenance attestation, then opens a **draft** release.
-5. Replace the draft notes with the template below, fill it in from `CHANGELOG.md`, and publish.
-6. Client libraries: the version in `sdk/python/pyproject.toml` and `sdk/typescript/package.json`, and the tag in the install lines of both READMEs, must match the tag. Attach the TypeScript package to the release, since the README installs it from there until it is on npm:
+5. Client libraries: the version in `sdk/python/pyproject.toml` and `sdk/typescript/package.json`, and the tag in the install lines of both READMEs, must match the tag. Attach the TypeScript package to the draft before you publish it, since the README installs it from there until it is on npm:
    ```sh
    (cd sdk/typescript && npm ci && npm pack)
    gh release upload v0.4.0 sdk/typescript/kryptcode-0.4.0.tgz
    ```
    The Python library installs straight from the tag (`#subdirectory=sdk/python`), so it needs no upload.
+6. Replace the draft notes with the template below, fill it in from `CHANGELOG.md`, and publish.
 
 ## Release notes template
 

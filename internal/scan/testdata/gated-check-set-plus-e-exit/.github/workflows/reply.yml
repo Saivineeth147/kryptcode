@@ -1,0 +1,22 @@
+# set +e, but the check still exits with 1.
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          set +e
+          gh api "repos/$R/collaborators/$A/permission" --jq .permission | grep -qE 'admin|write' || exit 1
+        env:
+          R: ${{ github.repository }}
+          A: ${{ github.event.comment.user.login }}
+  agent:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "$BODY" --dangerously-skip-permissions
+        env:
+          BODY: ${{ github.event.comment.body }}
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

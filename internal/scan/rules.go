@@ -131,7 +131,6 @@ var (
 		"sushichop/action-repository-permission", "lannonbr/repo-permission-check-action",
 		"thehanimo/pr-title-checker",
 	}
-	permStopRe    = regexp.MustCompile(`\bexit\b|grep\s+-\w*q`) // a failing grep stops a bash step
 	permAPIRe     = regexp.MustCompile(`collaborators/(?:\$\{\{[^}]*\}\}|\$\{?[\w]+\}?|[^\s/]+)/permission|/members/|teams/(?:\$\{\{[^}]*\}\}|[^\s/])+/memberships/`)
 	githubEnvRe   = regexp.MustCompile(`GITHUB_ENV|GITHUB_PATH`)
 	prCheckoutRe  = regexp.MustCompile(`(?i)gh\s+pr\s+checkout|git\s+fetch\s+[^\n]*pull/|refs/pull/`)
@@ -635,14 +634,18 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 				isGate = true
 			}
 		}
-		if run := stripShellComments(s.Run); run != "" && permAPIRe.MatchString(run) && permStopRe.MatchString(run) {
+		run := stripShellComments(s.Run)
+		stops := run != "" && permStops(run)
+		if stops {
 			isGate = true
 		}
 		if isGate {
 			if s.ID != "" {
 				gateSteps[s.ID] = true
 			}
-			if s.Uses == "" || permStopRe.MatchString(s.Run) {
+			// A failed check stops the later steps only when the step
+			// itself doesn't carry on after a failure.
+			if stops && coeOf(s.ContinueOnError) == coeNo {
 				cur = fmt.Sprintf("permission check in step %q", s.label())
 			}
 		}
@@ -707,7 +710,9 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			if ok, why := a.gateFor(s.If, gateSteps, event); ok {
 				return true, why
 			}
-			if gateBefore[ag.Index] != "" {
+			// always(), failure() or cancelled() runs the step after a
+			// failed check too.
+			if gateBefore[ag.Index] != "" && !runsRegardless(s.If) {
 				return true, gateBefore[ag.Index]
 			}
 			if builtin {
@@ -995,6 +1000,59 @@ func callerIf(ctx context) string {
 	return ctx.CallerJob.If
 }
 
+// coeKind is what continue-on-error says about a failed step or job.
+type coeKind int
+
+const (
+	coeNo    coeKind = iota // not set or false: a failure stops it
+	coeYes                  // true: it carries on after a failure
+	coeMaybe                // set at run time
+)
+
+func coeOf(v string) coeKind {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "false":
+		return coeNo
+	case "true":
+		return coeYes
+	}
+	return coeMaybe
+}
+
+var (
+	exitRe  = regexp.MustCompile(`\bexit\b[ \t]*([^\s;&|)]*)`)
+	grepQRe = regexp.MustCompile(`\bgrep\s+-\w*q`)
+	// orTrueRe swallows a failure: cmd || true, cmd || :, cmd || echo.
+	orTrueRe   = regexp.MustCompile(`\|\|\s*(true|:|echo)\b`)
+	setPlusERe = regexp.MustCompile(`(?m)(^|[;&\s])set\s+\+e\b`)
+)
+
+// permStops reports whether a shell step that looks up the user's
+// permission stops when the lookup says no: an exit with a status other
+// than 0, or a grep -q that fails the step, unless set +e or || true lets
+// the step carry on.
+func permStops(run string) bool {
+	if !permAPIRe.MatchString(run) {
+		return false
+	}
+	for _, line := range strings.Split(run, "\n") {
+		for _, m := range exitRe.FindAllStringSubmatch(line, -1) {
+			if m[1] != "0" {
+				return true
+			}
+		}
+	}
+	if setPlusERe.MatchString(run) {
+		return false
+	}
+	for _, line := range strings.Split(run, "\n") {
+		if grepQRe.MatchString(line) && !orTrueRe.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
 var regardlessRe = regexp.MustCompile(`(?i)\b(always|failure|cancelled)\s*\(`)
 
 // runsRegardless reports whether an if: lets a job run even when a job it
@@ -1058,9 +1116,27 @@ func (a *analyzer) unresolved(wf *workflow, j *job, s *step, ctx context) []stri
 	}
 	for _, jj := range jobs[1:] {
 		for i := range jj.Steps {
-			if a.scriptChecks(&jj.Steps[i]) == scriptUnknown {
+			switch a.scriptChecks(&jj.Steps[i]) {
+			case scriptUnknown:
 				out = append(out, fmt.Sprintf("job %q runs a script the scan couldn't read, and it may check who triggered the run", jj.ID))
-				break
+			case scriptCatches:
+				out = append(out, fmt.Sprintf("job %q looks up the user's permission in a script that catches errors and goes on, so whether a failed check stops anyone isn't clear from the files", jj.ID))
+			}
+		}
+	}
+	// A permission check that may carry on after it fails.
+	for k, jj := range jobs {
+		for i := range jj.Steps {
+			st := &jj.Steps[i]
+			run := stripShellComments(st.Run)
+			if run == "" || !permStops(run) {
+				continue
+			}
+			if coeOf(st.ContinueOnError) == coeMaybe {
+				out = append(out, fmt.Sprintf("job %q has a permission check whose continue-on-error is set at run time, so whether a failed check stops the job isn't in the files", jj.ID))
+			}
+			if k > 0 && coeOf(jj.ContinueOnError) != coeNo {
+				out = append(out, fmt.Sprintf("job %q has a permission check, but the job is marked continue-on-error, so whether the jobs after it still run when the check fails isn't certain", jj.ID))
 			}
 		}
 	}
@@ -1235,10 +1311,18 @@ var (
 // gh-aw's pre_activation membership check counts unless its roles are
 // "all", and so does a permission lookup in a script the step runs.
 func (a *analyzer) checksPermission(j *job, outputs bool) bool {
+	// A failed check fails the job only if neither the step nor the job
+	// carries on after a failure.
+	stopOK := coeOf(j.ContinueOnError) == coeNo
 	for i := range j.Steps {
 		s := &j.Steps[i]
-		if run := stripShellComments(s.Run); run != "" && permAPIRe.MatchString(run) && (outputs || permStopRe.MatchString(run)) {
-			return true
+		if run := stripShellComments(s.Run); run != "" && permAPIRe.MatchString(run) {
+			if outputs {
+				return true
+			}
+			if stopOK && coeOf(s.ContinueOnError) == coeNo && permStops(run) {
+				return true
+			}
 		}
 		if roles, ok := s.Env["GH_AW_REQUIRED_ROLES"]; ok && outputs && matchRepo(s.Uses, "actions/github-script") && !listHas(strings.ToLower(roles.Text), "all") && strings.TrimSpace(roles.Text) != "" && !strings.Contains(roles.Text, "${{") {
 			return true
@@ -1280,6 +1364,7 @@ const (
 	scriptYes                          // the script looks up the user's permission
 	scriptNo                           // a script we read, with no such lookup
 	scriptUnknown                      // a script we could not read
+	scriptCatches                      // a lookup whose error a catch swallows
 )
 
 // scriptChecks reads the code a step runs (inline github-script or a
@@ -1299,8 +1384,13 @@ func (a *analyzer) scriptChecks(s *step) scriptVerdict {
 	if len(code) == 0 && len(files) == 0 {
 		return scriptNone
 	}
+	caught := false
 	for _, c := range code {
 		if permCode(c) {
+			if catchSwallows(c) {
+				caught = true
+				continue
+			}
 			return scriptYes
 		}
 	}
@@ -1316,13 +1406,71 @@ func (a *analyzer) scriptChecks(s *step) scriptVerdict {
 			continue
 		}
 		if permCode(string(b)) {
+			if catchSwallows(string(b)) {
+				caught = true
+				continue
+			}
 			return scriptYes
 		}
 	}
 	if unknown {
 		return scriptUnknown
 	}
+	if caught {
+		return scriptCatches
+	}
 	return scriptNo
+}
+
+var (
+	jsCatchRe  = regexp.MustCompile(`\bcatch\s*(\([^)]*\))?\s*\{|\.catch\s*\(`)
+	pyExceptRe = regexp.MustCompile(`(?m)^([ \t]*)except\b[^\n]*:[ \t]*\n`)
+)
+
+// catchSwallows reports whether a gate script catches an error and goes
+// on without failing, writing an output or rethrowing, so a failed lookup
+// may not stop the job.
+func catchSwallows(code string) bool {
+	c := blockCommentRe.ReplaceAllString(code, "")
+	c = lineCommentRe.ReplaceAllString(c, "")
+	for _, loc := range jsCatchRe.FindAllStringIndex(c, -1) {
+		open, close := byte('{'), byte('}')
+		if c[loc[1]-1] == '(' {
+			open, close = '(', ')'
+		}
+		depth, end := 1, len(c)
+		for i := loc[1]; i < len(c); i++ {
+			if c[i] == open {
+				depth++
+			} else if c[i] == close {
+				depth--
+				if depth == 0 {
+					end = i
+					break
+				}
+			}
+		}
+		if !scriptStopRe.MatchString(c[loc[1]:end]) {
+			return true
+		}
+	}
+	for _, m := range pyExceptRe.FindAllStringSubmatchIndex(c, -1) {
+		indent := c[m[2]:m[3]]
+		var body []string
+		for _, line := range strings.Split(c[m[1]:], "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			if !strings.HasPrefix(line, indent+" ") && !strings.HasPrefix(line, indent+"\t") {
+				break
+			}
+			body = append(body, line)
+		}
+		if !scriptStopRe.MatchString(strings.Join(body, "\n")) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasEvent(ts []trigger, events ...string) bool {

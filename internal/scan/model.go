@@ -107,6 +107,9 @@ type step struct {
 	Env      map[string]value
 	Line     int
 	Via      string // "path:line" of the local action this step came from, if any
+	// ContinueOnError is continue-on-error as written: "", a literal or
+	// an expression.
+	ContinueOnError string
 }
 
 func (s *step) label() string {
@@ -141,6 +144,8 @@ type job struct {
 	Environment string
 	Needs       []string
 	Line        int
+	// ContinueOnError is continue-on-error as written.
+	ContinueOnError string
 }
 
 type workflow struct {
@@ -339,6 +344,8 @@ func parseSteps(n *yaml.Node) []step {
 			With: strMap(get(sn, "with")),
 			Env:  strMap(get(sn, "env")),
 			Line: sn.Line,
+
+			ContinueOnError: text(get(sn, "continue-on-error")),
 		}
 		if r := get(sn, "run"); r != nil {
 			s.Run = text(r)
@@ -424,6 +431,8 @@ func parseWorkflow(path string, src []byte) (*workflow, error) {
 			Uses:  localUses(text(get(jn, "uses"))),
 			With:  strMap(get(jn, "with")),
 			Line:  kv[0].Line,
+
+			ContinueOnError: text(get(jn, "continue-on-error")),
 		}
 		j.RunsOn, j.SelfHosted = runsOnText(get(jn, "runs-on"))
 		j.Needs = strList(get(jn, "needs"))
