@@ -102,15 +102,16 @@ jobs:
       - name: Check the plugins
         run: |
           # the plugin checks run with a space in the lab's path
+          case "${{ inputs.agents }}" in *-diag) export DIAG=1 ;; esac
           if [ "$RUNNER_OS" = Windows ]; then
             case "${{ inputs.agents }}" in
-              muse*) u=https://dev.meta.ai/install.ps1 ;; grok2) u=https://x.ai/cli/unified/install.ps1 ;; *) u= ;;
+              muse*) u=https://dev.meta.ai/install.ps1 ;; grok2*) u=https://x.ai/cli/unified/install.ps1 ;; *) u= ;;
             esac
             if [ -n "$u" ]; then
               curl -fsSL "$u" -o "$RUN/inst.ps1"; cat "$RUN/inst.ps1"; echo "=== run"
               pwsh -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$RUN/inst.ps1")" </dev/null || echo "installer exit $?"
               find "$(cygpath -u "$USERPROFILE")" -maxdepth 6 \( -iname 'muse*.exe' -o -iname 'muse*.cmd' -o -iname 'agent-host*' -o -iname 'grok*.exe' -o -iname 'grok*.cmd' \) 2>/dev/null | grep -v node_modules | tee "$RUN/found.txt"
-              name=muse; [ "${{ inputs.agents }}" = grok2 ] && name=grok
+              name=muse; case "${{ inputs.agents }}" in grok2*) name=grok ;; esac
               d=$(dirname "$(grep -E "/$name\.(exe|cmd)$" "$RUN/found.txt" | head -1)"); echo "dir: $d"; [ -e "$d/$name.exe" ] || { cat "$d/$name.cmd"; printf '#!/bin/sh\nexec "%s.cmd" "$@"\n' "$d/$name" > "$d/$name"; }  # Git Bash does not find a .cmd by itself
               PATH="$d:$PATH"; export PATH; "$name" --version; "$name" plugins --help 2>&1 | head -5
               if [ "${{ inputs.agents }}" = muse-try ]; then bash test/agents/muse-try.sh; exit; fi
@@ -122,8 +123,9 @@ jobs:
                   curl -fsSL https://dev.meta.ai/install.sh -o "$RUN/mi.sh"; MUSE_INSTALL_DIR="$RUN/muse-bin" MUSE_NO_MODIFY_PATH=1 bash "$RUN/mi.sh" | head -3
                   [ "${{ inputs.agents }}" != muse-try ] || { PATH="$RUN/muse-bin:$PATH" bash test/agents/muse-hook.sh; exit; }
                   PATH="$RUN/muse-bin:$PATH" bash test/agents/run-plugins.sh muse; r=$?; grep -o "X-Echo-Auth.\{0,40\}" "$RUN/plug/muse-on.txt" | sed "s/./& /g"; exit $r ;;
-            grok2) curl -fsSL https://x.ai/cli/unified/install.sh -o "$RUN/gi.sh"; mkdir -p "$RUN/gh2"; HOME="$RUN/gh2" bash "$RUN/gi.sh"
+            grok2|grok2-diag) curl -fsSL https://x.ai/cli/unified/install.sh -o "$RUN/gi.sh"; mkdir -p "$RUN/gh2"; HOME="$RUN/gh2" bash "$RUN/gi.sh"
                   PATH="$RUN/gh2/.grok/bin:$PATH" bash test/agents/run-plugins.sh grok ;;
+            grok-diag) bash test/agents/run-plugins.sh grok ;;
             *) bash test/agents/run-plugins.sh ${{ inputs.agents }} ;;
           esac
 

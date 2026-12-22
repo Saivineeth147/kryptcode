@@ -37,14 +37,12 @@ launch() {
     bare) env+=(KRYPTCODE_CONFIG="$LAB_CFG" SSL_CERT_FILE="$RUN/pki/bundle.pem" XAI_API_KEY=lab-key OTHER_API_KEY="$REAL_LOOKING") ;;
   esac
   [ -z "${SHARED:-}" ] || env+=(GROK_SHARED_DAEMON=1)
+  [ -z "${TUI_T:-}" ] || env+=(TUI_TIMES="$TUI_T")
   cd "${CWD:-$RUN/work}" || return
   : > "$OUT"
   [ "$mode" = down ] || [ -n "${ONLY_TUI:-}" ] || gk_env "${env[@]}" timeout 120 ${pre[@]+"${pre[@]}"} grok -p "SCENARIO=$SC" --always-approve </dev/null >"$OUT" 2>"$OUT.stderr"
   [ -z "${WANT_MSG:-}" ] ||
     gk_env "${env[@]}" python3 -I "$LAB/tools/tui.py" "${UNTIL:-$until}" "$TYPE" ${pre[@]+"${pre[@]}"} grok ${SHARED:+--always-approve} >"$OUT.tui" 2>&1
-  case $OUT in *grok-none.out) # diagnosis: the same start again, watched until the screen is quiet
-    gk_env "${env[@]}" python3 -I "$LAB/tools/tui.py" "no such text" "$TYPE" ${pre[@]+"${pre[@]}"} grok >"$OUT.quiet.tui" 2>&1
-    for f in "$OUT.tui" "$OUT.quiet.tui"; do echo "DIAG $f lines=$(wc -l <"$f") hook_failed=$(grep -a -c -E "hook .* failed" "$f")"; grep -a -n -iE "hook|worked for" "$f" | cut -c1-400 | sed 's/^/DIAG   /'; done ;; esac
   cd "$RUN"
 }
 # With everything switched on that makes Grok work in its shared process. With a made-up key Grok never
@@ -61,13 +59,6 @@ bg_check() {
   has "shared process switched on: exec keeps the session out of it" "$o-behind.tui" "starting Grok with --no-leader"
   has "shared process switched on: commands run under grok itself" "$o-behind.txt" "grok --no-leader --always-approve"; hasnt "shared process switched on: none of it is used" "$o-behind.txt" "agent leader"
   has "without KryptCode the same settings do use it" "$o-bare.txt" "agent leader"
-  # diagnosis: which processes run a command, with a shared process running that was started elsewhere
-  (cd "$RUN/work" && gk_env PATH="$BASE_PATH" GROK_SHARED_DAEMON=1 SSL_CERT_FILE="$RUN/pki/bundle.pem" XAI_API_KEY=outside-key timeout 150 grok agent leader >"$o.leader" 2>&1) & 
-  sleep 5; cli leader list 2>&1 | sed 's/^/DIAG before: /'
-  for flag in "" --leader --no-leader; do bash "$LAB/reset-logs.sh"
-    (cd "$RUN/work"; gk_env PATH="$KCBIN:$BASE_PATH" GROK_SHARED_DAEMON=1 SSL_CERT_FILE="$RUN/pki/bundle.pem" XAI_API_KEY=inside-key python3 -I "$LAB/tools/tui.py" "DONE plugin-parents" "SCENARIO=plugin-parents" grok $flag --always-approve >"$o-diag.tui" 2>&1)
-    echo "DIAG flag [$flag] keys: $(jq -r .authorization "$RUN/fakemodel.jsonl" | sort | uniq -c | tr '\n' ' ')"; results | cut -c1-260 | sed 's/^/DIAG   /'; cli leader list 2>&1 | head -5 | sed 's/^/DIAG after: /'; done
-  cli leader kill 2>&1 | sed 's/^/DIAG kill: /'
   cp "$o.keep" "$H/.grok/config.toml"
 }
 message() { grep -a -E "hook .* failed" "$1.tui" 2>/dev/null; }
@@ -94,4 +85,31 @@ uninstall_checks() {
   WANT_MSG=1 behind plugin-status "$P/grok-gone.out"; message "$P/grok-gone.out" > "$P/grok-gone.msg"; results | tail -n 7 > "$P/grok-gone.txt"
   same "after uninstall the hook no longer runs" "$(cat "$P/grok-gone.msg")" ""
   has "after uninstall the gateway still protects the session" "$P/grok-gone.txt" "KryptCode: ON for this session"
+}
+[ -z "${DIAG:-}" ] || common_checks() {
+  cp "$LAB/tools/who.sh" /tmp/who.sh; kc_up
+  local T="$LAB/tools/tui.py" i k
+  if [ "$LAB_OS" = windows ]; then
+    for i in 1 2 3 4 5; do for k in "hook .{0,60} failed, ignored.{20}|Worked for" "hook .{0,60 failed, ignored.{20}|Worked for}"; do
+      : > "$P/t"; UNTIL=$k WANT_MSG=1 ONLY_TUI=1 SC=none OUT="$P/dw" WITH_PATH="$BASE_PATH" TUI_T="$(native "$P/t")" launch behind
+      echo "DIAG try $i $( [ "${k%\}}" = "$k" ] && echo new || echo old) watch: warning lines $(grep -a -c -E 'hook .* failed' "$P/dw.tui"); $(cat "$P/t")"
+    done; done; return
+  fi
+  local key=same-key
+  win() { # flags/env... ; runs one window and prints where its command ran
+    local name=$1; shift; bash "$LAB/reset-logs.sh"
+    (cd "$RUN/work" && gk_env PATH="$KCBIN:$BASE_PATH" SSL_CERT_FILE="$RUN/pki/bundle.pem" XAI_API_KEY=$key "$@" >"$P/dw.tui" 2>&1)
+    echo "DIAG == $name"; results | cut -c1-220 | sed 's/^/DIAG    /'; grep -a -iE 'shar|leader|service|starting' "$P/dw.tui" | cut -c1-250 | head -4 | sed 's/^/DIAG  screen: /'; }
+  outside() { (cd "$RUN/work" && gk_env PATH="$KCBIN:$BASE_PATH" SSL_CERT_FILE="$RUN/pki/bundle.pem" XAI_API_KEY=$key TUI_MAX=170 "$@" >"$P/out.tui" 2>&1) & sleep 12; cli leader list 2>&1 | head -5 | sed 's/^/DIAG list: /'; }
+  B=(python3 -I "$T" "DONE plugin-who" "SCENARIO=plugin-who" grok --always-approve)
+  outside python3 -I "$T" "never" "" grok --leader --always-approve
+  win "control: --leader, same key, same environment" "${B[@]}" --leader
+  win "--leader, same key, MARK differs" MARK=inside "${B[@]}" --leader
+  win "--leader, same key, proxy differs" HTTPS_PROXY=http://127.0.0.1:8787 "${B[@]}" --leader
+  python3 -I -c 'import sys; p=sys.argv[1]; s=open(p).read(); open(p,"w").write(s.replace("[cli]","[cli]\nuse_leader = true").replace("[features]","[features]\nshared_daemon = true"))' "$H/.grok/config.toml"
+  win "sharing on in config and variable, same environment" GROK_SHARED_DAEMON=1 "${B[@]}"
+  win "sharing on in config and variable, proxy differs" GROK_SHARED_DAEMON=1 HTTPS_PROXY=http://127.0.0.1:8787 "${B[@]}"
+  win "the same with --no-leader" GROK_SHARED_DAEMON=1 HTTPS_PROXY=http://127.0.0.1:8787 "${B[@]}" --no-leader
+  win "the same through exec" GROK_SHARED_DAEMON=1 python3 -I "$T" "DONE plugin-who" "SCENARIO=plugin-who" "$KC" exec --agent grok --config "$LAB_CFG" -- grok --always-approve
+  cli leader list 2>&1 | head -5 | sed 's/^/DIAG list: /'
 }
