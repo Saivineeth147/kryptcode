@@ -22,4 +22,4 @@ Notes:
 
 - Muse needs `api.meta.ai`, also when your model comes from somewhere else. The starter config allows it.
 - To keep your Meta key out of Muse, give KryptCode a secret with `from_env: META_API_KEY`, `hosts: [api.meta.ai]` and `export_as: [META_API_KEY]`. Muse prefers that variable over a browser sign-in.
-- Checked with Muse Code 1.5.1 on Linux, macOS and Windows, with a made-up key and a custom model endpoint. A Meta account or key through KryptCode has not been checked.
+- Checked with Muse Code 1.5.1 on Linux and macOS, with a made-up key and a custom model endpoint. A Meta account or key through KryptCode has not been checked. On Windows it is not fully tested yet.
