@@ -24,6 +24,8 @@ export const docsNav: NavGroup[] = [
       { slug: 'agents/opencode', label: 'OpenCode' },
       { slug: 'agents/openclaw', label: 'OpenClaw' },
       { slug: 'agents/grok-build', label: 'Grok Build' },
+      { slug: 'agents/muse-code', label: 'Muse Code' },
+      { slug: 'agents/copilot-cli', label: 'Copilot CLI' },
       { slug: 'agents/plugins', label: 'Agent plugins' },
       { slug: 'agents/other', label: 'Any other agent' },
     ],

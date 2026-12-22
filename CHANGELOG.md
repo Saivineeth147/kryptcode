@@ -6,11 +6,11 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Added
 
-- A plugin for Claude Code, Codex and Grok Build (`plugins/kryptcode`, installed from this repository) that says at the start of a session whether it really runs behind KryptCode, with skills for status, refusals, scan and how to start. See [docs/agents/plugins.md](docs/agents/plugins.md).
+- A plugin for Claude Code, Codex, Grok Build, Muse Code and GitHub Copilot CLI (`plugins/kryptcode`, installed from this repository) that says whether a session really runs behind KryptCode, with skills for status, refusals, scan and how to start. See [docs/agents/plugins.md](docs/agents/plugins.md).
 - `kryptcode status`: says whether the session it runs in goes through KryptCode, checked with the gateway itself, and names variables that look like real credentials.
 - `kryptcode refusals`: lists recently refused requests from the audit log.
 - `kryptcode hook session-start`, which the plugin runs.
-- `grok` and `muse` agents in the starter config and in `kryptcode init`.
+- `grok`, `muse` and `copilot` agents in the starter config and in `kryptcode init`.
 
 ### Changed
 
