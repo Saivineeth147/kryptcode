@@ -71,7 +71,9 @@ def resolve(step, tool_names, shell):
             return name, {"command": cmd, "description": "lab step"}
         if name == "exec_command":
             return name, {"cmd": cmd}
-        if name in ("run_terminal_command", "Shell", "bash", "powershell", "muse__bash"):  # Grok, Grok 2, Copilot, Muse
+        if name == "muse__bash":
+            return name, {"command": cmd, "yield_time_ms": 60000}  # it moves on after 10 s otherwise
+        if name in ("run_terminal_command", "Shell", "bash", "powershell"):  # Grok, Grok 2, Copilot
             return name, {"command": cmd, "description": "lab step"}
         if name == "shell_command":
             return name, {"command": cmd}
