@@ -1,0 +1,12 @@
+on:
+  issues:
+    types: [opened]
+jobs:
+  kick:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh --repo "$GITHUB_REPOSITORY" workflow run --ref main agent.yml
+        env:
+          GH_TOKEN: ${{ github.token }}

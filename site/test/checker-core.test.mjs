@@ -246,3 +246,45 @@ test('summarize: no em dashes in any headline', () => {
     assert.doesNotMatch(s.headline + s.sub, /\u2014/);
   }
 });
+
+test('summarize counts one file and no files in plain English', () => {
+  const base = { name: 'o/r', where: 'main', nWorkflows: 1, checked: 1, unchecked: 0, listCut: false, main: 0, unclear: 0, counts: [], agents: 0 };
+  const all = (s) => `${s.headline} ${s.sub}`;
+  for (const o of [
+    { ...base, unchecked: 1 },
+    { ...base, unchecked: 1, agents: 1 },
+    { ...base, unchecked: 1, unclear: 1 },
+    { ...base, checked: 0, unchecked: 2 },
+    { ...base },
+    { ...base, checked: 3 },
+  ]) {
+    const t = all(summarize(o));
+    assert.doesNotMatch(t, /\b1 files?\b[^.]*\bwere\b/, t);
+    assert.doesNotMatch(t, /\b0 files?\b/, t);
+    assert.doesNotMatch(t, /None of the 1\b/, t);
+  }
+  assert.match(all(summarize({ ...base, unchecked: 1 })), /The 1 file that was checked runs no AI agent/);
+  assert.match(all(summarize({ ...base, checked: 0, unchecked: 2 })), /No file could be checked/);
+  assert.match(all(summarize({ ...base, checked: 3 })), /None of the 3 workflow files checked/);
+});
+
+test('readCapped stops a body that passes the limit', async () => {
+  const { readCapped } = await import('../src/lib/checker-core.mjs');
+  const small = new Response('hello');
+  assert.equal(await readCapped(small, 10), 'hello');
+  // Content-Length over the limit: nothing is read.
+  let pulled = 0;
+  const lying = new Response(new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(8)); } }), { headers: { 'content-length': '999' } });
+  assert.equal(await readCapped(lying, 10), null);
+  assert.ok(pulled <= 1, `read ${pulled} chunks`);
+  // No length: the stream is cut once it passes the limit.
+  let chunks = 0;
+  const endless = new Response(new ReadableStream({ pull(c) { chunks++; c.enqueue(new Uint8Array(4)); } }));
+  assert.equal(await readCapped(endless, 10), null);
+  assert.ok(chunks <= 4, `read ${chunks} chunks`);
+  // Exactly at the limit is kept.
+  assert.equal(await readCapped(new Response('x'.repeat(10)), 10), 'x'.repeat(10));
+  // Multi-byte text is counted in bytes and decoded whole.
+  assert.equal(await readCapped(new Response('é'.repeat(5)), 10), 'é'.repeat(5));
+  assert.equal(await readCapped(new Response('é'.repeat(6)), 10), null);
+});

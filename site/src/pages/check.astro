@@ -70,7 +70,7 @@ const LOCAL = 'kryptcode scan';
       <p>The checker uses the scan rules from KryptCode, the open source gateway that keeps real keys away from AI agents. In a clone of the repository, on Linux or macOS:</p>
       <pre><code>{INSTALL}
 {LOCAL}</code></pre>
-      <p>This page runs the newest scan rules, which are not in a release yet. Release 0.4.0, which the command above installs today, flags more workflows than these rules do, so until the next release its results can differ from this page.</p>
+      <p>This page runs the same scan rules as release 0.4.1, which the command above installs. Release 0.4.0 flagged more workflows than these rules do, so update if you have it.</p>
       <p>It reads local files only and works on private repositories and other branches too. Other ways to install are on the <a href="/docs/install">install page</a>, and the <a href="/docs/scan">scan docs</a> explain every rule and how to run it in CI.</p>
 
       <h2 id="ck-how">What this page does</h2>
@@ -89,7 +89,7 @@ const LOCAL = 'kryptcode scan';
 <script>
   import {
     API, MAX_TOTAL, GitHubError, apiError, parseInput, validRef, rawURL, blobURL,
-    shareHash, readHash, isUnclear, scriptFiles, pickInitial, actionFiles, localUses, isWorkflow, SETTINGS_FILES, MAX_FILE,
+    shareHash, readHash, isUnclear, scriptFiles, pickInitial, actionFiles, localUses, isWorkflow, SETTINGS_FILES, MAX_FILE, readCapped,
     rawOutcome, capItems, summarize,
   } from '../lib/checker-core.mjs';
 
@@ -159,7 +159,9 @@ const LOCAL = 'kryptcode scan';
     return sha;
   }
 
-  async function raw(owner: string, repo: string, ref: string, path: string): Promise<string | null> {
+  // raw gives the file's text, null when GitHub has no such file, or
+  // false when it is larger than MAX_FILE (never downloaded whole).
+  async function raw(owner: string, repo: string, ref: string, path: string): Promise<string | null | false> {
     let res: Response;
     try {
       res = await fetch(rawURL(owner, repo, ref, path), { credentials: 'omit', referrerPolicy: 'no-referrer' });
@@ -170,7 +172,8 @@ const LOCAL = 'kryptcode scan';
     if (outcome === 'missing') return null;
     if (outcome === 'rate') throw new GitHubError('rate', 'GitHub has paused file downloads from your network for a while.');
     if (outcome === 'error') throw new GitHubError('http', `GitHub answered ${res.status} for ${path}. Try again in a minute.`);
-    return res.text();
+    const text = await readCapped(res, MAX_FILE);
+    return text === null ? false : text;
   }
 
   async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
@@ -275,7 +278,7 @@ const LOCAL = 'kryptcode scan';
           if (!t.guess) skipped.push(`${t.path}: not checked, GitHub did not serve it`);
           return;
         }
-        if (text.length > MAX_FILE) {
+        if (text === false) {
           skipped.push(`${t.path}: larger than 2 MiB, not checked`);
           return;
         }

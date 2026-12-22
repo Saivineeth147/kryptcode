@@ -4,6 +4,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-22
+
 ### Added
 
 - `kryptcode scan` marks findings that depend on settings the files don't show (environment reviewers, repository variables, an unknown repository name, an unreadable gate script) as unclear: `"certainty": "unclear"` in JSON, a note in SARIF, a section of their own in text. They never change the exit status.
@@ -17,6 +19,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - `kryptcode scan` no longer counts keys held by a proxy the agent can't read (codex-action's default strategy, a gh-aw firewall's `--exclude-env`, model calls with no tools) or `copilot-requests: write` as reachable. Where proof of a gate or a proxy is missing, the finding is unclear rather than dropped: agents run as another user, agents started by a dispatch from a job outsiders can start, gate scripts that don't call a permission lookup.
 - `kryptcode scan` follows dispatches from jobs outsiders can start to the workflows they start, in every common form (`gh workflow run`, the REST endpoints through `gh api` or `curl`, `actions/github-script` or a repository script, dispatch actions), and reports them as unclear. A dispatch it sees but can't read leads to every workflow that listens.
 - `kryptcode scan` no longer takes a test on the issue's or pull request's author as a check on comment and review events, where someone else is acting.
+- `kryptcode scan` follows a needed job's permission check into a job that runs on `!failure()`, and no longer takes a gate that only skips the needed job as a check there. It reads `gh` flags before `workflow run` (`gh --repo "$GITHUB_REPOSITORY" workflow run`), and treats `peter-evans/slash-command-dispatch` with a permission set at run time as a dispatch that may let anyone in.
 - `kryptcode scan` follows same-repository references written with `$/` (reusable workflows and local actions) like `./`.
 - `kryptcode scan` no longer reads agent names inside quoted text, HTML entities, assignments, `command -v` lookups or case patterns as agent runs.
 
@@ -117,6 +120,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 - Minimum Go raised to 1.27.5 (older go commands fetch it), since earlier releases have known flaws in the HTTP, TLS and certificate code KryptCode uses; the Docker image builds on Go 1.27.5 and both base images are pinned by digest.
 
-[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Saivineeth147/kryptcode/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Saivineeth147/kryptcode/releases/tag/v0.3.0

@@ -1,0 +1,19 @@
+# The gate skips the check job for outsiders, but !failure() still runs
+# the agent job when a needed job is skipped.
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  check:
+    if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+  agent:
+    needs: check
+    if: ${{ !failure() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "answer the thread" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

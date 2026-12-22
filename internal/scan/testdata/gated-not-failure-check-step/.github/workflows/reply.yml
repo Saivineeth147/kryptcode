@@ -1,0 +1,22 @@
+# The check job fails for users without write access, and !failure()
+# skips the agent job when a needed job fails.
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          perm=$(gh api repos/${{ github.repository }}/collaborators/${{ github.event.comment.user.login }}/permission --jq .permission)
+          [ "$perm" = admin ] || [ "$perm" = write ] || exit 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+  agent:
+    needs: check
+    if: ${{ !failure() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "answer the thread" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

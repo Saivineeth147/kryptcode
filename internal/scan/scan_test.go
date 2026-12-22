@@ -109,7 +109,13 @@ var fixtures = map[string][]string{
 	"gated-slash-command-writers":      nil, // dispatches for writers only
 	"gated-event-name-check":           nil, // names the event, sends nothing
 	"safe-dispatch-named-with-inputs":  nil, // starts build.yml only
-	"gated-dispatch-maintainer":        nil, // only writers start the dispatch
+	// F-65: !failure() follows a check that fails its job, not a skip.
+	"gated-not-failure-check-step": {"agent-reads-outsider-text high"},
+	"bad-not-failure-skip-gate":    {"outsider-starts-agent critical"},
+	// F-70, F-71
+	"unclear-dispatch-gh-global-flags":      {"outsider-starts-agent high unclear"},
+	"unclear-slash-command-permission-expr": {"outsider-starts-agent high unclear"},
+	"gated-dispatch-maintainer":             nil, // only writers start the dispatch
 	// F-69: the issue or PR author gates only events where they act.
 	"bad-issue-author-on-comment":     {"outsider-starts-agent critical"},
 	"bad-pr-author-on-review-comment": {"outsider-starts-agent critical"},

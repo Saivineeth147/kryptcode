@@ -1096,14 +1096,19 @@ func splitAll(cond string) []string {
 var resultTestRe = regexp.MustCompile(`(?i)needs\s*\.\s*([\w-]+)\s*\.\s*result\s*(==|!=)\s*'(\w+)'`)
 
 // tie says how a job depends on a needed job: it runs only if the needed
-// job passed, or only if it wasn't skipped (so it still runs when the
-// needed job failed).
+// job passed, only if it wasn't skipped (so it still runs when the needed
+// job failed), or only if it didn't fail (!failure(): it still runs when
+// the needed job was skipped).
 type tie int
 
 const (
 	tiePassed tie = iota + 1
 	tieNotSkipped
+	tieNotFailed
 )
+
+// notFailureRe finds !failure() in an if:.
+var notFailureRe = regexp.MustCompile(`!\s*failure\s*\(\s*\)`)
 
 // requiredNeeds lists the needed jobs that j can't run without. With no
 // always(), failure() or cancelled(), a needed job that fails or is
@@ -1133,6 +1138,12 @@ func requiredNeeds(j *job) map[string]tie {
 				notFailed[name] = true
 			}
 		}
+		// !failure() in the branch: any needed job that fails skips j.
+		if notFailureRe.MatchString(br) {
+			for _, n := range j.Needs {
+				notFailed[n] = true
+			}
+		}
 		for n := range notSkipped {
 			if cur[n] == 0 {
 				if notFailed[n] {
@@ -1140,6 +1151,11 @@ func requiredNeeds(j *job) map[string]tie {
 				} else {
 					cur[n] = tieNotSkipped
 				}
+			}
+		}
+		for n := range notFailed {
+			if cur[n] == 0 {
+				cur[n] = tieNotFailed
 			}
 		}
 		if first {
@@ -1151,8 +1167,12 @@ func requiredNeeds(j *job) map[string]tie {
 			switch {
 			case !ok:
 				delete(out, n)
-			case c > t:
+			case c == t:
+			case t == tiePassed:
 				out[n] = c // the weaker tie wins
+			case c == tiePassed:
+			default:
+				delete(out, n) // one branch runs on a skip, the other on a failure
 			}
 		}
 	}
@@ -1179,17 +1199,18 @@ func (a *analyzer) neededGate(wf *workflow, j *job, seen map[string]bool, event 
 			// A gate in dep's own if: skips it, which ties of both kinds
 			// follow. A step that stops dep by failing only holds when j
 			// needs dep to pass.
-			if ok, why := a.gateFor(dep.If, nil, event); ok {
+			skipHolds := t == tiePassed || t == tieNotSkipped
+			if ok, why := a.gateFor(dep.If, nil, event); ok && skipHolds {
 				return true, why + " in job " + strconv.Quote(dep.ID)
 			}
-			if t == tiePassed && a.checksPermission(dep, false) {
+			if (t == tiePassed || t == tieNotFailed) && a.checksPermission(dep, false) {
 				return true, "permission check in job " + strconv.Quote(dep.ID)
 			}
 			if strings.Contains(strings.ReplaceAll(j.If, " ", ""), "needs."+dep.ID+".outputs") && a.checksPermission(dep, true) {
 				return true, "permission check in job " + strconv.Quote(dep.ID)
 			}
 			// dep is skipped when what it needs fails or is skipped.
-			if ok, why := a.neededGate(wf, dep, seen, event); ok {
+			if ok, why := a.neededGate(wf, dep, seen, event); ok && skipHolds {
 				return true, why
 			}
 		}

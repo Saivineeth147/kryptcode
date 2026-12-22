@@ -14,6 +14,39 @@ export const MAX_WORKFLOWS = 300;
 export const MAX_TOTAL = 30 << 20;
 export const SETTINGS_FILES = ['.claude/settings.json', '.gemini/settings.json', '.codex/config.toml'];
 
+// readCapped reads a fetch Response body, stopping once it passes max
+// bytes, so a huge file is never downloaded whole. Returns the text, or
+// null when the body is larger than max. A Content-Length over max stops
+// it before any of the body is read.
+export async function readCapped(res, max = MAX_FILE) {
+  const len = Number(res.headers?.get?.('content-length'));
+  if (Number.isFinite(len) && len > max) {
+    try { await res.body?.cancel(); } catch { /* already closed */ }
+    return null;
+  }
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const t = await res.text();
+    return new TextEncoder().encode(t).length > max ? null : t;
+  }
+  const reader = res.body.getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) {
+      try { await reader.cancel(); } catch { /* already closed */ }
+      return null;
+    }
+    parts.push(value);
+  }
+  const buf = new Uint8Array(n);
+  let off = 0;
+  for (const p of parts) { buf.set(p, off); off += p.length; }
+  return new TextDecoder().decode(buf);
+}
+
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 
@@ -250,10 +283,12 @@ export function summarize({ name, where, nWorkflows, checked, unchecked, listCut
     const headline = unchecked > 0
       ? `Could not check ${unchecked} of ${plural(total, 'file')} in ${name}`
       : `Could not check every file in ${name}`;
+    const theChecked = checked === 1 ? 'the 1 file that was checked' : `the ${checked} files that were checked`;
     let found;
-    if (unclear > 0) found = `In the ${plural(checked, 'file')} that were checked, ${plural(unclear, 'thing')} below could not be settled by the rules.`;
-    else if (agents === 0) found = `None of the ${plural(checked, 'file')} that were checked runs an AI agent these rules know.`;
-    else found = `The rules found ${plural(agents, 'AI agent step')} in the ${plural(checked, 'file')} that were checked and none of the patterns they look for.`;
+    if (checked === 0) found = 'No file could be checked, so the rules had nothing to read.';
+    else if (unclear > 0) found = `In ${theChecked}, ${plural(unclear, 'thing')} below could not be settled by the rules.`;
+    else if (agents === 0) found = checked === 1 ? 'The 1 file that was checked runs no AI agent these rules know.' : `None of ${theChecked} runs an AI agent these rules know.`;
+    else found = `The rules found ${plural(agents, 'AI agent step')} in ${theChecked} and none of the patterns they look for.`;
     const why = unchecked > 0 ? 'The files not checked are listed under What was checked, and they could hold problems these rules would flag.' : `${gap}.`;
     return { incomplete, headline, sub: `This is not a complete result. ${found} ${why}` };
   }
@@ -261,7 +296,8 @@ export function summarize({ name, where, nWorkflows, checked, unchecked, listCut
     return { incomplete, headline: `${plural(unclear, 'thing')} in ${name} the rules could not settle`, sub: 'No likely problems, but the items below need someone who knows the repository to look.' };
   }
   if (agents === 0) {
-    return { incomplete, headline: `No AI agent steps found in ${name}`, sub: `None of the ${plural(checked, 'workflow file')} checked runs an AI agent these rules know, so there was nothing for them to flag.` };
+    const which = checked === 1 ? 'The 1 workflow file checked runs no AI agent' : `None of the ${checked} workflow files checked runs an AI agent`;
+    return { incomplete, headline: `No AI agent steps found in ${name}`, sub: `${which} these rules know, so there was nothing for them to flag.` };
   }
   return { incomplete, headline: `None of the rules matched in ${name}`, sub: `The rules found ${plural(agents, 'AI agent step')} and none of the patterns they look for. That does not prove the workflows are secure; it means these known problems were not found.` };
 }

@@ -436,7 +436,9 @@ type dispatch struct {
 }
 
 var (
-	ghRunRe      = regexp.MustCompile(`\bgh\s+workflow\s+run\s+["']?([\w./${}-]+)["']?`)
+	// ghRunRe is gh workflow run, with any flags before workflow or
+	// after run (gh --repo "$GITHUB_REPOSITORY" workflow run --ref main x).
+	ghRunRe      = regexp.MustCompile(`\bgh` + ghFlags + `\s+workflow\s+run` + ghFlags + `\s+["']?([\w./${}-]+)["']?`)
 	ghRepoFlagRe = regexp.MustCompile(`(?:-R|--repo)[= ]+["']?([^\s"']+)`)
 	// wfDispatchURLRe is the REST path that dispatches a workflow, as
 	// gh api, curl or any client writes it.
@@ -451,6 +453,9 @@ var (
 	jsRepoRe       = regexp.MustCompile(`\brepo\s*:\s*['"]([^'"]+)['"]`)
 	jsOwnerRe      = regexp.MustCompile(`\bowner\s*:\s*['"]([^'"]+)['"]`)
 )
+
+// ghFlags matches gh flags, each with or without a value.
+const ghFlags = `(?:\s+--?[\w-]+(?:[= ](?:"[^"]*"|'[^']*'|[^\s"'-]\S*))?)*`
 
 // dispatchTarget is one dispatch found in a step: a workflow by name or
 // file ("" when it can't be read), or a repository_dispatch event type
@@ -575,7 +580,7 @@ var (
 	// dispatchMarkRe is any sign that a step sends a dispatch.
 	// Event names alone (a check of context.eventName) and the words
 	// "workflow run" in prose send nothing, so they don't count.
-	dispatchMarkRe          = regexp.MustCompile(`(?i)/dispatches\b|createWorkflowDispatch|createDispatchEvent|\bgh\s+workflow\s+run\b`)
+	dispatchMarkRe          = regexp.MustCompile(`(?i)/dispatches\b|createWorkflowDispatch|createDispatchEvent|\bgh` + ghFlags + `\s+workflow\s+run\b`)
 	workflowDispatchActions = []string{"benc-uk/workflow-dispatch", "the-actions-org/workflow-dispatch", "aurelien-baudet/workflow-dispatch", "convictional/trigger-workflow-and-wait", "lasith-kg/dispatch-workflow"}
 )
 
@@ -583,9 +588,13 @@ func isDispatchAction(st *step) bool {
 	u := usesRepo(st.Uses)
 	if matchRepo(st.Uses, "peter-evans/slash-command-dispatch") {
 		// It dispatches only for commenters with this permission, write
-		// when not set.
-		switch strings.ToLower(strings.TrimSpace(st.With["permission"].Text)) {
-		case "none", "read", "triage":
+		// when not set. A value set at run time may let anyone in, so
+		// it counts as a dispatch (reported as unclear, like every one).
+		p := strings.ToLower(strings.TrimSpace(st.With["permission"].Text))
+		switch {
+		case p == "none", p == "read", p == "triage":
+			return true
+		case strings.Contains(p, "${{"):
 			return true
 		}
 		return false
