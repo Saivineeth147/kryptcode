@@ -72,7 +72,7 @@ uninstall_checks() {
 edition_checks() {
   local o="$P/claude-dir" d="$SRC/plugins/kryptcode-directory" m="$P/dir market" all='kryptcode status;kryptcode refusals;touch not-allowed.txt' s
   denied() { jq -rs '[.[] | select(.type=="result") | .permission_denials[]?.tool_input.command] | join(";")' "$1"; }
-  listed() { jq -r 'select(.subtype=="init") | .slash_commands[] | select(startswith("kryptcode"))' "$1" 2>/dev/null | sort | tr '\n' ' '; }
+  listed() { jq -r 'select(.subtype=="init") | .slash_commands[] | select(startswith("kryptcode"))' "$1" 2>/dev/null | tr -d '\r' | sort | tr '\n' ' '; }  # jq writes CRLF on Windows
   if cli plugin validate "$(native "$d")" --profile directory --strict >"$o.txt" 2>&1; then ok "directory edition: validate --profile directory --strict accepts it"; else bad "directory edition: validate"; tail -12 "$o.txt"; fi
   mkdir -p "$m/.claude-plugin"; cp -r "$d" "$m/edition"
   echo '{"name":"dir-lab","owner":{"name":"lab"},"plugins":[{"name":"kryptcode","source":"./edition"}]}' > "$m/.claude-plugin/marketplace.json"
