@@ -319,7 +319,7 @@ func startHint(getenv func(string) string) string {
 	case "muse":
 		agent, bin = "muse", "muse"
 	}
-	return "kryptcode exec --agent " + agent + " -- " + bin
+	return startCommand(agent, bin)
 }
 
 // hostAgent tells which coding agent started this process, from variables

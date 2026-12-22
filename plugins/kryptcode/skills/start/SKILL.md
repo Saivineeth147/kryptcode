@@ -9,7 +9,9 @@ A session that is already running cannot be moved behind KryptCode: it was start
 2. In a terminal of their own, start the gateway with the real secrets in its environment: `kryptcode run`
 3. In another terminal, start the agent through it. Give the line for the agent you are:
    - Claude Code: `kryptcode exec --agent claude-code -- claude`
-   - Codex: `kryptcode exec --agent codex -- codex`
+   - Codex: `kryptcode exec --agent codex -- codex --no-daemon`
+   - Grok Build: `kryptcode exec --agent grok -- grok`
+   - Muse Code: `kryptcode exec --agent muse -- muse`
    - Another agent: `kryptcode exec --agent NAME -- COMMAND`, with a name from `agents:` in the config
 4. In the new session, ask for the KryptCode status.
 

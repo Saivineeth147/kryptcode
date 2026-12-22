@@ -143,8 +143,9 @@ It reads local files only. Every rule is in [docs/SCAN.md](docs/SCAN.md).
 - [Codex](docs/agents/codex.md)
 - [OpenCode](docs/agents/opencode.md)
 - [OpenClaw](docs/agents/openclaw.md)
+- [Grok Build](docs/agents/grok-build.md)
 
-For Claude Code there is also a [plugin](docs/agents/plugins.md) that says at the start of each session whether it really runs behind KryptCode, and warns by name about real keys left in the environment:
+There is also a [plugin](docs/agents/plugins.md) for Claude Code, Codex and Grok Build that checks at the start of each session whether it really runs behind KryptCode, and warns by name about real keys left in the environment. In Claude Code:
 
 ```
 /plugin marketplace add Saivineeth147/kryptcode

@@ -12,6 +12,10 @@ agents:                        # `kryptcode init` writes these token files
     token_file: agents/claude-code.token
   - name: codex
     token_file: agents/codex.token
+  - name: grok
+    token_file: agents/grok.token
+  - name: muse
+    token_file: agents/muse.token
   - name: opencode
     token_file: agents/opencode.token
   - name: openclaw
@@ -39,10 +43,10 @@ secrets:
 
 rules:                         # first match wins
   - name: model-apis
-    hosts: [api.anthropic.com, api.openai.com, chatgpt.com, "*.chatgpt.com", opencode.ai, "*.opencode.ai", openrouter.ai]
+    hosts: [api.anthropic.com, api.openai.com, chatgpt.com, "*.chatgpt.com", opencode.ai, "*.opencode.ai", openrouter.ai, api.x.ai, cli-chat-proxy.grok.com]
     action: allow
   - name: agent-sign-in
-    hosts: [claude.ai, claude.com, platform.claude.com, auth.openai.com]
+    hosts: [claude.ai, claude.com, platform.claude.com, auth.openai.com, auth.x.ai]
     action: allow
   - name: github-no-delete
     hosts: [api.github.com]

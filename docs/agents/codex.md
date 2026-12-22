@@ -1,8 +1,10 @@
 # Codex
 
 ```sh
-kryptcode exec --agent codex -- codex
+kryptcode exec --agent codex -- codex --no-daemon
 ```
+
+**Keep `--no-daemon`.** Without it, the Codex interface hands its work to a background server that it leaves running. If that server was first started without KryptCode, a later `kryptcode exec -- codex` joins it, and the session runs with the server's environment, real keys included. `kryptcode exec` warns when the flag is missing. `codex exec` does not use the server. If your Codex does not know the flag, leave it out.
 
 Codex takes a CA bundle from `CODEX_CA_CERTIFICATE` (or `SSL_CERT_FILE`) ([Codex environment variables](https://developers.openai.com/codex/environment-variables)). KryptCode points both at `~/.kryptcode/ca-bundle.pem`, which holds your system roots plus the KryptCode CA, so normal sites keep working.
 

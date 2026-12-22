@@ -1,0 +1,69 @@
+# Grok Build, for run-plugins.sh.
+AGENT_NAME=grok MODEL_KEY=$LAB_MODEL_KEY_OPENAI SAYS_MISSING='not found' SAYS_OLD='unknown command' HOOK=failures TYPE=hello
+
+gk_env() {
+  local home=(HOME="$H"); [ "$LAB_OS" = windows ] && home+=(USERPROFILE="$(cygpath -w "$H")")
+  clean_env "${home[@]}" GROK_HOME="$H/.grok" GROK_DISABLE_AUTOUPDATER=1 TERM=xterm-256color "$@"
+}
+cli() { gk_env PATH="$BASE_PATH" grok "$@"; }
+setup() {
+  local work; work=$(cd "$RUN/work" && { pwd -W 2>/dev/null || pwd -P; }); [ "$LAB_OS" = windows ] && work=${work//\//\\}
+  mkdir -p "$H/.grok"
+  cat > "$H/.grok/config.toml" <<X
+[cli]
+auto_update = false
+
+[features]
+telemetry = false
+
+[models]
+default = "lab"
+
+[model.lab]
+model = "lab-model"
+base_url = "https://model.lab.test/v1"
+env_key = "XAI_API_KEY"
+api_backend = "responses"
+context_window = 100000
+X
+  printf '[folders.%s]\ntrusted = true\ndecided_at = 1700000000\n' "$(jq -n --arg d "$work" '$d')" > "$H/.grok/trusted_folders.toml"
+  cp "$H/.grok/config.toml" "$P/grok-config.before"
+}
+launch() {
+  local mode=$1 pre=() env=(PATH="$WITH_PATH" RUN="$RUN" KC="$KC" LAB_PATH="$LAB_PATH")
+  case $mode in
+    behind|down) pre=("$KC" exec --agent grok --config "$LAB_CFG" --) ;;
+    bare) env+=(KRYPTCODE_CONFIG="$LAB_CFG" SSL_CERT_FILE="$RUN/pki/bundle.pem" XAI_API_KEY=lab-key OTHER_API_KEY="$REAL_LOOKING") ;;
+  esac
+  cd "${CWD:-$RUN/work}" || return
+  : > "$OUT"
+  [ "$mode" = down ] || gk_env "${env[@]}" ${pre[@]+"${pre[@]}"} timeout 120 grok -p "SCENARIO=$SC" --always-approve </dev/null >"$OUT" 2>"$OUT.stderr"
+  [ -z "${WANT_MSG:-}" ] ||
+    gk_env "${env[@]}" python3 -I "$LAB/tools/tui.py" "${UNTIL:-hook .{0,60} failed, ignored.{20}|Worked for}" "$TYPE" ${pre[@]+"${pre[@]}"} grok >"$OUT.tui" 2>&1
+  cd "$RUN"
+}
+message() { grep -a -E "hook .* failed" "$1.tui" 2>/dev/null; }
+install_checks() {
+  local o="$P/grok-install.txt"
+  cli plugin validate "$(native "$SRC/plugins/kryptcode")" >"$o" 2>&1; has "plugin validate accepts the plugin" "$o" "Plugin manifest is valid."
+  publish 0.0.1
+  cli plugin marketplace add Saivineeth147/kryptcode >"$o" 2>&1; cli plugin install kryptcode >>"$o" 2>&1
+  has "Grok asks for --trust before it installs hooks" "$o" "Added marketplace kryptcode" "re-run with --trust"
+  cli plugin install kryptcode --trust >"$o" 2>&1; has "installs from the repository" "$o" "Installed 1 plugin(s)"
+  cli plugin install kryptcode --trust >"$o" 2>&1; has "a second install changes nothing" "$o" "already installed"
+  publish "$VERSION"
+  { cli plugin marketplace update; cli plugin update kryptcode; } >"$o" 2>&1
+  has "updates over an older copy" "$o" "$VERSION"
+  same "still installed once" "$(cli plugin list 2>/dev/null | grep -c '^ *kryptcode-')" 1
+}
+uninstall_checks() {
+  local o="$P/grok-uninstall.txt"
+  { cli plugin uninstall kryptcode; cli plugin marketplace remove kryptcode; } >"$o" 2>&1
+  has "uninstalls while the gateway runs" "$o" "Uninstalled 1 plugin(s): kryptcode" "Removed marketplace kryptcode"
+  same "the user's own settings are unchanged" "$(python3 -I -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb")); [d.pop(k,0) for k in ("plugins","marketplace")]; print(d==tomllib.load(open(sys.argv[2],"rb")) or d)' "$(native "$H/.grok/config.toml")" "$(native "$P/grok-config.before")")" True
+  same "no installed plugin is left" "$(find "$H/.grok/installed-plugins" -name '*kryptcode*')" ""
+  info "Grok itself keeps: $(grep -A1 '^\[plugins\]' "$H/.grok/config.toml" | tail -1), and $(find "$H/.grok/marketplace-cache" -name plugin.json | wc -l | tr -d ' ') unused copy in its marketplace cache"
+  WANT_MSG=1 behind plugin-status "$P/grok-gone.out"; message "$P/grok-gone.out" > "$P/grok-gone.msg"; results | tail -n 7 > "$P/grok-gone.txt"
+  same "after uninstall the hook no longer runs" "$(cat "$P/grok-gone.msg")" ""
+  has "after uninstall the gateway still protects the session" "$P/grok-gone.txt" "KryptCode: ON for this session"
+}

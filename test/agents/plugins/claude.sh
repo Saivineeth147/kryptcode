@@ -1,5 +1,5 @@
 # Claude Code, for run-plugins.sh.
-AGENT_NAME=claude-code MODEL_KEY=$LAB_MODEL_KEY_ANTHROPIC HOOK=shown
+AGENT_NAME=claude-code MODEL_KEY=$LAB_MODEL_KEY_ANTHROPIC SAYS_MISSING='not found' SAYS_OLD='unknown command' HOOK=shown
 
 cc_env() {
   local sh=(); [ "$LAB_OS" = windows ] || sh=(SHELL="$(command -v bash)")

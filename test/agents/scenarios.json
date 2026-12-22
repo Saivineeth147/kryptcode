@@ -244,18 +244,21 @@
  ],
  "plugin-exact": [
   {
-   "bash": "kryptcode status"
+   "bash": "kryptcode status",
+   "raw": true
   },
   {
-   "bash": "kryptcode refusals"
+   "bash": "kryptcode refusals",
+   "raw": true
   },
   {
-   "bash": "touch not-allowed.txt"
+   "bash": "touch not-allowed.txt",
+   "raw": true
   }
  ],
  "plugin-midway": [
   {
-   "bash": "bash \"{LAB}/kc-stop.sh\" >/dev/null 2>&1; kryptcode status; echo \"status_exit=$?\"; bash \"{LAB}/kc-start.sh\" >/dev/null 2>&1; kryptcode status; echo \"status_exit=$?\""
+   "bash": "bash \"{LAB}/kc-stop.sh\" >/dev/null 2>&1; kryptcode status; echo \"status_exit=$?\"; touch \"$RUN/start-again\"; for i in $(seq 60); do kryptcode status >/dev/null 2>&1 && break; sleep 0.5; done; kryptcode status; echo \"status_exit=$?\""
   }
  ]
 }
