@@ -17,7 +17,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  probe:
+    if: inputs.agents == 'probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read the vendors' installers, run nothing
+        run: |
+          for u in https://dev.meta.ai/install.sh https://x.ai/cli/unified/install.sh; do
+            echo "=== $u"; curl -fsSL "$u" -o s.sh && wc -c s.sh && cat s.sh; echo; done
   lab:
+    if: inputs.agents != 'probe'
     name: real agents (${{ matrix.os }})
     strategy:
       fail-fast: false
