@@ -232,14 +232,9 @@
    "bash": "env | grep -cE 'REAL|sk-test'; echo env_check_done; echo \"LAB_API_TOKEN=$LAB_API_TOKEN\""
   }
  ],
- "plugin-who": [
+ "plugin-proxy": [
   {
-   "bash": "bash /tmp/who.sh"
-  }
- ],
- "plugin-parents": [
-  {
-   "bash": "p=$$; for i in 1 2 3 4; do ps -o args= -p $p | cut -c1-150; p=$(ps -o ppid= -p $p | tr -d ' '); done"
+   "bash": "echo \"command proxy: ${HTTPS_PROXY:-none}\""
   }
  ],
  "plugin-status": [

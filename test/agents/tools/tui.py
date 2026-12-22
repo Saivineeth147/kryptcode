@@ -67,7 +67,6 @@ def shown():
 threading.Thread(target=pump, daemon=True).start()
 start, typed = time.time(), bool(texts)
 again = typed
-seen = {}
 while time.time() - start < float(os.environ.get("TUI_MAX", 30)) and not gone() and not until.search(shown()) and (texts or not typed or time.time() - last < 7):
     if texts and buf and time.time() - last > 2:
         write(texts.pop(0).encode())
@@ -77,16 +76,8 @@ while time.time() - start < float(os.environ.get("TUI_MAX", 30)) and not gone() 
     elif again and not texts and time.time() - last > 3:
         write(b"\r")  # some interfaces take an Enter that quickly follows typing for part of a paste
         again = False
-    for w in ("failed, ignored", "Worked for", "hello"):
-        if w not in seen and re.search(w.replace(" ", r"\s*"), shown()):
-            seen[w] = round(time.time() - start, 1)
     time.sleep(0.2)
 time.sleep(0.3)
 end()
 sys.stdout.reconfigure(encoding="utf-8")  # Windows would use a code page without box characters
 print("\n".join(l for l in shown().splitlines() if l.strip()))
-if os.environ.get("TUI_TIMES"):
-    for w in ("failed, ignored", "Worked for"):
-        if w not in seen and re.search(w.replace(" ", r"\s*"), shown()):
-            seen[w] = "at the end"
-    open(os.environ["TUI_TIMES"], "a").write("%s after %.1fs: %s\n" % (sys.argv[1][:12], time.time() - start, seen))
