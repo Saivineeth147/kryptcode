@@ -202,3 +202,66 @@ export function scriptFiles(text) {
   for (const m of String(text).matchAll(SCRIPT_REQUIRE_RE)) add(m[1] || m[2]);
   return [...out];
 }
+
+// rawOutcome sorts a raw.githubusercontent.com answer: a 404 means the
+// file is not there, a 429 means GitHub paused downloads, and any other
+// failure stops the check. The page never shows a result for a check
+// that stopped, so a rate limit can't turn into a clean headline.
+export function rawOutcome(status) {
+  if (status >= 200 && status < 300) return 'ok';
+  if (status === 404) return 'missing';
+  if (status === 429) return 'rate';
+  return 'error';
+}
+
+// capItems keeps the first n items and says which ones a limit left out,
+// so no file is dropped without the result saying so.
+export function capItems(items, n, why) {
+  const keep = items.slice(0, n);
+  const skipped = items.slice(n).map((t) => `${t.path}: not checked, ${why}`);
+  return { keep, skipped };
+}
+
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+// summarize writes the headline and the line under it. A check that could
+// not read every file never gets a clean headline: when nothing was found,
+// the headline leads with what was not checked.
+//   checked: files the rules read; unchecked: files that could not be read,
+//   parsed or were left out by a limit (each counts once); listCut: GitHub
+//   shortened the repository's file list; main, unclear: finding counts;
+//   counts: [[severity, n]...] for the likely problems; agents: agent steps.
+export function summarize({ name, where, nWorkflows, checked, unchecked, listCut, main, unclear, counts, agents }) {
+  const incomplete = unchecked > 0 || listCut;
+  const total = checked + unchecked;
+  const gap = unchecked > 0
+    ? `${plural(unchecked, 'file')} could not be checked`
+    : 'GitHub listed only part of this repository\'s files, so local actions and settings files were looked up by name and some may have been missed';
+  if (nWorkflows === 0 && unchecked === 0) {
+    return { incomplete: false, headline: `${name} has no workflow files on ${where}.`, sub: 'There is nothing in .github/workflows for these rules to check.' };
+  }
+  if (main > 0) {
+    let sub = counts.map(([s, n]) => `${n} ${s}`).join(', ') + '.';
+    if (incomplete) sub += ` ${gap}, so there may be more.`;
+    sub += ' The rules read the workflow files only and can be wrong, so each one needs a human check before anyone acts on it. Each says where it is and how to fix it.';
+    return { incomplete, headline: `${plural(main, 'likely problem')} in ${name}`, sub };
+  }
+  if (incomplete) {
+    const headline = unchecked > 0
+      ? `Could not check ${unchecked} of ${plural(total, 'file')} in ${name}`
+      : `Could not check every file in ${name}`;
+    let found;
+    if (unclear > 0) found = `In the ${plural(checked, 'file')} that were checked, ${plural(unclear, 'thing')} below could not be settled by the rules.`;
+    else if (agents === 0) found = `None of the ${plural(checked, 'file')} that were checked runs an AI agent these rules know.`;
+    else found = `The rules found ${plural(agents, 'AI agent step')} in the ${plural(checked, 'file')} that were checked and none of the patterns they look for.`;
+    const why = unchecked > 0 ? 'The files not checked are listed under What was checked, and they could hold problems these rules would flag.' : `${gap}.`;
+    return { incomplete, headline, sub: `This is not a complete result. ${found} ${why}` };
+  }
+  if (unclear > 0) {
+    return { incomplete, headline: `${plural(unclear, 'thing')} in ${name} the rules could not settle`, sub: 'No likely problems, but the items below need someone who knows the repository to look.' };
+  }
+  if (agents === 0) {
+    return { incomplete, headline: `No AI agent steps found in ${name}`, sub: `None of the ${plural(checked, 'workflow file')} checked runs an AI agent these rules know, so there was nothing for them to flag.` };
+  }
+  return { incomplete, headline: `None of the rules matched in ${name}`, sub: `The rules found ${plural(agents, 'AI agent step')} and none of the patterns they look for. That does not prove the workflows are secure; it means these known problems were not found.` };
+}

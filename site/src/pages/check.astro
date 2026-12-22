@@ -90,6 +90,7 @@ const LOCAL = 'kryptcode scan';
   import {
     API, MAX_TOTAL, GitHubError, apiError, parseInput, validRef, rawURL, blobURL,
     shareHash, readHash, isUnclear, scriptFiles, pickInitial, actionFiles, localUses, isWorkflow, SETTINGS_FILES, MAX_FILE,
+    rawOutcome, capItems, summarize,
   } from '../lib/checker-core.mjs';
 
   const root = document.querySelector<HTMLElement>('.checker')!;
@@ -165,9 +166,10 @@ const LOCAL = 'kryptcode scan';
     } catch {
       throw new GitHubError('network', 'Could not download the files from GitHub. Check your connection and try again.');
     }
-    if (res.status === 404) return null;
-    if (res.status === 429) throw new GitHubError('rate', 'GitHub has paused file downloads from your network for a while.');
-    if (!res.ok) throw new GitHubError('http', `GitHub answered ${res.status} for ${path}. Try again in a minute.`);
+    const outcome = rawOutcome(res.status);
+    if (outcome === 'missing') return null;
+    if (outcome === 'rate') throw new GitHubError('rate', 'GitHub has paused file downloads from your network for a while.');
+    if (outcome === 'error') throw new GitHubError('http', `GitHub answered ${res.status} for ${path}. Try again in a minute.`);
     return res.text();
   }
 
@@ -256,7 +258,8 @@ const LOCAL = 'kryptcode scan';
     }
     if (more > 0) notes.push(`Only the first 300 workflow files were checked; ${more} more were left out.`);
     const nWorkflows = todo.filter((t) => isWorkflow(t.path)).length;
-    if (nWorkflows === 0 && skipped.length === 0) return { files, skipped, notes, nWorkflows: 0 };
+    const listCut = truncated;
+    if (nWorkflows === 0 && skipped.length === 0 && more === 0) return { files, skipped, notes, nWorkflows: 0, more, listCut };
 
     const seen = new Set<string>();
     const fetchAll = async (items: Item[]) => {
@@ -303,7 +306,19 @@ const LOCAL = 'kryptcode scan';
       }
       if (items.length === 0) break;
       onStep('Downloading local actions...');
-      await fetchAll(items.slice(0, 100));
+      const capped = capItems(items, 100, 'the page reads at most 100 local action files at each level');
+      skipped.push(...capped.skipped);
+      await fetchAll(capped.keep);
+      if (truncated) {
+        // Looked up by name: a local action whose action.yml and
+        // action.yaml both failed was not checked.
+        for (const d of want) {
+          const got = files[`${d}/action.yml`] !== undefined || files[`${d}/action.yaml`] !== undefined;
+          const noted = skipped.some((x) => x.startsWith(`${d}/`));
+          const tried = capped.keep.some((t) => t.path.startsWith(`${d}/`));
+          if (tried && !got && !noted) skipped.push(`${d}: local action not found by name, not checked`);
+        }
+      }
     }
     // Scripts that steps run (node .github/scripts/gate.js, require('./x')),
     // so the rules can see whether they check who started the run.
@@ -313,16 +328,22 @@ const LOCAL = 'kryptcode scan';
       for (const f of scriptFiles(text)) scripts.add(f);
     }
     const listed = new Map(entries.filter((e) => e.type === 'blob').map((e) => [e.path, e.size || 0]));
-    const scriptItems: Item[] = [...scripts]
+    const wanted: Item[] = [...scripts]
       .filter((f) => truncated || listed.has(f))
       .map((f) => ({ path: f, size: listed.get(f) || 0, guess: truncated }))
-      .filter((t) => t.size <= MAX_FILE)
-      .slice(0, 50);
+      .filter((t) => {
+        if (t.size <= MAX_FILE) return true;
+        skipped.push(`${t.path}: larger than 2 MiB, not checked`);
+        return false;
+      });
+    const cappedScripts = capItems(wanted, 50, 'the page reads at most 50 scripts');
+    skipped.push(...cappedScripts.skipped);
+    const scriptItems = cappedScripts.keep;
     if (scriptItems.length) {
       onStep('Downloading the scripts workflows run...');
       await fetchAll(scriptItems);
     }
-    return { files, skipped, notes, nWorkflows };
+    return { files, skipped, notes, nWorkflows, more, listCut };
   }
 
   // ---- Scanner ----
@@ -410,7 +431,7 @@ const LOCAL = 'kryptcode scan';
     return li;
   }
 
-  function showResult(out: any, ctx: { owner: string; repo: string; ref: string; sha: string; isDefault: boolean; nWorkflows: number; skipped: string[]; notes: string[] }) {
+  function showResult(out: any, ctx: { owner: string; repo: string; ref: string; sha: string; isDefault: boolean; nWorkflows: number; skipped: string[]; notes: string[]; more: number; listCut: boolean }) {
     list.replaceChildren();
     infoList.replaceChildren();
     uncList.replaceChildren();
@@ -426,25 +447,20 @@ const LOCAL = 'kryptcode scan';
     const name = `${ctx.owner}/${ctx.repo}`;
 
     const counts = SEV_ORDER.slice(0, 4).map((s) => [s, main.filter((f) => f.severity === s).length] as const).filter(([, n]) => n > 0);
-    if (ctx.nWorkflows === 0 && errors.length === 0) {
-      headline.textContent = `${name} has no workflow files on ${ctx.isDefault ? 'its default branch' : ctx.ref}.`;
-      sub.textContent = 'There is nothing in .github/workflows for these rules to check.';
-    } else if (main.length > 0) {
-      headline.textContent = `${main.length} likely problem${main.length === 1 ? '' : 's'} in ${name}`;
-      sub.textContent = counts.map(([s, n]) => `${n} ${s}`).join(', ') + '. The rules read the workflow files only and can be wrong, so each one needs a human check before anyone acts on it. Each says where it is and how to fix it.';
-    } else if (unclear.length > 0) {
-      headline.textContent = `${unclear.length} thing${unclear.length === 1 ? '' : 's'} in ${name} the rules could not settle`;
-      sub.textContent = 'No likely problems, but the items below need someone who knows the repository to look.';
-    } else if (agents === 0) {
-      headline.textContent = `No AI agent steps found in ${name}`;
-      sub.textContent = `None of the ${files.length} workflow file${files.length === 1 ? '' : 's'} checked runs an AI agent these rules know, so there was nothing for them to flag.`;
-    } else {
-      headline.textContent = `None of the rules matched in ${name}`;
-      sub.textContent = `The rules found ${agents} AI agent step${agents === 1 ? '' : 's'} and none of the patterns they look for. That does not prove the workflows are secure; it means these known problems were not found.`;
-    }
-    if (errors.length > 0 && main.length === 0 && unclear.length === 0) {
-      sub.textContent += ` ${errors.length} file${errors.length === 1 ? '' : 's'} could not be checked, so the result is not complete.`;
-    }
+    const sum = summarize({
+      name,
+      where: ctx.isDefault ? 'its default branch' : ctx.ref,
+      nWorkflows: ctx.nWorkflows,
+      checked: files.length,
+      unchecked: errors.length + ctx.more,
+      listCut: ctx.listCut,
+      main: main.length,
+      unclear: unclear.length,
+      counts,
+      agents,
+    });
+    headline.textContent = sum.headline;
+    sub.textContent = sum.sub;
 
     for (const f of main) list.append(renderFinding(f, rules, ctx));
     list.hidden = main.length === 0;
@@ -555,7 +571,7 @@ const LOCAL = 'kryptcode scan';
       if (out.error) throw new Error(out.error);
       if (id !== running) return;
       say('');
-      showResult(out, { owner: repo.owner, repo: repo.repo, ref: repo.ref, sha: repo.sha, isDefault: repo.isDefault, nWorkflows: got.nWorkflows, skipped: got.skipped, notes: got.notes });
+      showResult(out, { owner: repo.owner, repo: repo.repo, ref: repo.ref, sha: repo.sha, isDefault: repo.isDefault, nWorkflows: got.nWorkflows, skipped: got.skipped, notes: got.notes, more: got.more, listCut: got.listCut });
       headline.setAttribute('tabindex', '-1');
       headline.focus({ preventScroll: false });
     } catch (e) {

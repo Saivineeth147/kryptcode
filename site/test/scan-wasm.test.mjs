@@ -126,3 +126,16 @@ test('browser scan handles bad input without throwing', async () => {
   const odd = JSON.parse(scan({ '.github/workflows/a.yml': 'on: [\n', '../x.yml': 'on: push', '.github/workflows/b.yml': 5 }));
   assert.equal(odd.errors.length, 1);
 });
+
+test('a workflow that does not parse makes the headline lead with the gap', async () => {
+  const { summarize } = await import('../src/lib/checker-core.mjs');
+  const scan = await load();
+  const out = JSON.parse(scan({
+    '.github/workflows/ok.yml': 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n',
+    '.github/workflows/broken.yml': 'on: [\n',
+  }, 'example-org/example-tool'));
+  assert.equal(out.errors.length, 1);
+  assert.deepEqual(out.findings, []);
+  const sum = summarize({ name: 'example-org/example-tool', where: 'its default branch', nWorkflows: 2, checked: out.files.length, unchecked: out.errors.length, listCut: false, main: 0, unclear: 0, counts: [], agents: out.agent_steps || 0 });
+  assert.equal(sum.headline, 'Could not check 1 of 2 files in example-org/example-tool');
+});

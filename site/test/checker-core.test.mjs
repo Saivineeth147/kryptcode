@@ -7,6 +7,7 @@ import {
   isUnclear, scriptFiles,
   parseInput, validRef, rawURL, blobURL, shareHash, readHash, pickInitial, actionFiles, localUses,
   apiError, MAX_FILE, MAX_WORKFLOWS,
+  rawOutcome, capItems, summarize,
 } from '../src/lib/checker-core.mjs';
 
 test('parseInput reads the forms people paste', () => {
@@ -155,4 +156,93 @@ test('scriptFiles finds the scripts steps run, like the scanner', () => {
   assert.deepEqual(scriptFiles("script: require('./../x.js')"), []);
   assert.deepEqual(scriptFiles('run: node .github/../../etc.js'), []);
   assert.deepEqual(scriptFiles(''), []);
+});
+
+// ---- Incomplete checks never get a clean headline ----
+
+const base = { name: 'example-org/example-tool', where: 'its default branch', nWorkflows: 3, checked: 3, unchecked: 0, listCut: false, main: 0, unclear: 0, counts: [], agents: 0 };
+const CLEAN = /^(No AI agent steps found|None of the rules matched|.* has no workflow files)/;
+
+function gapLeads(sum, label) {
+  assert.equal(sum.incomplete, true, label);
+  assert.match(sum.headline, /^Could not check /, label);
+  assert.doesNotMatch(sum.headline, CLEAN, label);
+  assert.match(sum.sub, /not a complete result/, label);
+}
+
+test('summarize: a complete check with nothing found is clean', () => {
+  const s = summarize(base);
+  assert.equal(s.incomplete, false);
+  assert.equal(s.headline, 'No AI agent steps found in example-org/example-tool');
+  const m = summarize({ ...base, agents: 2 });
+  assert.equal(m.headline, 'None of the rules matched in example-org/example-tool');
+  const none = summarize({ ...base, nWorkflows: 0, checked: 0 });
+  assert.equal(none.headline, 'example-org/example-tool has no workflow files on its default branch.');
+});
+
+test('summarize: a file the scanner could not parse leads the headline', () => {
+  // out.errors from the scanner, for example a YAML file that does not parse.
+  const s = summarize({ ...base, checked: 2, unchecked: 1 });
+  gapLeads(s, 'parse error');
+  assert.equal(s.headline, 'Could not check 1 of 3 files in example-org/example-tool');
+});
+
+test('summarize: files over the size limits lead the headline', () => {
+  // A file over 2 MiB, or past the 30 MiB total, is skipped.
+  const big = pickInitial([{ path: '.github/workflows/huge.yml', type: 'blob', size: MAX_FILE + 1 }]);
+  assert.equal(big.skipped.length, 1);
+  gapLeads(summarize({ ...base, nWorkflows: 1, checked: 0, unchecked: big.skipped.length }), 'size limit');
+  gapLeads(summarize({ ...base, checked: 1, unchecked: 2, agents: 1 }), 'total limit with agents');
+});
+
+test('summarize: files left out by a count limit lead the headline', () => {
+  const entries = Array.from({ length: MAX_WORKFLOWS + 4 }, (_, i) => ({ path: `.github/workflows/w${String(i).padStart(4, '0')}.yml`, type: 'blob', size: 10 }));
+  const picked = pickInitial(entries);
+  assert.equal(picked.more, 4);
+  const s = summarize({ ...base, nWorkflows: MAX_WORKFLOWS, checked: MAX_WORKFLOWS, unchecked: picked.more });
+  gapLeads(s, 'workflow count limit');
+  assert.equal(s.headline, `Could not check 4 of ${MAX_WORKFLOWS + 4} files in example-org/example-tool`);
+  const items = Array.from({ length: 103 }, (_, i) => ({ path: `actions/a${i}/action.yml`, size: 1 }));
+  const capped = capItems(items, 100, 'the page reads at most 100 local action files at each level');
+  assert.equal(capped.keep.length, 100);
+  assert.deepEqual(capped.skipped, [101, 102, 103].map((n) => `actions/a${n - 1}/action.yml: not checked, the page reads at most 100 local action files at each level`));
+  gapLeads(summarize({ ...base, unchecked: capped.skipped.length }), 'action count limit');
+});
+
+test('summarize: a file GitHub did not serve leads the headline', () => {
+  assert.equal(rawOutcome(404), 'missing');
+  gapLeads(summarize({ ...base, checked: 2, unchecked: 1 }), '404');
+});
+
+test('summarize: a shortened file list from GitHub is never clean', () => {
+  const s = summarize({ ...base, listCut: true });
+  gapLeads(s, 'truncated tree');
+  assert.equal(s.headline, 'Could not check every file in example-org/example-tool');
+  assert.match(s.sub, /GitHub listed only part/);
+});
+
+test('summarize: a rate limit stops the check instead of giving a result', () => {
+  assert.equal(rawOutcome(429), 'rate');
+  assert.equal(rawOutcome(403), 'error');
+  assert.equal(rawOutcome(500), 'error');
+  assert.equal(rawOutcome(200), 'ok');
+  const h = (o) => ({ get: (k) => o[k] ?? null });
+  assert.equal(apiError({ status: 403, headers: h({ 'x-ratelimit-remaining': '0' }) }, 'x').kind, 'rate');
+  assert.equal(apiError({ status: 429, headers: h({ 'retry-after': '60' }) }, 'x').kind, 'rate');
+});
+
+test('summarize: gaps are named even when something was found', () => {
+  const p = summarize({ ...base, unchecked: 1, main: 2, counts: [['high', 2]] });
+  assert.equal(p.headline, '2 likely problems in example-org/example-tool');
+  assert.match(p.sub, /^2 high\. 1 file could not be checked, so there may be more\./);
+  const u = summarize({ ...base, unchecked: 1, unclear: 1 });
+  gapLeads(u, 'unclear with gap');
+  assert.match(u.sub, /1 thing below could not be settled/);
+});
+
+test('summarize: no em dashes in any headline', () => {
+  for (const o of [base, { ...base, unchecked: 2 }, { ...base, listCut: true }, { ...base, main: 1, counts: [['high', 1]], unchecked: 1 }]) {
+    const s = summarize(o);
+    assert.doesNotMatch(s.headline + s.sub, /\u2014/);
+  }
 });
