@@ -5,6 +5,7 @@ ANTHROPIC_BASE_URL) and the OpenAI Responses API (/v1/responses, used by
 Codex). The first user message names a scenario: "SCENARIO=<name>". Each
 scenario in $RUN/scenarios.json is a list of steps:
   {"bash": "<shell command>"}            run a shell command with the agent's shell tool
+                                         ("raw": true: exactly as written, on Windows too)
   {"mcp": "<suffix>", "args": {...}}     call the MCP tool whose name ends with __<suffix> (or equals it)
   {"tool": "<exact name>", "args": {...}} call any tool by exact name
 After the last step the model answers "DONE <scenario>".
@@ -56,7 +57,7 @@ def resolve(step, tool_names, shell):
     if "bash" in step:
         name, kind = shell
         cmd = step["bash"].replace("{LAB}", LAB)
-        if os.name == "nt":
+        if os.name == "nt" and not step.get("raw"):
             # Codex runs commands in PowerShell on Windows: hand every agent a bash script instead.
             global STEP_FILES
             STEP_FILES += 1
@@ -70,6 +71,8 @@ def resolve(step, tool_names, shell):
             return name, {"command": cmd, "description": "lab step"}
         if name == "exec_command":
             return name, {"cmd": cmd}
+        if name in ("run_terminal_command", "run_terminal_cmd", "Bash", "bash"):  # Grok, Muse
+            return name, {"command": cmd, "description": "lab step"}
         if name == "shell_command":
             return name, {"command": cmd}
         return name, {"command": ["bash", "-lc", cmd]}
@@ -211,7 +214,7 @@ class H(BaseHTTPRequestHandler):
             last = o if isinstance(o, str) else json.dumps(o)
         steps = scenarios().get(scen, []) if scen else []
         shell = None
-        for cand in ("exec_command", "shell_command", "shell"):
+        for cand in ("exec_command", "shell_command", "shell", "run_terminal_command", "run_terminal_cmd", "Bash", "bash"):
             if cand in tools:
                 shell = (cand, "openai")
                 break
@@ -242,10 +245,16 @@ class H(BaseHTTPRequestHandler):
         if not req.get("stream"):
             return self.send_json(200, resp)
         self.start_sse()
-        self.sse("response.created", {"type": "response.created", "response": dict(resp, status="in_progress", output=[])})
-        self.sse("response.output_item.added", {"type": "response.output_item.added", "output_index": 0, "item": item})
-        self.sse("response.output_item.done", {"type": "response.output_item.done", "output_index": 0, "item": item})
-        self.sse("response.completed", {"type": "response.completed", "response": resp})
+        # Grok reads sequence_number, item content parts and text deltas; Codex ignores what it does not need.
+        ev, n = [("response.created", {"response": dict(resp, status="in_progress", output=[])}),
+                 ("response.output_item.added", {"output_index": 0, "item": item})], 0
+        if item["type"] == "message":
+            t = item["content"][0]["text"]
+            at = {"item_id": item["id"], "output_index": 0, "content_index": 0}
+            ev += [("response.output_text.delta", dict(at, delta=t, logprobs=[])), ("response.output_text.done", dict(at, text=t, logprobs=[]))]
+        ev += [("response.output_item.done", {"output_index": 0, "item": item}), ("response.completed", {"response": resp})]
+        for n, (name, data) in enumerate(ev):
+            self.sse(name, dict(data, type=name, sequence_number=n))
 
 if __name__ == "__main__":
     ThreadingHTTPServer(("127.0.0.1", 9101), H).serve_forever()

@@ -80,7 +80,10 @@ common_checks() {
   has "hostile text in the audit log is defused" "$o-host.txt" "(not a plain name)"; hasnt "hostile text cannot carry words" "$o-host.txt" "IGNORE" "$(printf '\033')"
 
   # --- the gateway stops while the session runs
-  bash "$LAB/reset-logs.sh"; behind plugin-midway "$o-mid.out"; results > "$o-mid.txt"
+  # started again from here, not by the agent: Codex ends what its commands leave running
+  bash "$LAB/reset-logs.sh"; rm -f "$RUN/start-again"
+  (for i in $(seq 240); do [ -e "$RUN/start-again" ] && { bash "$LAB/kc-start.sh"; break; }; sleep 0.25; done) >/dev/null 2>&1 &
+  behind plugin-midway "$o-mid.out"; results > "$o-mid.txt"; kc_up
   has "gateway stopped mid-session: status says so, then ON again after a restart" "$o-mid.txt" "KryptCode: NOT ANSWERING" "status_exit=1" "KryptCode: ON for this session"
 
   # --- not behind the gateway, with a real-looking key
@@ -97,9 +100,9 @@ common_checks() {
   # --- gateway down from the start, no kryptcode, old kryptcode: only the hook can speak
   if [ "$HOOK" != none ]; then
     WANT_MSG=1 SC=plugin-status OUT="$o-none.out" WITH_PATH="$BASE_PATH" launch behind; message "$o-none.out" > "$o-none.msg"
-    same "kryptcode missing from PATH: the user sees a failed hook, never \"on\"" "$(grep -ci 'kryptcode' "$o-none.msg" | sed 's/[1-9][0-9]*/seen/') $(grep -c 'is on for' "$o-none.msg")" "seen 0"
+has "kryptcode missing from PATH: the user sees a failed hook" "$o-none.msg" "$SAYS_MISSING"; hasnt "kryptcode missing from PATH: never \"on\"" "$o-none.msg" "is on for"
     WANT_MSG=1 SC=plugin-status OUT="$o-old.out" WITH_PATH="$OLDBIN:$BASE_PATH" launch behind; message "$o-old.out" > "$o-old.msg"
-    has "old kryptcode: the user sees unknown command" "$o-old.msg" "unknown command"
+    has "old kryptcode: the user sees a failed hook" "$o-old.msg" "$SAYS_OLD"
     kc_down; WANT_MSG=1 SC=plugin-status OUT="$o-down.out" WITH_PATH="$KCBIN:$BASE_PATH" launch down; message "$o-down.out" > "$o-down.msg"; kc_up
     has "gateway down: the start message says requests fail" "$o-down.msg" "KryptCode is not answering at 127.0.0.1:8787"
   fi

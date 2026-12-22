@@ -9,6 +9,10 @@ agents:
     token_file: agents/claude-code.token
   - name: codex
     token_file: agents/codex.token
+  - name: grok
+    token_file: agents/grok.token
+  - name: muse
+    token_file: agents/muse.token
 secrets:
   - name: model-anthropic
     from_env: LAB_MODEL_KEY_ANTHROPIC
@@ -20,8 +24,8 @@ secrets:
     from_env: LAB_MODEL_KEY_OPENAI
     placeholder: sk-kryptcode-openai
     hosts: [model.lab.test]
-    agents: [codex]
-    export_as: [OPENAI_API_KEY]
+    agents: [codex, grok, muse]
+    export_as: [OPENAI_API_KEY, XAI_API_KEY, META_API_KEY]
   - name: labapi
     from_env: LAB_API_KEY
     hosts: [api.lab.test]

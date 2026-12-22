@@ -6,14 +6,19 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Added
 
-- A plugin for Claude Code (`plugins/kryptcode`, installed from this repository) that says at the start of a session whether it really runs behind KryptCode, with skills for status, refusals, scan and how to start. See [docs/agents/plugins.md](docs/agents/plugins.md).
+- A plugin for Claude Code, Codex and Grok Build (`plugins/kryptcode`, installed from this repository) that says at the start of a session whether it really runs behind KryptCode, with skills for status, refusals, scan and how to start. See [docs/agents/plugins.md](docs/agents/plugins.md).
 - `kryptcode status`: says whether the session it runs in goes through KryptCode, checked with the gateway itself, and names variables that look like real credentials.
 - `kryptcode refusals`: lists recently refused requests from the audit log.
 - `kryptcode hook session-start`, which the plugin runs.
+- `grok` and `muse` agents in the starter config and in `kryptcode init`.
 
 ### Changed
 
 - `exec` and `env` set `KRYPTCODE_CONFIG` for the agent when the config is not in the default place, so that `kryptcode status` checks against the right CA.
+
+### Security
+
+- Codex: the documented `kryptcode exec --agent codex -- codex` did not protect a session when a Codex background server started without KryptCode was still running. The Codex interface joins that server, and the session then runs with the server's environment, real keys included. Start Codex with `codex --no-daemon`; the docs say so now, and `kryptcode exec` warns when the flag is missing. `codex exec` is not affected.
 
 ## [0.3.0] - 2026-12-21
 

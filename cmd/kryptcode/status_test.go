@@ -251,3 +251,17 @@ func TestAgentEnvConfigPath(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedServerWarning(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"codex": true, "/usr/local/bin/codex -m x": true, "codex resume": true, "codex.exe": true,
+		"codex --no-daemon": false, "codex exec hi": false, "claude": false, "sh -c codex": false,
+	} {
+		if got := sharedServerWarning(strings.Fields(cmd)) != ""; got != want {
+			t.Errorf("%s: %v, want %v", cmd, got, want)
+		}
+	}
+	if got := startCommand("codex", "codex"); got != "kryptcode exec --agent codex -- codex --no-daemon" {
+		t.Error(got)
+	}
+}

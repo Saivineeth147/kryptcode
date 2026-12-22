@@ -16,8 +16,10 @@ It needs the `kryptcode` program, 0.4.0 or later, on your `PATH`.
 - `/kryptcode:scan`: whether outsiders can steer the AI agents in this repository's CI workflows.
 - `/kryptcode:start`: how to start the agent through KryptCode.
 
-There are no scripts in this folder: the hook and the skills run `kryptcode`. The plugin has no telemetry, downloads nothing, and does not print secrets, approve requests or change your rules.
+There are no scripts in this folder: the hook and the skills run `kryptcode`. The plugin has no telemetry, downloads nothing, and does not print secrets, approve requests or change your rules. It looks at environment values only on your machine, to spot real-looking keys, and never prints, stores or sends them.
 
-Install, update, remove and troubleshoot: https://kryptcode.com/docs/agents/plugins
+Install in Claude Code: `/plugin marketplace add Saivineeth147/kryptcode`, then `/plugin install kryptcode@kryptcode`.
+
+Update, remove and troubleshoot: https://kryptcode.com/docs/agents/plugins
 
 Apache-2.0

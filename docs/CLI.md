@@ -71,7 +71,7 @@ In the config file's folder (created with mode 0700), `init`:
 
 - creates the CA (`ca.pem`, and `ca-key.pem` with mode 0600) if there is none, and writes `ca-bundle.pem` (system roots plus the KryptCode CA) every time;
 - writes the starter config (mode 0600) if the file does not exist, and leaves an existing one as it is;
-- writes a random token to `agents/claude-code.token`, `agents/codex.token`, `agents/opencode.token` and `agents/openclaw.token` (mode 0600), keeping any that exist.
+- writes a random token to `agents/claude-code.token`, `agents/codex.token`, `agents/grok.token`, `agents/muse.token`, `agents/opencode.token` and `agents/openclaw.token` (mode 0600), keeping any that exist.
 
 It is safe to run again. The CA is valid for 2 years.
 
@@ -188,11 +188,13 @@ kryptcode exec --agent NAME [--config PATH] -- COMMAND [ARGS...]
 
 Runs COMMAND with the current environment plus the variables in [Agent environment](#agent-environment). Before that it removes KryptCode's own credentials: every variable named by a secret's `from_env`, an agent's `token_env` or an OAuth connection's `client_secret_env`, and every other variable whose value contains a real secret, as `run` would read it (from `from_env` variables, `from_file` files and `value:`), an OAuth client secret, or another agent's token. So a second copy such as `GH_TOKEN` next to `GITHUB_TOKEN` does not reach the agent. It also removes proxy settings some tools read instead of `HTTPS_PROXY` (`npm_config_proxy`, `npm_config_https_proxy`, `npm_config_http_proxy`, `npm_config_noproxy`, `YARN_PROXY`, `YARN_HTTPS_PROXY`, `YARN_HTTP_PROXY`, `GLOBAL_AGENT_*_PROXY`, `SOCKS_PROXY`, `SOCKS5_PROXY`, `PIP_PROXY`, `CARGO_HTTP_PROXY`, `BUNDLE_HTTP_PROXY`, `BUNDLE_HTTPS_PROXY`, `GIT_PROXY_COMMAND`, any case). Each variable it removes for these reasons is named on stderr, never its value. Stdin, stdout and stderr are the terminal's. Ctrl-C goes to the agent, not to `exec`; SIGTERM and SIGHUP sent to `exec` are passed on to the agent.
 
+If COMMAND is `codex` without `--no-daemon`, `exec` warns on stderr: the Codex interface may join a background server that was started without KryptCode. See [Codex](agents/codex.md).
+
 The exit code is the agent's. If COMMAND cannot be started, `exec` exits 1. If the agent is killed by a signal, the exit code is 255 on Linux and macOS.
 
 ```sh
 kryptcode exec --agent claude-code -- claude
-kryptcode exec --agent codex -- codex
+kryptcode exec --agent codex -- codex --no-daemon
 ```
 
 ## status

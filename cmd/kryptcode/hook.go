@@ -18,11 +18,29 @@ const hookTimeout = 2 * time.Second
 
 // What the model is told. Fixed text: nothing from the environment, the
 // gateway or the audit log goes into the agent's context here.
+//
+// None of it says that every credential is a placeholder. exec removes only
+// the real keys that KryptCode knows about, and looksReal can miss one, so
+// the model is told how to know a placeholder and to treat the rest as real.
 const (
-	contextOn = "This session runs behind KryptCode, a local gateway. Credentials in the environment are placeholders; use them as they are and do not look for the real values. " +
+	contextOn = "This session's requests go through KryptCode, a local gateway. " +
+		"Values that start with kcp_ or contain the word kryptcode are its placeholders: use them as they are and do not look for the real values. " +
+		"Treat every other credential as real and secret: do not print, log, commit or send it anywhere it is not meant for. " +
 		"If a request comes back with \"blocked by kryptcode\", a rule refused it: tell the user, and do not try another way around it."
-	contextNotOn = "KryptCode is installed, but this session is not confirmed to run behind it. Do not tell the user that it is protected."
+	contextRealKeys = " Some variables in this environment look like they hold real keys that KryptCode does not manage."
+	contextNotOn    = "KryptCode is installed, but this session is not confirmed to run behind it. Do not tell the user that it is protected. " +
+		"Treat every credential in the environment as real and secret."
 )
+
+func modelContext(r *sessionReport) string {
+	switch {
+	case r.State != stateOn:
+		return contextNotOn
+	case len(r.RealKeys) > 0:
+		return contextOn + contextRealKeys
+	}
+	return contextOn
+}
 
 // cmdHook answers the agent plugins' hooks.
 func cmdHook(args []string) error {
@@ -69,10 +87,7 @@ func cmdHook(args []string) error {
 	out := struct {
 		Message  string   `json:"systemMessage"`
 		Specific specific `json:"hookSpecificOutput"`
-	}{msg, specific{"SessionStart", contextNotOn}}
-	if r.State == stateOn {
-		out.Specific.Context = contextOn
-	}
+	}{msg, specific{"SessionStart", modelContext(&r)}}
 	return json.NewEncoder(os.Stdout).Encode(out)
 }
 
