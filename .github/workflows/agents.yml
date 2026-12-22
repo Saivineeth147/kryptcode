@@ -118,8 +118,9 @@ jobs:
             fi
           fi
           case "${{ inputs.agents }}" in
-            muse) [ "$RUNNER_OS" != Linux ] || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            muse|muse-try) [ "$RUNNER_OS" != Linux ] || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
                   curl -fsSL https://dev.meta.ai/install.sh -o "$RUN/mi.sh"; MUSE_INSTALL_DIR="$RUN/muse-bin" MUSE_NO_MODIFY_PATH=1 bash "$RUN/mi.sh" | head -3
+                  [ "${{ inputs.agents }}" != muse-try ] || { PATH="$RUN/muse-bin:$PATH" bash test/agents/muse-hook.sh; exit; }
                   PATH="$RUN/muse-bin:$PATH" bash test/agents/run-plugins.sh muse; r=$?; grep -o "X-Echo-Auth.\{0,40\}" "$RUN/plug/muse-on.txt" | sed "s/./& /g"; exit $r ;;
             grok2) curl -fsSL https://x.ai/cli/unified/install.sh -o "$RUN/gi.sh"; mkdir -p "$RUN/gh2"; HOME="$RUN/gh2" bash "$RUN/gi.sh"
                   PATH="$RUN/gh2/.grok/bin:$PATH" bash test/agents/run-plugins.sh grok ;;
