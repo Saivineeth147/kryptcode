@@ -35,7 +35,9 @@ Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit 
 
 4. **Remove settings you copied by hand**, such as the output of `kryptcode env` in a shell profile or in an agent's settings file (for Claude Code, the `env` block of `~/.claude/settings.json`).
 
-5. **Delete the files and the binary:**
+5. **Remove the agent plugin**, if you installed it: see [Agent plugins](/docs/agents/plugins).
+
+6. **Delete the files and the binary:**
 
    ```sh
    rm -rf ~/.kryptcode                 # config, CA key, agent tokens, sign-ins, audit log

@@ -178,34 +178,19 @@ func doctorAgent(c *config.Config, name string, pool *x509.CertPool, timeout tim
 	if err != nil {
 		return check{label, "fail", err.Error(), ""}, nil
 	}
-	hc := &http.Client{Timeout: timeout, Transport: &http.Transport{
-		Proxy:           http.ProxyURL(pu),
-		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
-	}}
-	resp, err := getCtx(hc, "https://"+proxy.DoctorHost+"/")
-	if err != nil {
-		var ua x509.UnknownAuthorityError
-		switch {
-		case strings.Contains(err.Error(), http.StatusText(http.StatusProxyAuthRequired)):
-			return check{label, "fail", "the gateway refused this agent's token", "restart kryptcode run after changing agents or tokens"}, nil
-		case strings.Contains(err.Error(), http.StatusText(http.StatusForbidden)):
-			return check{label, "fail", "the gateway refused the check; it may be an older version", "restart kryptcode run with this version"}, nil
-		}
-		if errors.As(err, &ua) {
-			return check{label, "fail", "the gateway's certificate is not from the CA in " + filepath.Dir(c.Path), "restart kryptcode run with this config"}, nil
-		}
-		return check{label, "fail", err.Error(), ""}, nil
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
+	rep, err := askGateway(pu, pool, timeout)
+	switch {
+	case err == nil:
+	case errors.Is(err, errTokenRefused):
+		return check{label, "fail", "the gateway refused this agent's token", "restart kryptcode run after changing agents or tokens"}, nil
+	case errors.Is(err, errCheckRefused):
+		return check{label, "fail", "the gateway refused the check; it may be an older version", "restart kryptcode run with this version"}, nil
+	case errors.Is(err, errOtherCA):
+		return check{label, "fail", "the gateway's certificate is not from the CA in " + filepath.Dir(c.Path), "restart kryptcode run with this config"}, nil
+	case errors.Is(err, errBadAnswer):
+		return check{label, "fail", err.Error(), "restart kryptcode run with this version"}, nil
 	default:
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return check{label, "fail", fmt.Sprintf("gateway answered %s: %s", resp.Status, b), "restart kryptcode run with this version"}, nil
-	}
-	var rep proxy.DoctorReport
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&rep); err != nil {
-		return check{label, "fail", "unreadable answer: " + err.Error(), ""}, nil
+		return check{label, "fail", err.Error(), ""}, nil
 	}
 	names := make([]string, 0, len(rep.Secrets))
 	for _, s := range rep.Secrets {
@@ -215,7 +200,49 @@ func doctorAgent(c *config.Config, name string, pool *x509.CertPool, timeout tim
 	if len(names) > 0 {
 		detail += "; may use " + strings.Join(names, ", ")
 	}
-	return check{label, "ok", detail, ""}, &rep
+	return check{label, "ok", detail, ""}, rep
+}
+
+// Why askGateway got no report.
+var (
+	errTokenRefused = errors.New("the gateway refused the token")
+	errCheckRefused = errors.New("the gateway refused the check")
+	errOtherCA      = errors.New("the certificate is not from the expected CA")
+	errBadAnswer    = errors.New("the gateway gave an unexpected answer")
+)
+
+// askGateway sends one request through the proxy at pu, to a name KryptCode
+// answers itself, and returns the report. Only a gateway holding the key of
+// a CA in pool can answer it.
+func askGateway(pu *url.URL, pool *x509.CertPool, timeout time.Duration) (*proxy.DoctorReport, error) {
+	hc := &http.Client{Timeout: timeout, Transport: &http.Transport{
+		Proxy:             http.ProxyURL(pu),
+		TLSClientConfig:   &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+		DisableKeepAlives: true,
+	}}
+	resp, err := getCtx(hc, "https://"+proxy.DoctorHost+"/")
+	if err != nil {
+		var ua x509.UnknownAuthorityError
+		switch {
+		case errors.As(err, &ua):
+			return nil, errOtherCA
+		case strings.Contains(err.Error(), http.StatusText(http.StatusProxyAuthRequired)):
+			return nil, errTokenRefused
+		case strings.Contains(err.Error(), http.StatusText(http.StatusForbidden)):
+			return nil, errCheckRefused
+		}
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("%w: %s: %s", errBadAnswer, resp.Status, b)
+	}
+	var rep proxy.DoctorReport
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&rep); err != nil {
+		return nil, fmt.Errorf("%w: %w", errBadAnswer, err)
+	}
+	return &rep, nil
 }
 
 func getCtx(hc *http.Client, u string) (*http.Response, error) {

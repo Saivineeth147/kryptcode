@@ -17,10 +17,13 @@ kryptcode COMMAND [FLAGS] [ARGS]
 | [`doctor`](#doctor) | Check that the gateway is running and swaps secrets as configured |
 | [`env`](#env) | Print shell exports for an agent |
 | [`exec`](#exec) | Run an agent with KryptCode set up |
+| [`status`](#status) | Say whether this session runs behind KryptCode |
+| [`refusals`](#refusals) | List recently refused requests from the audit log |
 | [`login`](#login) | Sign in to an OAuth connection in your browser |
 | [`logout`](#logout) | Forget an OAuth sign-in |
 | [`scan`](#scan) | Check CI workflows for AI agents that outsiders can steer |
 | [`ca`](#ca) | Show the CA file and fingerprint |
+| [`hook`](#hook) | Answer a hook of the agent plugins |
 | [`version`](#version) | Print the version |
 | [`help`](#help) | Show help |
 
@@ -195,6 +198,60 @@ kryptcode exec --agent claude-code -- claude
 kryptcode exec --agent codex -- codex
 ```
 
+## status
+
+Say whether this session runs behind KryptCode. Run it inside the agent, or in any shell.
+
+```
+kryptcode status [--config PATH] [--json] [--timeout DURATION]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Only the CA certificate in this file's folder is used. The config itself is not read. |
+| `--json` | `false` | Print `state`, `detail`, `fix`, `agent`, `gateway`, `secrets`, `real_looking_vars` and `warnings` as JSON. |
+| `--timeout` | `5s` | How long to wait for the gateway. |
+
+It sends one request through the proxy that its own environment names, and accepts only an answer over TLS from the KryptCode CA. The gateway answers it itself; nothing leaves your machine. A proxy on another host is not contacted unless `KRYPTCODE_AGENT` is set.
+
+| State | Meaning |
+|---|---|
+| `on` | KryptCode answered through this session's proxy and accepted its token. |
+| `off` | No proxy is set, `NO_PROXY` is `*`, or the proxy is another one. |
+| `down` | The session points at a gateway that does not answer, so its requests fail. |
+| `unverified` | The proxy could not be confirmed: refused token, another CA, or no network in the agent's sandbox. |
+
+It also warns about variables that look like real credentials, by name and never by value, and about settings that let some traffic around the gateway (`NO_PROXY` hosts, a different `ALL_PROXY`, tool proxy settings). The credential check goes by common key formats and names, so it can miss one or name one that is harmless.
+
+`on` means that programs using the proxy settings go through KryptCode. It does not make KryptCode a sandbox: see the [threat model](/docs/threat-model). The exit code is 0 for `on` with no warnings, otherwise 1.
+
+## refusals
+
+List recently refused requests from the audit log, newest first, with repeats counted.
+
+```
+kryptcode refusals [--config PATH] [--agent NAME] [--limit N] [--json]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Only `home` and `audit_log` are used from it. |
+| `--agent` | every agent | Only this agent. |
+| `--limit` | `20` | How many to show. |
+| `--json` | `false` | Print the list as JSON. |
+
+It reads the last 4 MB of the log. It leaves out paths and arguments, which can hold private data; those are in the log itself. Text that is not a plain name is shown as `(not a plain name)`, because hosts and tool names are chosen by whoever steers the agent.
+
+## hook
+
+Answer a hook of the [agent plugins](/docs/agents/plugins). The plugins run it; you do not need to.
+
+```
+kryptcode hook session-start [--config PATH]
+```
+
+It makes the same check as `status` with a 2 second limit and prints the result in the form the agent expects.
+
 ## login
 
 Sign in to an OAuth connection in your browser.
@@ -340,6 +397,7 @@ Read because the config names them (see [CONFIG.md](/docs/configuration)):
 | `NODE_EXTRA_CA_CERTS` | `DIR/ca.pem` |
 | `NODE_USE_ENV_PROXY` | `1` |
 | `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `CODEX_CA_CERTIFICATE` | `DIR/ca-bundle.pem` |
+| `KRYPTCODE_CONFIG` | The config file, only when it is not `~/.kryptcode/kryptcode.yaml`, so that `kryptcode status` finds the right CA |
 | `CURL_HOME` | Windows only: `DIR/curl`, a curl config that names `DIR/ca-bundle.pem` and checks revocation only where it can. Windows curl ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE`. Inside `exec`, curl reads this config instead of your own `.curlrc`. |
 | `KRYPTCODE_AGENT` | the agent name |
 | each name in a secret's or OAuth connection's `export_as` | that secret's placeholder |

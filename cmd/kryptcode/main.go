@@ -63,10 +63,13 @@ var commands = []struct{ name, args, summary, example string }{
 	{"doctor", "", "check that the gateway is running and swaps secrets as configured", "kryptcode doctor --agent claude-code"},
 	{"env", "--agent NAME", "print shell exports for an agent", "eval \"$(kryptcode env --agent codex)\""},
 	{"exec", "--agent NAME -- CMD", "run an agent with KryptCode set up", "kryptcode exec --agent claude-code -- claude"},
+	{"status", "", "say whether this session runs behind KryptCode", "kryptcode status"},
+	{"refusals", "", "list recently refused requests from the audit log", "kryptcode refusals --agent claude-code"},
 	{"login", "NAME", "sign in to an OAuth connection in your browser", "kryptcode login github"},
 	{"logout", "NAME", "forget an OAuth sign-in", "kryptcode logout github"},
 	{"scan", "[PATH]", "check CI workflows for AI agents that outsiders can steer", "kryptcode scan --format sarif > kryptcode.sarif"},
 	{"ca", "", "show the CA file and fingerprint", "kryptcode ca"},
+	{"hook", "session-start", "answer a hook of the agent plugins", "kryptcode hook session-start"},
 	{"completion", "bash|zsh|fish", "print a shell completion script", "eval \"$(kryptcode completion bash)\""},
 	{"version", "", "print the version", "kryptcode version"},
 }
@@ -137,6 +140,12 @@ func runMain(cmd string, args []string) int {
 		err = cmdEnv(args)
 	case "exec":
 		err = cmdExec(args)
+	case "status":
+		err = cmdStatus(args)
+	case "refusals":
+		err = cmdRefusals(args)
+	case "hook":
+		err = cmdHook(args)
 	case "scan":
 		err = cmdScan(args)
 	case "ca":
@@ -182,6 +191,10 @@ func defaultConfigPath() string {
 	if p := os.Getenv("KRYPTCODE_CONFIG"); p != "" {
 		return p
 	}
+	return homeConfigPath()
+}
+
+func homeConfigPath() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".kryptcode", "kryptcode.yaml")
 }
@@ -615,6 +628,11 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 		"CURL_CA_BUNDLE":       bundle,
 		"GIT_SSL_CAINFO":       bundle,
 		"KRYPTCODE_AGENT":      agent,
+	}
+	// So that kryptcode status, run by the agent, checks against the same
+	// config. Only needed when it is not where status looks by itself.
+	if abs, err := filepath.Abs(c.Path); err == nil && abs != homeConfigPath() {
+		env["KRYPTCODE_CONFIG"] = abs
 	}
 	if needCurlHome {
 		home, err := writeCurlHome(dir, bundle)

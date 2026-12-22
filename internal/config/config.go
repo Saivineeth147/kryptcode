@@ -153,6 +153,37 @@ func load(path string, getenv func(string) string, agentSide bool) (*Config, err
 	return c, err
 }
 
+// AuditLogPath returns where the config at path puts the audit log. It
+// decodes only the two settings that decide it, so it works, and touches no
+// credential, even when the rest of the config is invalid.
+func AuditLogPath(path string, getenv func(string) string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var f struct {
+		Home     string `yaml:"home"`
+		AuditLog string `yaml:"audit_log"`
+	}
+	if err := yaml.Unmarshal(b, &f); err != nil {
+		// The YAML error can quote the file, which may hold a value.
+		return "", errors.New("the config is not valid YAML; run: kryptcode check")
+	}
+	_, logPath := homeAndLog(f.Home, f.AuditLog, filepath.Dir(path), getenv)
+	return logPath, nil
+}
+
+func homeAndLog(home, auditLog, baseDir string, getenv func(string) string) (homeDir, logPath string) {
+	if home == "" {
+		home = "~/.kryptcode"
+	}
+	homeDir = expand(home, baseDir, getenv)
+	if auditLog == "" {
+		return homeDir, filepath.Join(homeDir, "audit.jsonl")
+	}
+	return homeDir, expand(auditLog, baseDir, getenv)
+}
+
 // Parse checks config bytes. baseDir resolves relative file paths.
 func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error) {
 	return parse(b, baseDir, getenv, false)
@@ -172,15 +203,7 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	c := &Config{Agents: map[string]Agent{}, agentSide: agentSide}
 
-	home := f.Home
-	if home == "" {
-		home = "~/.kryptcode"
-	}
-	c.Home = expand(home, baseDir, getenv)
-	c.AuditLog = filepath.Join(c.Home, "audit.jsonl")
-	if f.AuditLog != "" {
-		c.AuditLog = expand(f.AuditLog, baseDir, getenv)
-	}
+	c.Home, c.AuditLog = homeAndLog(f.Home, f.AuditLog, baseDir, getenv)
 
 	c.Listen = f.Listen
 	if c.Listen == "" {

@@ -144,6 +144,13 @@ It reads local files only. Every rule is in [docs/SCAN.md](docs/SCAN.md).
 - [OpenCode](docs/agents/opencode.md)
 - [OpenClaw](docs/agents/openclaw.md)
 
+For Claude Code there is also a [plugin](docs/agents/plugins.md) that says at the start of each session whether it really runs behind KryptCode, and warns by name about real keys left in the environment:
+
+```
+/plugin marketplace add Saivineeth147/kryptcode
+/plugin install kryptcode@kryptcode
+```
+
 From code, the [Python and TypeScript libraries](sdk/) plug KryptCode into the OpenAI, Anthropic and Claude Agent SDKs, the OpenAI Agents SDK, LangChain and LangGraph, the Vercel AI SDK, Pydantic AI, Google ADK, CrewAI, LiteLLM and MCP, with a separate KryptCode agent per framework agent if you want one.
 
 ## Know the limits

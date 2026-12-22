@@ -23,6 +23,7 @@ export const docsNav: NavGroup[] = [
       { slug: 'agents/codex', label: 'Codex' },
       { slug: 'agents/opencode', label: 'OpenCode' },
       { slug: 'agents/openclaw', label: 'OpenClaw' },
+      { slug: 'agents/plugins', label: 'Agent plugins' },
       { slug: 'agents/other', label: 'Any other agent' },
     ],
   },

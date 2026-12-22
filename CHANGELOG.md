@@ -4,6 +4,17 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- A plugin for Claude Code (`plugins/kryptcode`, installed from this repository) that says at the start of a session whether it really runs behind KryptCode, with skills for status, refusals, scan and how to start. See [docs/agents/plugins.md](docs/agents/plugins.md).
+- `kryptcode status`: says whether the session it runs in goes through KryptCode, checked with the gateway itself, and names variables that look like real credentials.
+- `kryptcode refusals`: lists recently refused requests from the audit log.
+- `kryptcode hook session-start`, which the plugin runs.
+
+### Changed
+
+- `exec` and `env` set `KRYPTCODE_CONFIG` for the agent when the config is not in the default place, so that `kryptcode status` checks against the right CA.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

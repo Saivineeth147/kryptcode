@@ -8,6 +8,8 @@ What that sets: `HTTPS_PROXY` and `HTTP_PROXY` (with the agent's name and token)
 
 Claude Code reads the standard proxy variables, accepts a user name and password in the proxy URL, and trusts extra CAs from `NODE_EXTRA_CA_CERTS` ([Claude Code network docs](https://code.claude.com/docs/en/network-config)).
 
+The [KryptCode plugin](plugins.md) shows at the start of each session whether this worked.
+
 Notes:
 
 - Hosts Claude Code needs: `api.anthropic.com`, plus `claude.ai`, `claude.com` and `platform.claude.com` if you sign in with a Claude account. The starter config allows them.

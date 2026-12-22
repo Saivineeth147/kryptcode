@@ -1,0 +1,16 @@
+{
+  "name": "kryptcode",
+  "description": "KryptCode: keep real API keys out of your coding agent.",
+  "owner": {
+    "name": "Sai Vineeth Arumalla",
+    "url": "https://kryptcode.com"
+  },
+  "plugins": [
+    {
+      "name": "kryptcode",
+      "source": "./plugins/kryptcode",
+      "description": "Check that this session runs behind the KryptCode gateway, so your agent holds placeholders instead of real API keys.",
+      "category": "security"
+    }
+  ]
+}
