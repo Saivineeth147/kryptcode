@@ -9,7 +9,7 @@ kryptcode exec --agent codex -- codex
 - Codex 0.155 and older has no such option, and joins a server that is already running. `exec` then refuses to start; quit every Codex session or update Codex. On Windows, where `exec` cannot tell whether a server is running, it always refuses these versions: use 0.156 or later.
 - `exec` refuses `codex --remote` and `codex app-server proxy`: that session works on the server, not here. Start the server through KryptCode instead: `kryptcode exec --agent codex -- codex app-server --listen ...`, then connect with plain `codex --remote`.
 - Behind another program (`npx codex`, `rlwrap codex`, `docker run IMAGE codex`, `sh -c codex`), `exec` adds nothing, because it cannot know what that program passes on. It refuses until the option is there: `npx codex --no-daemon`.
-- `exec` cannot look into scripts and aliases, and a terminal multiplexer that is already running keeps its own environment. Put `codex --no-daemon` in your script, and run `exec` inside tmux, not around it.
+- `exec` cannot look into scripts, aliases or a shell that it starts, and a terminal multiplexer that is already running keeps its own environment. Put `codex --no-daemon` in your script, and run `exec` inside tmux, not around it.
 - With `eval "$(kryptcode env --agent codex)"`, start `codex --no-daemon` yourself.
 - `codex exec` does not use the server.
 

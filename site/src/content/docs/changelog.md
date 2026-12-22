@@ -19,7 +19,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Changed
 
-- `exec` refuses `codex --remote`, `grok --leader`, `codex` or `grok` inside a command line it cannot add an option to (`sh -c codex`), and Muse Code without a choice about its network sandbox. Each message says what to do.
+- `exec` refuses `codex --remote`, `codex app-server proxy`, `grok --leader`, and Muse Code without a choice about its network sandbox. It also refuses Codex and Grok behind another program (`npx codex`, `sh -c codex`) unless the option it would have added is there. Each message says what to do.
 - `exec` and `env` set `KRYPTCODE_CONFIG` for the agent when the config is not in the default place, so that `kryptcode status` checks against the right CA.
 
 ### Security

@@ -9,9 +9,10 @@ kryptcode exec --agent codex -- codex
 
 `kryptcode exec` adds `--no-daemon` to an interactive start and says so. Without it, the Codex interface hands its work to a background server that it leaves running. If that server was first started without KryptCode, the session gets the server's environment, real keys included, and none of your rules.
 
-- Codex 0.155 and older has no such option, and joins a server that is already running. `exec` then refuses to start; quit every Codex session or update Codex.
-- `exec` refuses `codex --remote`: that session works on the server, not here. Start the server through KryptCode instead: `kryptcode exec --agent codex -- codex app-server --listen ...`, then connect with plain `codex --remote`.
-- Inside another command, `exec` adds the option where that is safe (`npx codex`, `env A=b codex`) and refuses where it is not (`sh -c codex`, `npm exec codex`). It cannot look into scripts and aliases.
+- Codex 0.155 and older has no such option, and joins a server that is already running. `exec` then refuses to start; quit every Codex session or update Codex. On Windows, where `exec` cannot tell whether a server is running, it always refuses these versions: use 0.156 or later.
+- `exec` refuses `codex --remote` and `codex app-server proxy`: that session works on the server, not here. Start the server through KryptCode instead: `kryptcode exec --agent codex -- codex app-server --listen ...`, then connect with plain `codex --remote`.
+- Behind another program (`npx codex`, `rlwrap codex`, `docker run IMAGE codex`, `sh -c codex`), `exec` adds nothing, because it cannot know what that program passes on. It refuses until the option is there: `npx codex --no-daemon`.
+- `exec` cannot look into scripts, aliases or a shell that it starts, and a terminal multiplexer that is already running keeps its own environment. Put `codex --no-daemon` in your script, and run `exec` inside tmux, not around it.
 - With `eval "$(kryptcode env --agent codex)"`, start `codex --no-daemon` yourself.
 - `codex exec` does not use the server.
 

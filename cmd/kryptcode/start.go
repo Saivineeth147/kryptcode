@@ -160,7 +160,7 @@ func (h hazard) start(argv []string) string {
 			}
 			continue
 		}
-		if !h.isAgent(argv[i]) || isName(argv, i) || i+1 < len(argv) && h.isAgent(argv[i+1]) { // npx -p @openai/codex codex
+		if !h.isAgent(argv[i]) || isName(argv, i) {
 			continue
 		}
 		args := argv[i+1:]
@@ -196,19 +196,32 @@ func (h hazard) looksLikeStart(words []word) bool {
 // commandLine returns the command line that a shell, or a program that uses
 // one, takes from argv[i] on, and whether there is one.
 func commandLine(argv []string, i int) (string, bool) {
-	switch program(argv[0]) {
-	case "concurrently", "parallel", "screen", "ssh", "tmux", "watch":
-		if strings.ContainsAny(argv[i], " \t\n") {
+	bin, before := program(argv[0]), argv[1:i]
+	spaced := strings.ContainsAny(argv[i], " \t\n")
+	switch bin {
+	case "concurrently", "eval", "parallel", "screen", "ssh", "tmux", "watch":
+		if spaced {
+			return argv[i], true
+		}
+	case "ash", "bash", "dash", "fish", "ksh", "sh", "zsh":
+		if spaced && !slices.ContainsFunc(before, func(a string) bool { return !strings.HasPrefix(a, "-") }) {
 			return argv[i], true
 		}
 	}
+	if name, line, ok := strings.Cut(argv[i], "="); ok && slices.Contains([]string{"--call", "--command", "--run"}, name) {
+		return line, true
+	}
+	if len(before) == 0 {
+		return "", false
+	}
 	switch opt := strings.ToLower(argv[i-1]); {
-	case opt == "/c", opt == "/k", opt == "-command", opt == "-c" && slices.Contains([]string{"pwsh", "powershell"}, program(argv[0])):
+	case opt == "/c", opt == "/k", opt == "-command", opt == "-c" && (bin == "pwsh" || bin == "powershell"):
 		return strings.Join(argv[i:], " "), true
-	case opt == "--command", opt == "--call", opt == "--run", regexp.MustCompile(`^-[a-z]*c$`).MatchString(opt):
+	case opt == "--command", opt == "--call", opt == "--run", opt == "-e", argv[i-1] == "-S" && bin == "env", regexp.MustCompile(`^-[a-z]*c$`).MatchString(opt):
+		// the program that takes the option; for some, this is no shell's language
 		for _, a := range slices.Backward(argv[:i-1]) {
 			if !strings.HasPrefix(a, "-") {
-				return argv[i], !strings.HasPrefix(program(a), "python")
+				return argv[i], !regexp.MustCompile(`^(?:python|perl|ruby|node|php|awk)`).MatchString(program(a))
 			}
 		}
 	}
@@ -336,6 +349,9 @@ func closing(s string, opened byte) int {
 // isName reports an argument that names something else than a program.
 func isName(argv []string, i int) bool {
 	names := []string{"-name", "-iname", "--name"}
+	if strings.Contains(argv[i], "@") {
+		names = append(names, "-p", "--package") // npx -p @openai/codex codex
+	}
 	if bin := program(argv[0]); bin == "tmux" || bin == "screen" {
 		names = append(names, "-s", "-S", "-n", "-t", "-L")
 	}
