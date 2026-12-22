@@ -6,15 +6,15 @@ import Page from '../layouts/Page.astro';
 const steps = [
   { n: 1000, label: 'Most-starred active public repositories' },
   { n: 902, label: 'Have GitHub Actions workflows' },
-  { n: 88, label: 'Run an AI agent in CI' },
-  { n: 20, label: 'Anyone with a GitHub account can start the agent' },
+  { n: 84, label: 'Run an AI agent or model step in CI' },
+  { n: 22, label: 'Anyone with a GitHub account can start the agent' },
   { n: 8, label: 'And the agent can read a secret or use a write or OIDC token' },
 ];
 const pct = (n: number) => ((Math.log10(n) / 3) * 100).toFixed(1);
 ---
 <Page
   title="Who can start the AI agent in your CI? A study of 1,000 repositories | KryptCode"
-  description="Of the 1,000 most-starred active public repositories on GitHub, 88 run an AI agent in CI. In 20, anyone with a GitHub account can start it. In 8, that agent can also reach a secret or a write token."
+  description="Of the 1,000 most-starred active public repositories on GitHub, 84 run an AI agent or model step in CI. In 22, anyone with a GitHub account can start it. In 8 of those, the agent can also reach a secret or a write token."
   eyebrow="Research · December 22, 2026"
   heading="Who can start the AI agent in your CI?"
   lede="AI coding agents now run in the GitHub Actions of many popular projects, often to triage issues or review pull requests. Those events can come from anyone with a GitHub account. We looked at how often a stranger can start such an agent, and how often that agent can reach a secret."
@@ -24,11 +24,11 @@ const pct = (n: number) => ((Math.log10(n) / 3) * 100).toFixed(1);
     <p>Of the 1,000 most-starred active public repositories on GitHub, as of December 22, 2026:</p>
     <ul>
       <li>902 have GitHub Actions workflows.</li>
-      <li>88 run an AI agent in CI.</li>
-      <li>In 20 of those 88, anyone with a GitHub account can start the agent by opening an issue, commenting or opening a pull request. 19 are confirmed; 1 depends on a setting that is not in the files.</li>
-      <li>In 8 of the 88, the agent a stranger starts can also read a secret, or use a GitHub token with write access or OIDC. It could be as many as 10: for 2 more, the files alone do not settle it.</li>
+      <li>84 run an AI agent or model step in CI.</li>
+      <li>In 22 of those 84, anyone with a GitHub account can start the agent by opening an issue, commenting or opening a pull request. In one more, it depends on a setting that is not in the files.</li>
+      <li>In 8 of those 22, the agent a stranger starts can also read a secret, or use a GitHub token with write access or OIDC. It could be as many as 11: for 3 more, the files alone do not settle it.</li>
     </ul>
-    <p>Of the other 12 where a stranger can start the agent, 9 keep the model key in a proxy the agent cannot read, give it read-only tools, or limit the key to a billing-only scope. A stranger can still spend their model credits there. The files alone do not settle the last 3.</p>
+    <p>Of the other 14 where a stranger can start the agent, 11 keep the model key in a proxy the agent cannot read, give it read-only tools, or limit the key to a billing-only scope. A stranger can still spend their model credits there. The files alone do not settle the last 3.</p>
   </div>
 
   <figure class="rs-chart card" aria-labelledby="rs-cap">
@@ -52,8 +52,8 @@ const pct = (n: number) => ((Math.log10(n) / 3) * 100).toFixed(1);
     <ul>
       <li><strong>Sample:</strong> the 1,000 most-starred public repositories that are not archived or forks, have more than 1,000 stars and had a push in the last 90 days, from GitHub's repository search. The list was fixed before any scanning.</li>
       <li><strong>Data:</strong> each repository's workflow files on its default branch, read locally. Nothing was run in, or sent to, any repository.</li>
-      <li><strong>Scan:</strong> <code>kryptcode scan</code> v0.4.0 flagged 28 repositories where it believed a stranger could start an agent with access to secrets.</li>
-      <li><strong>Hand check:</strong> every one of the 28 flagged repositories' workflows was read by hand, including the jobs that gate them, the actions' defaults and their sandboxes. We also read by hand all 60 agent repositories the scanner did not flag. In some of them, a workflow passes outsiders' events on to another workflow, repository or service, which the scanner does not follow.</li>
+      <li><strong>Scan:</strong> <code>kryptcode scan</code> v0.4.0 found 88 repositories it believed run an AI agent, and flagged 28 where it believed a stranger could start one with access to secrets.</li>
+      <li><strong>Hand check:</strong> we read the workflows of all 88 by hand, including the jobs that gate them, the actions' defaults and their sandboxes. 4 of the 88 run no agent or model at all. Among the 60 the scanner did not flag, we found 3 more where a stranger can start the agent: in one by way of a second workflow that the first one starts, and in two with the key held where the agent can't read it. In 3 others, a workflow hands outsiders' events to another repository or service, which the files don't show, so we can't say what happens there.</li>
       <li><strong>Counting rule:</strong> "can reach a secret" means the agent process can read a repository secret, or holds a GitHub token with a write scope or OIDC. A key kept in a proxy the agent cannot read does not count.</li>
     </ul>
 
@@ -62,7 +62,7 @@ const pct = (n: number) => ((Math.log10(n) / 3) * 100).toFixed(1);
       <li>One day and one sample of popular projects. Smaller projects may differ.</li>
       <li>We read files, not settings. Environment reviewers, repository variables and fork approval settings are not in the files; where they decide the answer, we counted it as unclear.</li>
       <li>We did not test any workflow live.</li>
-      <li><code>kryptcode scan</code> v0.4.0 over-flagged. Of its 28 flags, 8 were wrong about who can start the agent and 9 were wrong about what it can reach. The numbers on this page are the hand-checked ones. The scanner has been fixed since, and findings it can't settle from the files are now marked unclear. We don't quote an accuracy figure for the fixed version, because it was tuned on these same repositories.</li>
+      <li><code>kryptcode scan</code> v0.4.0 over-flagged. Of its 28 flags, 8 were wrong about who can start the agent and 9 were wrong about what it can reach, and it missed some. The numbers on this page are the hand-checked ones. The scan rules have been fixed since, and the <a href="/check">repo checker</a> uses the fixed rules: findings they can't settle from the files are marked unclear, and so is an agent workflow started by another workflow's dispatch. The fixes are not in a release yet. We don't quote an accuracy figure for the fixed rules, because they were tuned on these same repositories.</li>
       <li>We name no repository.</li>
     </ul>
 
