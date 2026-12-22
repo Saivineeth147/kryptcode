@@ -53,34 +53,21 @@ func WriteText(w io.Writer, r *Result, fs []Finding) error {
 	if len(r.Errors) > 0 {
 		b.WriteString("\n")
 	}
-	for i := range fs {
-		f := &fs[i]
-		fmt.Fprintf(&b, "%-8s %s:%d  [%s]\n", strings.ToUpper(f.Severity.String()), Clean(f.Path), f.Line, f.Rule)
-		fmt.Fprintf(&b, "  %s\n", Clean(f.Title))
-		place := []string{}
-		if f.Job != "" {
-			place = append(place, "job "+strconv.Quote(Clean(f.Job)))
+	var sure, unclear []Finding
+	for _, f := range fs {
+		if f.Unclear() {
+			unclear = append(unclear, f)
+		} else {
+			sure = append(sure, f)
 		}
-		if f.Step != "" {
-			place = append(place, "step "+strconv.Quote(Clean(f.Step)))
-		}
-		if len(place) > 0 {
-			fmt.Fprintf(&b, "  In: %s\n", strings.Join(place, ", "))
-		}
-		if f.Via != "" {
-			fmt.Fprintf(&b, "  Via: %s\n", Clean(f.Via))
-		}
-		for _, w := range f.Why {
-			fmt.Fprintf(&b, "  - %s\n", Clean(w))
-		}
-		if len(f.Reaches) > 0 {
-			fmt.Fprintf(&b, "  Can reach: %s\n", Clean(strings.Join(f.Reaches, "; ")))
-		}
-		fmt.Fprintf(&b, "  Fix: %s\n", Clean(f.Fix))
-		fmt.Fprintf(&b, "  More: %s#%s\n\n", DocsURL, f.Rule)
+	}
+	writeFindings(&b, sure)
+	if len(unclear) > 0 {
+		fmt.Fprintf(&b, "Needs a human check (%d): these depend on settings the files don't show, and don't fail the scan.\n\n", len(unclear))
+		writeFindings(&b, unclear)
 	}
 	counts := map[Severity]int{}
-	for _, f := range fs {
+	for _, f := range sure {
 		counts[f.Severity]++
 	}
 	fmt.Fprintf(&b, "Scanned %d workflow file%s, %d agent step%s.", len(r.Files), plural(len(r.Files)), r.Agents, plural(r.Agents))
@@ -100,7 +87,14 @@ func WriteText(w io.Writer, r *Result, fs []Finding) error {
 				parts = append(parts, fmt.Sprintf("%d %s", counts[s], s))
 			}
 		}
-		fmt.Fprintf(&b, " Findings: %s.", strings.Join(parts, ", "))
+		if len(parts) > 0 {
+			fmt.Fprintf(&b, " Findings: %s.", strings.Join(parts, ", "))
+		} else {
+			b.WriteString(" No confirmed problems.")
+		}
+		if len(unclear) > 0 {
+			fmt.Fprintf(&b, " %d need%s a human check.", len(unclear), map[bool]string{true: "s", false: ""}[len(unclear) == 1])
+		}
 		if len(r.Errors) > 0 {
 			fmt.Fprintf(&b, " %d file%s could not be read.", len(r.Errors), plural(len(r.Errors)))
 		}
@@ -111,6 +105,46 @@ func WriteText(w io.Writer, r *Result, fs []Finding) error {
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// writeFindings prints findings in the text format.
+func writeFindings(b *strings.Builder, fs []Finding) {
+	for i := range fs {
+		f := &fs[i]
+		label := strings.ToUpper(f.Severity.String())
+		if f.Unclear() {
+			label = "UNCLEAR"
+		}
+		fmt.Fprintf(b, "%-8s %s:%d  [%s]\n", label, Clean(f.Path), f.Line, f.Rule)
+		fmt.Fprintf(b, "  %s\n", Clean(f.Title))
+		place := []string{}
+		if f.Job != "" {
+			place = append(place, "job "+strconv.Quote(Clean(f.Job)))
+		}
+		if f.Step != "" {
+			place = append(place, "step "+strconv.Quote(Clean(f.Step)))
+		}
+		if len(place) > 0 {
+			fmt.Fprintf(b, "  In: %s\n", strings.Join(place, ", "))
+		}
+		if f.Via != "" {
+			fmt.Fprintf(b, "  Via: %s\n", Clean(f.Via))
+		}
+		for _, w := range f.Why {
+			fmt.Fprintf(b, "  - %s\n", Clean(w))
+		}
+		if len(f.Reaches) > 0 {
+			fmt.Fprintf(b, "  Can reach: %s\n", Clean(strings.Join(f.Reaches, "; ")))
+		}
+		for _, u := range f.Unresolved {
+			fmt.Fprintf(b, "  Unclear: %s\n", Clean(u))
+		}
+		if f.Unclear() {
+			fmt.Fprintf(b, "  If it can run: %s\n", strings.ToUpper(f.Severity.String()))
+		}
+		fmt.Fprintf(b, "  Fix: %s\n", Clean(f.Fix))
+		fmt.Fprintf(b, "  More: %s#%s\n\n", DocsURL, f.Rule)
+	}
 }
 
 func plural(n int) string {
@@ -169,14 +203,14 @@ func WriteSARIF(w io.Writer, fs []Finding, version string) error {
 		results = append(results, map[string]any{
 			"ruleId":    f.Rule,
 			"ruleIndex": index[f.Rule],
-			"level":     sarifLevel(f.Severity),
+			"level":     sarifLevelFor(f),
 			"message":   msg{text},
 			"locations": []any{map[string]any{"physicalLocation": map[string]any{
 				"artifactLocation": map[string]any{"uri": f.Path, "uriBaseId": "%SRCROOT%"},
 				"region":           map[string]any{"startLine": line},
 			}}},
 			"partialFingerprints": map[string]string{"kryptcodeFinding/v1": fmt.Sprintf("%s:%s:%s:%s", f.Rule, f.Path, f.Job, f.Step)},
-			"properties":          map[string]any{"security-severity": securitySeverity(f.Severity), "severity": f.Severity.String()},
+			"properties":          sarifProps(f),
 		})
 	}
 	doc := map[string]any{
@@ -192,6 +226,24 @@ func WriteSARIF(w io.Writer, fs []Finding, version string) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(doc)
+}
+
+// sarifLevelFor makes unclear findings notes, so code scanning doesn't
+// raise them as alerts.
+func sarifLevelFor(f *Finding) string {
+	if f.Unclear() {
+		return "note"
+	}
+	return sarifLevel(f.Severity)
+}
+
+func sarifProps(f *Finding) map[string]any {
+	p := map[string]any{"security-severity": securitySeverity(f.Severity), "severity": f.Severity.String()}
+	if f.Unclear() {
+		p["certainty"] = f.Certainty
+		p["security-severity"] = securitySeverity(Info)
+	}
+	return p
 }
 
 func sarifLevel(s Severity) string {

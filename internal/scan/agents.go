@@ -107,6 +107,10 @@ type cliCall struct {
 	CLI  *agentCLI
 	Args string // the rest of the command line
 	Line int    // line offset inside the script (0 based)
+	// CleanEnv is set when "env -i" starts the agent with an empty
+	// environment, so only variables set on the command line reach it.
+	CleanEnv bool
+	Prefix   string // the words before the agent, such as VAR=value
 }
 
 var heredocRe = regexp.MustCompile(`<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
@@ -148,7 +152,83 @@ func findCLICalls(script string) []cliCall {
 	return out
 }
 
-var segSplit = regexp.MustCompile(`&&|\|\||[;|&(){}]|\$\(|` + "`")
+var entityRe = regexp.MustCompile(`&[A-Za-z]+;|&#[0-9]+;`)
+
+// shellSegments splits a shell line into simple commands at &&, ||, ;,
+// |, &, (, ), {, }, $( and backticks, but never inside quotes, so text
+// such as a sed pattern or a grep regex is not read as a command. A
+// segment that ends in ")" and doesn't follow "(" is a case pattern and
+// is dropped.
+func shellSegments(line string) []string {
+	line = entityRe.ReplaceAllString(line, " ")
+	var out []string
+	var cur strings.Builder
+	var quote byte
+	opened := 0 // open ( or $( not yet closed
+	flush := func(sep string) {
+		seg := cur.String()
+		cur.Reset()
+		if sep == ")" && opened == 0 {
+			return // case pattern
+		}
+		out = append(out, seg)
+	}
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if quote != 0 {
+			if c == '\\' && quote == '"' && i+1 < len(line) {
+				cur.WriteByte(c)
+				i++
+				cur.WriteByte(line[i])
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			cur.WriteByte(c)
+			continue
+		}
+		switch c {
+		case '\\':
+			cur.WriteByte(c)
+			if i+1 < len(line) {
+				i++
+				cur.WriteByte(line[i])
+			}
+		case '\'', '"':
+			quote = c
+			cur.WriteByte(c)
+		case '#':
+			if cur.Len() == 0 || strings.HasSuffix(cur.String(), " ") || strings.HasSuffix(cur.String(), "\t") {
+				flush("#")
+				return out
+			}
+			cur.WriteByte(c)
+		case '$':
+			if i+1 < len(line) && line[i+1] == '(' {
+				flush("$(")
+				opened++
+				i++
+				continue
+			}
+			cur.WriteByte(c)
+		case '(':
+			flush("(")
+			opened++
+		case ')':
+			flush(")")
+			if opened > 0 {
+				opened--
+			}
+		case ';', '|', '&', '{', '}', '`':
+			flush(string(c))
+		default:
+			cur.WriteByte(c)
+		}
+	}
+	flush("")
+	return out
+}
 
 func callsInLine(line string, lineNo int) []cliCall {
 	t := strings.TrimSpace(line)
@@ -156,7 +236,13 @@ func callsInLine(line string, lineNo int) []cliCall {
 		return nil
 	}
 	var out []cliCall
-	for _, seg := range segSplit.Split(line, -1) {
+	for _, seg := range shellSegments(line) {
+		if inner, ok := shellDashC(seg); ok {
+			for _, c := range callsInLine(inner, lineNo) {
+				out = append(out, c)
+			}
+			continue
+		}
 		if c, ok := callInSegment(seg); ok {
 			c.Line = lineNo
 			out = append(out, c)
@@ -165,12 +251,59 @@ func callsInLine(line string, lineNo int) []cliCall {
 	return out
 }
 
+// shellDashC returns the script of "bash -c '...'" and the like.
+func shellDashC(seg string) (string, bool) {
+	f := strings.Fields(seg)
+	i := 0
+	for i < len(f) && (assignRe.MatchString(f[i]) || wrappers[f[i]]) {
+		i++
+	}
+	if i+1 >= len(f) {
+		return "", false
+	}
+	switch path.Base(f[i]) {
+	case "sh", "bash", "zsh", "dash":
+	default:
+		return "", false
+	}
+	if f[i+1] != "-c" && f[i+1] != "-lc" && f[i+1] != "-ec" {
+		return "", false
+	}
+	idx := strings.Index(seg, " "+f[i+1]+" ")
+	if idx < 0 {
+		return "", false
+	}
+	arg := strings.TrimSpace(seg[idx+len(f[i+1])+2:])
+	if len(arg) >= 2 && (arg[0] == '\'' || arg[0] == '"') {
+		if end := strings.LastIndexByte(arg, arg[0]); end > 0 {
+			return arg[1:end], true
+		}
+	}
+	return "", false
+}
+
 var assignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 // wrappers are commands that run the next word as the command.
 var wrappers = map[string]bool{"sudo": true, "env": true, "time": true, "nohup": true, "exec": true, "command": true, "then": true, "do": true, "else": true, "!": true, "xargs": true, "stdbuf": true, "script": false}
 
 func callInSegment(seg string) (cliCall, bool) {
+	c, ok := callInSegment0(seg)
+	if ok {
+		f := strings.Fields(seg)
+		for k := 0; k+1 < len(f); k++ {
+			if strings.Trim(f[k], `"'`) == "env" && (f[k+1] == "-i" || f[k+1] == "--ignore-environment" || f[k+1] == "-") {
+				c.CleanEnv = true
+			}
+		}
+		if c.CleanEnv {
+			c.Prefix = seg
+		}
+	}
+	return c, ok
+}
+
+func callInSegment0(seg string) (cliCall, bool) {
 	f := strings.Fields(seg)
 	i := 0
 	for i < len(f) {
@@ -178,10 +311,19 @@ func callInSegment(seg string) (cliCall, bool) {
 		switch {
 		case assignRe.MatchString(w):
 			i++
-		case wrappers[w]:
+		case (w == "command" || w == "type" || w == "which" || w == "hash") && i+1 < len(f) && (strings.HasPrefix(f[i+1], "-v") || strings.HasPrefix(f[i+1], "-V") || w != "command"):
+			return cliCall{}, false // looks a command up, doesn't run it
+		case wrappers[w] || w == "runuser" || w == "setpriv" || w == "su-exec" || w == "gosu":
 			i++
 			for i < len(f) && strings.HasPrefix(f[i], "-") {
+				// runuser -u USER, setpriv --reuid=... and the like
+				if (f[i] == "-u" || f[i] == "-g" || f[i] == "--user") && i+1 < len(f) {
+					i++
+				}
 				i++ // sudo -E, env -i and the like
+			}
+			if i < len(f) && f[i] == "--" {
+				i++
 			}
 		case w == "timeout":
 			i += 2 // timeout DURATION CMD

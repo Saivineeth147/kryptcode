@@ -1,0 +1,42 @@
+# This file was compiled by gh-aw. DO NOT EDIT.
+name: Triage
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+jobs:
+  pre_activation:
+    runs-on: ubuntu-latest
+    outputs:
+      activated: ${{ steps.check_membership.outputs.is_team_member == 'true' }}
+    steps:
+      - id: check_membership
+        uses: actions/github-script@v8
+        env:
+          GH_AW_REQUIRED_ROLES: admin,maintainer,write
+        with:
+          script: |
+            await main();
+  activation:
+    needs: pre_activation
+    if: needs.pre_activation.outputs.activated == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+  agent:
+    needs: activation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: npx @anthropic-ai/claude-code -p "triage this" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}
+  detection:
+    needs: agent
+    if: always() && needs.agent.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - run: npx @anthropic-ai/claude-code -p "check the output"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

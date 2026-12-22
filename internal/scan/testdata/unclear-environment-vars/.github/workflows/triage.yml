@@ -1,0 +1,16 @@
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+jobs:
+  triage:
+    if: vars.TRIAGE_ON != ''
+    environment: triage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.EXAMPLE_KEY }}
+          allowed_non_write_users: "*"
+          prompt: Triage.

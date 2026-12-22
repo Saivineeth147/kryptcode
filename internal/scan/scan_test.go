@@ -32,7 +32,9 @@ var fixtures = map[string][]string{
 	"bad-pr-target-gated": {"agent-runs-pr-code medium"},
 	"bad-pr-target-head":  {"agent-runs-pr-code high", "outsider-starts-agent high"},
 	"bad-reusable":        {"outsider-starts-agent high"},
-	"bad-reusable-inputs": {"agent-reads-outsider-text medium", "event-text-in-prompt medium"},
+	// codex-action keeps its key in a proxy the agent can't read, so only
+	// the pasted prompt is left.
+	"bad-reusable-inputs": {"event-text-in-prompt medium"},
 	"bad-self-hosted":     {"agent-self-hosted-fork-pr medium"},
 	"bad-settings":        {"agent-config-unrestricted low", "agent-unrestricted info"},
 	// A check in a needed job carries over: no "anyone can start" finding,
@@ -41,16 +43,42 @@ var fixtures = map[string][]string{
 	"gated-dispatch-pattern": {"agent-reads-outsider-text medium", "agent-reads-outsider-text medium"},
 	"bad-needs-always":       {"outsider-starts-agent high"},
 	// New issues reach the dispatch job for anyone; the agent jobs run on
-	// its output, which the scan cannot evaluate, so medium, not high.
-	"dispatch-open-issues":    {"outsider-starts-agent medium", "outsider-starts-agent medium", "agent-reads-outsider-text medium"},
-	"safe-agentic":            nil,
-	"safe-fork-pr":            nil,
-	"safe-gated-author":       nil,
-	"safe-ignored":            nil,
-	"safe-kryptcode":          nil,
-	"safe-not-agents":         nil,
-	"safe-reusable-no-caller": nil,
-	"safe-trusted-triggers":   {"agent-unrestricted info"},
+	// its output, which the scan cannot evaluate, so unclear, not high.
+	"dispatch-open-issues": {"outsider-starts-agent medium unclear", "outsider-starts-agent medium unclear", "agent-reads-outsider-text medium"},
+	// gh-aw: a compiled lock with no .md source is read like any
+	// workflow; its pre_activation role check carries through
+	// activation to the agent, and to detection, which runs only when
+	// the agent did. Comments from trusted users still carry thread text.
+	"gated-ghaw-lock": {"agent-reads-outsider-text high", "agent-reads-outsider-text medium"},
+	// roles: all under on: opens it; the lock beside its .md is skipped
+	// even when its first comment line is very long.
+	"bad-ghaw-roles-under-on": {"agentic-workflow-open-roles medium"},
+	// A follow-up of a fork pull_request run has secrets.
+	"bad-workflow-run-fork": {"outsider-starts-agent high"},
+	// codex-action keeps the key in its proxy: anyone can start it, but
+	// it can't read the key.
+	"bad-codex-proxied": {"outsider-starts-agent low"},
+	// env -i leaves the key out; copilot-requests: write changes nothing.
+	"low-clean-env": {"outsider-starts-agent low"},
+	// A permission lookup in the script a gate job runs.
+	"gated-script-gate": {"agent-reads-outsider-text high"},
+	// The same gate when the script isn't there to read.
+	"unclear-script-gate": {"outsider-starts-agent medium unclear"},
+	// Settings the files don't show.
+	"unclear-environment-vars":      {"outsider-starts-agent high unclear"},
+	"unclear-repo-guard":            {"outsider-starts-agent high unclear"},
+	"safe-shell-text":               nil,
+	"safe-workflow-run-push":        nil,
+	"safe-workflow-run-event-check": {"agent-unrestricted info"},
+	"safe-author-ids":               {"agent-unrestricted info"},
+	"safe-agentic":                  nil,
+	"safe-fork-pr":                  nil,
+	"safe-gated-author":             nil,
+	"safe-ignored":                  nil,
+	"safe-kryptcode":                nil,
+	"safe-not-agents":               nil,
+	"safe-reusable-no-caller":       nil,
+	"safe-trusted-triggers":         {"agent-unrestricted info"},
 }
 
 func TestFixtures(t *testing.T) {
@@ -77,7 +105,11 @@ func TestFixtures(t *testing.T) {
 			}
 			var got []string
 			for _, f := range res.Findings {
-				got = append(got, f.Rule+" "+f.Severity.String())
+				g := f.Rule + " " + f.Severity.String()
+				if f.Unclear() {
+					g += " unclear"
+				}
+				got = append(got, g)
 				if f.Path == "" || f.Line < 1 || f.Title == "" || f.Fix == "" {
 					t.Errorf("incomplete finding: %+v", f)
 				}
@@ -495,4 +527,100 @@ func FuzzScan(f *testing.F) {
 		_ = WriteText(&buf, res, res.Findings)
 		_ = WriteSARIF(&buf, res.Findings, "x")
 	})
+}
+
+func TestRepoNameDecidesGuard(t *testing.T) {
+	dir := filepath.Join("testdata", "unclear-repo-guard")
+	other, err := RepoWith(dir, Options{Repo: "someone/another-tool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(other.Findings) != 0 {
+		t.Fatalf("copied workflow guarded to another repository should not run: %+v", other.Findings)
+	}
+	same, err := RepoWith(dir, Options{Repo: "Example-Org/example-tool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(same.Findings) != 1 || same.Findings[0].Unclear() || same.Findings[0].Severity != High {
+		t.Fatalf("in its own repository it is a plain high finding: %+v", same.Findings)
+	}
+	mem, err := MemoryWith(map[string][]byte{".github/workflows/copied.yml": mustRead(t, filepath.Join(dir, ".github/workflows/copied.yml"))}, Options{Repo: "someone/another-tool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mem.Findings) != 0 {
+		t.Fatalf("MemoryWith should use the name too: %+v", mem.Findings)
+	}
+}
+
+func TestOriginRepo(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := "[core]\n\tbare = false\n[remote \"upstream\"]\n\turl = https://github.com/wrong/one.git\n[remote \"origin\"]\n\turl = git@github.com:example-org/example-tool.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n"
+	if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := originRepo(dir); got != "example-org/example-tool" {
+		t.Fatalf("originRepo = %q", got)
+	}
+}
+
+func TestShellTextIsNotAnAgent(t *testing.T) {
+	res, err := Repo(filepath.Join("testdata", "safe-shell-text"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Agents != 0 {
+		t.Fatalf("quoted text, assignments, lookups and case patterns are not agent runs: %d", res.Agents)
+	}
+	for _, c := range []struct {
+		line string
+		want int
+	}{
+		{`bash -c "claude -p hi"`, 1},
+		{`sudo runuser -u agent -- env -i HOME=/h claude -p hi`, 1},
+		{`x=$(gemini -p "say hi")`, 1},
+		{`echo "run claude later"`, 0},
+		{`sed 's/&amp;/\&/g' file`, 0},
+	} {
+		if got := len(callsInLine(c.line, 0)); got != c.want {
+			t.Errorf("%s: %d calls, want %d", c.line, got, c.want)
+		}
+	}
+}
+
+func TestUnclearStaysApart(t *testing.T) {
+	res, err := Repo(filepath.Join("testdata", "unclear-environment-vars"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := WriteText(&buf, res, res.Findings); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{"Needs a human check (1)", "UNCLEAR ", "Unclear: job \"triage\" uses environment \"triage\"", "Unclear: it runs only when repository variable TRIAGE_ON", "No confirmed problems. 1 needs a human check."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("text output lacks %q:\n%s", want, out)
+		}
+	}
+	buf.Reset()
+	if err := WriteJSON(&buf, res, res.Findings); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `"certainty": "unclear"`) {
+		t.Errorf("JSON lacks certainty: %s", buf.String())
+	}
+}
+
+func mustRead(t *testing.T, p string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

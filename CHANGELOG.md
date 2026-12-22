@@ -6,7 +6,16 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Added
 
+- `kryptcode scan` marks findings that depend on settings the files don't show (environment reviewers, repository variables, an unknown repository name, an unreadable gate script) as unclear: `"certainty": "unclear"` in JSON, a note in SARIF, a section of their own in text. They never change the exit status.
+- `scan.Options` with the repository's name, and `RepoWith`, `FilesWith` and `MemoryWith` to pass it. `Repo` reads it from the `origin` remote.
+
 - A directory edition of the plugin (`plugins/kryptcode-directory`), for plugin directories that take no hooks: the status, refusals and scan skills, without the check at the start of a session. Installing from this repository still gives the full plugin.
+
+### Fixed
+
+- `kryptcode scan` reported many agents as open to anyone when they were not: it now follows GitHub Agentic Workflows role checks through `needs:` (also for jobs that use `always()` with a result test), reads `roles:` under `on:`, skips compiled lock files whose first comment line is long, judges `workflow_run` by the workflows it follows, and counts user-id allowlists, merged pull requests, `github.repository` tests and permission lookups in gate scripts as checks.
+- `kryptcode scan` no longer counts keys held by a proxy the agent can't read (codex-action's default strategy, a gh-aw firewall's `--exclude-env`, `env -i`, model calls with no tools) or `copilot-requests: write` as reachable.
+- `kryptcode scan` no longer reads agent names inside quoted text, HTML entities, assignments, `command -v` lookups or case patterns as agent runs.
 
 ## [0.4.0] - 2026-12-22
 

@@ -1,0 +1,22 @@
+on:
+  pull_request_target:
+    types: [opened]
+permissions:
+  pull-requests: write
+jobs:
+  approve:
+    if: contains(fromJSON('[1001, 1002]'), github.event.pull_request.user.id) && github.event.sender.id == github.event.pull_request.user.id
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.EXAMPLE_KEY }}
+          allowed_non_write_users: "*"
+          prompt: Check it.
+  backport:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - run: npx @anthropic-ai/claude-code -p "backport" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

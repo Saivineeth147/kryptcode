@@ -1,0 +1,16 @@
+name: Follow up
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.EXAMPLE_KEY }}
+          allowed_non_write_users: "*"
+          prompt: Write release notes.

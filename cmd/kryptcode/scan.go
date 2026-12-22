@@ -26,7 +26,10 @@ func cmdScan(args []string) error {
 			"that holds secrets. PATH is a repository checkout (default .) or workflow files.\n"+
 			"Nothing is sent anywhere; the scan reads local files only.\n\nFlags:\n")
 		fs.PrintDefaults()
-		fmt.Fprint(out, "\nExit status: 0 when nothing reaches --fail-on, 1 when something does, 2 on errors.\n\n"+
+		fmt.Fprint(out, "\nExit status: 0 when nothing reaches --fail-on, 1 when something does, 2 on errors.\n"+
+			"Findings marked unclear depend on settings the files don't show (an environment's reviewers,\n"+
+			"a repository variable); they are listed apart, filtered by --min-severity like the rest,\n"+
+			"and never change the exit status.\n\n"+
 			"Examples:\n  kryptcode scan\n  kryptcode scan --format sarif > kryptcode.sarif\n  kryptcode scan --fail-on high .github/workflows/claude.yml\n")
 	}
 	// Flags may come after paths: kryptcode scan . --format json
@@ -101,7 +104,7 @@ func cmdScan(args []string) error {
 		}
 	}
 	for _, f := range shown {
-		if f.Severity >= failAt {
+		if f.Severity >= failAt && !f.Unclear() {
 			return exitError(1)
 		}
 	}
