@@ -11,7 +11,8 @@ A session that is already running cannot be moved behind KryptCode: it was start
    - Claude Code: `kryptcode exec --agent claude-code -- claude`
    - Codex: `kryptcode exec --agent codex -- codex`
    - Grok Build: `kryptcode exec --agent grok -- grok`
-   - Muse Code: `kryptcode exec --agent muse -- muse`
+   - Muse Code: `kryptcode exec --agent muse -- muse --sandbox-network enabled`
+   - Copilot CLI: `kryptcode exec --agent copilot -- copilot`
    - Another agent: `kryptcode exec --agent NAME -- COMMAND`, with a name from `agents:` in the config
 4. In the new session, ask for the KryptCode status.
 
