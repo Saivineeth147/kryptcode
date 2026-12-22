@@ -11,14 +11,13 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            let ok = 'true'
-            try {
-              const r = await github.rest.repos.getCollaboratorPermissionLevel({...context.repo, username: context.actor})
-              ok = ['admin', 'write'].includes(r.data.permission) ? 'true' : 'false'
-            } catch (e) {
-              core.setFailed('not allowed')
+            const r = await github.rest.repos.getCollaboratorPermissionLevel({...context.repo, username: context.actor})
+            const allowed = ['admin', 'write'].includes(r.data.permission)
+            if (allowed) {
+              core.setOutput('ok', 'true')
+            } else {
+              core.setOutput('ok', 'false')
             }
-            core.setOutput('ok', ok)
   agent:
     needs: gate
     if: needs.gate.outputs.ok == 'true'

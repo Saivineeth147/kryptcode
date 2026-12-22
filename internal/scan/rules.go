@@ -629,9 +629,17 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 		gateBefore[i] = cur
 		s := &steps[i]
 		// A step whose output comes from a permission check gates the
-		// steps whose if: reads that output.
-		if s.ID != "" && a.permOutput(s) {
-			gateSteps[s.ID] = true
+		// steps whose if: tests that output for a value the step writes
+		// only when the check passed.
+		if s.ID != "" {
+			for _, c := range append([]string{j.If}, stepIfs(steps)...) {
+				for _, m := range posOutTestRe.FindAllStringSubmatch(strings.ToLower(c), -1) {
+					id, name, val := m[1]+m[4], m[2]+m[5], m[3]+m[6]
+					if id == strings.ToLower(s.ID) && posValRe.MatchString(val) && a.outputCredited(s, name, val) {
+						gateSteps[id+"."+name+"="+val] = true
+					}
+				}
+			}
 		}
 		// A failed check stops the later steps only when it fails the
 		// step and the step doesn't carry on after a failure.
@@ -1026,7 +1034,13 @@ var (
 // shellView is the shell text with what never runs as a command taken
 // out: heredoc bodies, bodies of functions that are never called, and the
 // text inside quotes ("$var" alone is kept as $var).
-func shellView(run string) string {
+func shellView(run string) string { return shellViewMode(run, false) }
+
+// shellViewKeep is shellView with the text inside quotes kept, so that
+// what a step writes to GITHUB_OUTPUT can be read.
+func shellViewKeep(run string) string { return shellViewMode(run, true) }
+
+func shellViewMode(run string, keep bool) string {
 	var kept []string
 	lines := strings.Split(run, "\n")
 	for i := 0; i < len(lines); i++ {
@@ -1054,7 +1068,11 @@ func shellView(run string) string {
 			if j < 0 {
 				return b.String()
 			}
-			b.WriteString("''")
+			if keep {
+				b.WriteString(t[i+1 : i+1+j])
+			} else {
+				b.WriteString("''")
+			}
 			i += j + 1
 		case '"':
 			j := i + 1
@@ -1067,7 +1085,9 @@ func shellView(run string) string {
 			if j > len(t) {
 				j = len(t)
 			}
-			if bareVarRe.MatchString(t[i+1 : j]) {
+			// Kept: "$var" alone, a command with the permission lookup in
+			// it ("$(gh api .../permission)"), or everything in keep mode.
+			if keep || bareVarRe.MatchString(t[i+1:j]) || permAPIRe.MatchString(t[i+1:j]) {
 				b.WriteString(t[i+1 : j])
 			} else {
 				b.WriteString(`""`)
@@ -1141,47 +1161,8 @@ func knownNoStop(s *step) bool {
 	return checks > 0
 }
 
-// permStops reports whether a shell step that looks up the user's
-// permission stops when the check fails. Only these forms count: an exit
-// with a non-zero number or a variable, outside quotes, heredocs and
-// uncalled functions, and not on an && branch; or, under GitHub's default
-// bash -e, a grep -q or a test ([ ], [[ ]], test) run as a command of its
-// own, not in a condition, not followed by || or &&, with no set +e.
-// Anything else is not a stop.
-func permStops(run string) bool {
-	if !permAPIRe.MatchString(run) {
-		return false
-	}
-	v := shellView(run)
-	for _, line := range strings.Split(v, "\n") {
-		for _, loc := range exitStopRe.FindAllStringIndex(line, -1) {
-			before := strings.TrimRight(line[:loc[0]], " \t{")
-			if strings.HasSuffix(before, "&&") {
-				continue // runs when the test passes
-			}
-			return true
-		}
-	}
-	if setPlusERe.MatchString(v) {
-		return false
-	}
-	for _, line := range strings.Split(v, "\n") {
-		for _, cmd := range strings.Split(line, ";") {
-			cmd = keywordRe.ReplaceAllString(strings.TrimSpace(cmd), "")
-			if cmd == "" || condStartRe.MatchString(cmd) || strings.Contains(cmd, "||") || strings.Contains(cmd, "&&") {
-				continue
-			}
-			if grepQRe.MatchString(cmd) || testCmdRe.MatchString(cmd) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 var (
-	scriptHardStopRe = regexp.MustCompile(`setFailed\s*\(|process\.exit\s*\(\s*[1-9]|\bthrow\b|sys\.exit\s*\(\s*[1-9'"]|\braise\b`)
-	scriptOutputRe   = regexp.MustCompile(`setOutput\s*\(|GITHUB_OUTPUT`)
+	scriptOutputRe = regexp.MustCompile(`setOutput\s*\(|GITHUB_OUTPUT`)
 )
 
 // scriptText is the code a step runs in actions/github-script, and in
@@ -1216,8 +1197,7 @@ func (a *analyzer) scriptStops(s *step) bool {
 		return false
 	}
 	for _, c := range a.scriptText(s) {
-		c = lineCommentRe.ReplaceAllString(blockCommentRe.ReplaceAllString(c, ""), "")
-		if scriptPermRe.MatchString(c) && scriptHardStopRe.MatchString(c) {
+		if jsStops(c) {
 			return true
 		}
 	}
@@ -1358,10 +1338,9 @@ func (a *analyzer) unresolved(wf *workflow, j *job, s *step, ctx context) []stri
 				out = append(out, fmt.Sprintf("job %q has a permission check whose continue-on-error is set at run time, so whether a failed check stops the job isn't in the files", jj.ID))
 			case stops && k > 0 && coeOf(jj.ContinueOnError) != coeNo:
 				out = append(out, fmt.Sprintf("job %q has a permission check, but the job is marked continue-on-error, so whether the jobs after it still run when the check fails isn't certain", jj.ID))
-			case stops, a.permOutput(st), knownNoStop(st):
-				// A stop the needs or the step's own if: get past, an
-				// output nothing in front reads, or a check that plainly
-				// never stops: the finding is sure.
+			case stops, knownNoStop(st):
+				// A stop the needs or the step's own if: get past, or a
+				// check that plainly never stops: the finding is sure.
 				continue
 			case a.scriptChecks(st) == scriptCatches || a.scriptChecks(st) == scriptUnknown:
 				continue // said above
@@ -1563,31 +1542,98 @@ func (a *analyzer) jobStops(j *job) bool {
 	return false
 }
 
+// stepIfs lists the if: of each step.
+func stepIfs(steps []step) []string {
+	var out []string
+	for i := range steps {
+		out = append(out, steps[i].If)
+	}
+	return out
+}
+
+// posOutTestRe is a test that a step output equals a value, either way
+// round.
+var posOutTestRe = regexp.MustCompile(`steps\.([\w-]+)\.outputs\.([\w-]+)\s*==\s*'([^']*)'|'([^']*)'\s*==\s*steps\.([\w-]+)\.outputs\.([\w-]+)`)
+
+// outputCredited reports whether step s writes output name as val only
+// when its permission check passed, and runs whenever the job does.
+func (a *analyzer) outputCredited(s *step, name, val string) bool {
+	if strings.TrimSpace(s.If) != "" {
+		return false // the lookup may be skipped, leaving the output empty
+	}
+	for _, g := range gateActions {
+		if matchRepo(s.Uses, g) {
+			return val == "true"
+		}
+	}
+	if roles, ok := s.Env["GH_AW_REQUIRED_ROLES"]; ok && matchRepo(s.Uses, "actions/github-script") && !listHas(strings.ToLower(roles.Text), "all") && strings.TrimSpace(roles.Text) != "" && !strings.Contains(roles.Text, "${{") {
+		return val == "true"
+	}
+	if run := stripShellComments(s.Run); run != "" && shellWritesOnPass(run, name, val) {
+		return true
+	}
+	if a.scriptChecks(s) == scriptYes {
+		for _, c := range a.scriptText(s) {
+			if jsWritesOnPass(c, name, val) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 var (
 	needsOutRe = regexp.MustCompile(`needs\s*\.\s*([\w-]+)\s*\.\s*outputs\s*\.\s*([\w-]+)`)
 	stepsOutRe = regexp.MustCompile(`steps\s*\.\s*([\w-]+)\s*\.\s*outputs`)
 )
 
-// outputGate reports whether cond reads an output of dep that comes from
-// a step of dep that writes it from a permission check.
+// outputGate reports whether cond tests an output of dep for a value
+// that a step of dep writes only when its permission check passed.
 func (a *analyzer) outputGate(dep *job, cond string) bool {
-	for _, m := range needsOutRe.FindAllStringSubmatch(cond, -1) {
-		if m[1] != dep.ID {
+	for _, m := range needsPosTestRe.FindAllStringSubmatch(strings.ToLower(cond), -1) {
+		depID, name, val := m[1]+m[4], m[2]+m[5], m[3]+m[6]
+		if depID != strings.ToLower(dep.ID) || !posValRe.MatchString(val) {
 			continue
 		}
-		out, ok := dep.Outputs[m[2]]
-		if !ok {
-			continue
+		var out value
+		for k, v := range dep.Outputs {
+			if strings.ToLower(k) == name {
+				out = v
+			}
 		}
-		for _, sm := range stepsOutRe.FindAllStringSubmatch(out.Text, -1) {
-			for i := range dep.Steps {
-				if dep.Steps[i].ID == sm[1] && a.permOutput(&dep.Steps[i]) {
+		expr := strings.ToLower(strings.TrimSpace(out.Text))
+		expr = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(expr, "${{"), "}}"))
+		// The job output passes a step output through, or is a positive
+		// test of one (then it reads 'true').
+		if sm := stepsOutOnlyRe.FindStringSubmatch(expr); sm != nil {
+			if st := stepByID(dep, sm[1]); st != nil && a.outputCredited(st, sm[2], val) {
+				return true
+			}
+		}
+		if val == "true" {
+			if sm := posOutTestRe.FindStringSubmatch(expr); sm != nil && strings.TrimSpace(posOutTestRe.ReplaceAllString(expr, "")) == "" {
+				id, n, v := sm[1]+sm[4], sm[2]+sm[5], sm[3]+sm[6]
+				if st := stepByID(dep, id); st != nil && posValRe.MatchString(v) && a.outputCredited(st, n, v) {
 					return true
 				}
 			}
 		}
 	}
 	return false
+}
+
+var (
+	needsPosTestRe = regexp.MustCompile(`needs\.([\w-]+)\.outputs\.([\w-]+)\s*==\s*'([^']*)'|'([^']*)'\s*==\s*needs\.([\w-]+)\.outputs\.([\w-]+)`)
+	stepsOutOnlyRe = regexp.MustCompile(`^steps\.([\w-]+)\.outputs\.([\w-]+)$`)
+)
+
+func stepByID(j *job, id string) *step {
+	for i := range j.Steps {
+		if strings.ToLower(j.Steps[i].ID) == id {
+			return &j.Steps[i]
+		}
+	}
+	return nil
 }
 
 var shellCommentRe = regexp.MustCompile(`(?m)(^|\s)#.*$`)

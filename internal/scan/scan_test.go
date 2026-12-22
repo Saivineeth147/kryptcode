@@ -125,7 +125,15 @@ var fixtures = map[string][]string{
 	"bad-check-exit-zero":                  {"event-text-in-prompt high", "outsider-starts-agent critical"},
 	"bad-same-job-always":                  {"event-text-in-prompt high", "outsider-starts-agent critical"},
 	"unclear-gate-script-catches":          {"event-text-in-prompt high", "outsider-starts-agent medium unclear"},
-	"gated-gate-script-catch-fails":        {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	"unclear-gate-script-default-true":     {"event-text-in-prompt high", "outsider-starts-agent medium unclear"},
+	"gated-gate-case-exit":                 {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	"gated-gate-deny-and-exit":             {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	"gated-gate-shell-output":              {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	"unclear-gate-exit-on-lookup-error":    {"event-text-in-prompt high", "outsider-starts-agent critical unclear"},
+	"unclear-gate-exit-wrong-branch":       {"event-text-in-prompt high", "outsider-starts-agent critical unclear"},
+	"unclear-gate-output-not-false":        {"event-text-in-prompt high", "outsider-starts-agent medium unclear"},
+	"unclear-gate-output-default-true":     {"event-text-in-prompt high", "outsider-starts-agent medium unclear"},
+	"gated-gate-script-output":             {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
 	// F-76: only forms known to stop count; other lookups are unclear.
 	"unclear-check-grepq-in-if":       {"event-text-in-prompt high", "outsider-starts-agent critical unclear"},
 	"unclear-check-exit-in-string":    {"event-text-in-prompt high", "outsider-starts-agent critical unclear"},
@@ -323,11 +331,13 @@ func TestGate(t *testing.T) {
 		"always()":                         false,
 		"steps.perm.outputs.ok == 'true'":  true,
 		"steps.other.outputs.ok == 'true'": false,
+		"steps.perm.outputs.ok != 'false'": false,
+		"steps.perm.outputs.ok == 'yes'":   false,
 		"github.event_name == 'workflow_dispatch' || github.event.comment.author_association == 'OWNER'": true,
 		"github.event_name == 'issue_comment' || github.event.comment.author_association == 'OWNER'":     false,
 	}
 	for c, want := range cases {
-		if got, _ := gateIn(c, map[string]bool{"perm": true}); got != want {
+		if got, _ := gateIn(c, map[string]bool{"perm.ok=true": true}); got != want {
 			t.Errorf("%q: got %v, want %v", c, got, want)
 		}
 	}
@@ -739,6 +749,13 @@ func TestShellView(t *testing.T) {
 		{"set +o errexit\ngh api repos/o/r/collaborators/u/permission | grep -q admin", false},
 		{"function deny {\n  exit 1\n}\ngh api repos/o/r/collaborators/u/permission | grep -q admin || deny", true},
 		{"function deny {\n  exit 1\n}\ngh api repos/o/r/collaborators/u/permission | grep -q admin || echo no", false},
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\n[ \"$p\" != admin ] && exit 1", true},
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\n[ \"$p\" != admin ] || exit 1", false},
+		{"case $(gh api repos/o/r/collaborators/u/permission) in admin|write) ;; *) exit 1;; esac", true},
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\ncase \"$p\" in\n  admin) echo ok\n  ;;\n  *) exit 1\n  ;;\nesac", true},
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\ncase \"$p\" in\n  admin) exit 1\n  ;;\n  *) echo no\n  ;;\nesac", false},
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\nif [ \"$p\" = admin ]; then echo ok; else exit 1; fi", true},
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\nif [ \"$p\" = admin ]; then exit 1; fi", false},
 	} {
 		if got := permStops(c.run); got != c.stop {
 			t.Errorf("permStops(%q) = %v, want %v", c.run, got, c.stop)

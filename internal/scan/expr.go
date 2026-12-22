@@ -248,14 +248,13 @@ var (
 	// The second argument may be one author_association field or several
 	// joined with ||, as in contains(list, comment.author_association ||
 	// review.author_association): whichever is set must be in the list.
-	assocListRe      = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*[\w.]*author_association(\s*\|\|\s*[\w.]*author_association)*\s*\)`)
-	actorEqRe        = regexp.MustCompile(`(?i)(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user|issue\.user|review\.user)\.login)\s*==\s*'([^']+)'|'([^']+)'\s*==\s*(github\.(actor|triggering_actor)|github\.event\.sender\.login)`)
-	actorListRe      = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user)\.login)\s*\)`)
-	forkCheckRe      = regexp.MustCompile(`(?i)head_?\.?repo(sitory)?\.full_name\s*==\s*github\.repository|github\.repository\s*==\s*[\w.]*head_?\.?repo(sitory)?\.full_name|head\.repo\.fork\s*==\s*false|head_repository\.fork\s*==\s*false|!\s*github\.event\.(pull_request\.head\.repo|workflow_run\.head_repository)\.fork`)
-	eventNameRe      = regexp.MustCompile(`(?i)github\.event_name\s*==\s*'([a-z_]+)'`)
-	labelGateRe      = regexp.MustCompile(`(?i)github\.event\.label\.name\s*==|==\s*github\.event\.label\.name`)
-	ownerGateRe      = regexp.MustCompile(`(?i)github\.actor\s*==\s*github\.repository_owner|github\.repository_owner\s*==\s*github\.actor`)
-	stepOutputGateRe = regexp.MustCompile(`steps\.([\w-]+)\.outputs`)
+	assocListRe = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*[\w.]*author_association(\s*\|\|\s*[\w.]*author_association)*\s*\)`)
+	actorEqRe   = regexp.MustCompile(`(?i)(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user|issue\.user|review\.user)\.login)\s*==\s*'([^']+)'|'([^']+)'\s*==\s*(github\.(actor|triggering_actor)|github\.event\.sender\.login)`)
+	actorListRe = regexp.MustCompile(`(?i)contains\(\s*fromjson\(\s*'(\[[^\]]*\])'\s*\)\s*,\s*(github\.(actor|triggering_actor)|github\.event\.(sender|comment\.user)\.login)\s*\)`)
+	forkCheckRe = regexp.MustCompile(`(?i)head_?\.?repo(sitory)?\.full_name\s*==\s*github\.repository|github\.repository\s*==\s*[\w.]*head_?\.?repo(sitory)?\.full_name|head\.repo\.fork\s*==\s*false|head_repository\.fork\s*==\s*false|!\s*github\.event\.(pull_request\.head\.repo|workflow_run\.head_repository)\.fork`)
+	eventNameRe = regexp.MustCompile(`(?i)github\.event_name\s*==\s*'([a-z_]+)'`)
+	labelGateRe = regexp.MustCompile(`(?i)github\.event\.label\.name\s*==|==\s*github\.event\.label\.name`)
+	ownerGateRe = regexp.MustCompile(`(?i)github\.actor\s*==\s*github\.repository_owner|github\.repository_owner\s*==\s*github\.actor`)
 	// repoEqRe is a test that the run is in one repository or owner,
 	// which copied workflows keep from where they came from.
 	repoEqRe = regexp.MustCompile(`^github\.(?:repository|repository_owner)\s*==\s*'([^']+)'$|^'([^']+)'\s*==\s*github\.(?:repository|repository_owner)$`)
@@ -318,9 +317,10 @@ func gateTerm(d string, gateSteps map[string]bool) (bool, string) {
 	if labelGateRe.MatchString(d) {
 		return true, "needs a label, which only triagers can add"
 	}
-	for _, m := range stepOutputGateRe.FindAllStringSubmatch(d, -1) {
-		if gateSteps[m[1]] {
-			return true, "permission check in step " + m[1]
+	for _, m := range posOutTestRe.FindAllStringSubmatch(d, -1) {
+		id, name, val := m[1]+m[4], m[2]+m[5], m[3]+m[6]
+		if gateSteps[id+"."+name+"="+val] {
+			return true, "permission check in step " + id
 		}
 	}
 	return false, ""
