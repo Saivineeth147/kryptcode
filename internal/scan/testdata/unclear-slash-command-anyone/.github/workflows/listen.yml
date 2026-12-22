@@ -1,0 +1,14 @@
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  dispatch:
+    if: startsWith(github.event.comment.body, '/triage')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: peter-evans/slash-command-dispatch@v5
+        with:
+          token: ${{ secrets.EXAMPLE_APP_TOKEN }}
+          permission: none
+          commands: |
+            triage

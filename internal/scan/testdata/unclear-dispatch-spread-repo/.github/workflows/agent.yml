@@ -1,0 +1,11 @@
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [triage]
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "triage the newest issue"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

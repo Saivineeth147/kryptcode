@@ -1,0 +1,12 @@
+on:
+  issues:
+    types: [opened]
+jobs:
+  kick:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - run: |
+          curl -X POST -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/${{ github.repository }}/actions/workflows/agent.yml/dispatches -d '{"ref":"main"}'

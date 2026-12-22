@@ -1,0 +1,13 @@
+# On issues events the issue's user is who acted, or a writer who
+# edited or reopened someone else's issue: no outsider either way.
+on:
+  issues:
+    types: [opened, edited, reopened]
+jobs:
+  reply:
+    if: github.event.issue.user.login == 'example-maintainer'
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "label it" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

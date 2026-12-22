@@ -1,0 +1,11 @@
+on:
+  pull_request_review_comment:
+    types: [created]
+jobs:
+  reply:
+    if: github.event.pull_request.user.login == 'example-maintainer'
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "answer the review" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

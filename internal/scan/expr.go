@@ -219,6 +219,9 @@ func evalExpr(e string, gateSteps map[string]bool, event, repo string, depth int
 		}
 		return gateOpen, ""
 	}
+	if !actorFields(e, event) {
+		return gateOpen, "" // it checks who opened the issue or PR, not who acted
+	}
 	if ok, w := gateTerm(e, gateSteps); ok && !strings.HasPrefix(e, "!(") {
 		return gateShut, w // "!(check)" lets everyone else in
 	}
@@ -321,4 +324,72 @@ func gateTerm(d string, gateSteps map[string]bool) (bool, string) {
 		}
 	}
 	return false, ""
+}
+
+// eventFieldRe finds the event objects a condition reads a person from.
+var eventFieldRe = regexp.MustCompile(`(?i)github\.event\.(issue|pull_request|comment|review|discussion)\.(user|author_association)`)
+
+// presentObjects are the objects each event's payload carries, and
+// actingObject the one whose user is the person who acted.
+var presentObjects = map[string][]string{
+	"issues":                      {"issue"},
+	"issue_comment":               {"comment", "issue"},
+	"pull_request":                {"pull_request"},
+	"pull_request_target":         {"pull_request"},
+	"pull_request_review":         {"review", "pull_request"},
+	"pull_request_review_comment": {"comment", "pull_request"},
+	"discussion":                  {"discussion"},
+	"discussion_comment":          {"comment", "discussion"},
+}
+
+var actingObject = map[string]string{
+	"issues": "issue", "pull_request": "pull_request", "pull_request_target": "pull_request",
+	"issue_comment": "comment", "pull_request_review": "review", "pull_request_review_comment": "comment",
+	"discussion": "discussion", "discussion_comment": "comment",
+}
+
+// actorFields reports whether every person a term reads from the event
+// payload is the one who acted on this event. The issue's or pull
+// request's user and author_association name who opened it: on issues
+// and pull request events that is who acted (opened, synchronize), or a
+// writer who edited, reopened or labeled it, which is no outsider. On
+// comment and review events it is someone else, so a check on it lets
+// any commenter through. In "a || b" the first field the event carries
+// is the one read. With no event known, only comment, review, sender and
+// actor checks count.
+func actorFields(term, event string) bool {
+	ms := eventFieldRe.FindAllStringSubmatch(term, -1)
+	if len(ms) == 0 {
+		return true
+	}
+	if event == "" {
+		for _, m := range ms {
+			o := strings.ToLower(m[1])
+			if o != "comment" && o != "review" {
+				return false
+			}
+		}
+		return true
+	}
+	present := map[string]bool{}
+	for _, o := range presentObjects[event] {
+		present[o] = true
+	}
+	acting, known := actingObject[event]
+	for _, alt := range splitTop(term, "||") {
+		fs := eventFieldRe.FindAllStringSubmatch(alt, -1)
+		// The field this alternative reads for the event: the first one
+		// the event carries.
+		for _, f := range fs {
+			o := strings.ToLower(f[1])
+			if !present[o] {
+				continue
+			}
+			if !known || o != acting {
+				return false
+			}
+			break
+		}
+	}
+	return true
 }
