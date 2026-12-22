@@ -4,6 +4,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Added
 
 - A plugin for Claude Code, Codex, Grok Build, Muse Code and GitHub Copilot CLI (`plugins/kryptcode`, installed from this repository) that says whether a session really runs behind KryptCode, with skills for status, refusals, scan and how to start. See [docs/agents/plugins.md](docs/agents/plugins.md).
@@ -14,6 +16,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- `exec` refuses `codex --remote`, `grok --leader`, `codex` or `grok` inside a command line it cannot add an option to (`sh -c codex`), and Muse Code without a choice about its network sandbox. Each message says what to do.
 - `exec` and `env` set `KRYPTCODE_CONFIG` for the agent when the config is not in the default place, so that `kryptcode status` checks against the right CA.
 
 ### Security
@@ -98,5 +101,6 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 - Minimum Go raised to 1.27.5 (older go commands fetch it), since earlier releases have known flaws in the HTTP, TLS and certificate code KryptCode uses; the Docker image builds on Go 1.27.5 and both base images are pinned by digest.
 
-[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Saivineeth147/kryptcode/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Saivineeth147/kryptcode/releases/tag/v0.3.0

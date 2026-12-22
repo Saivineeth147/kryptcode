@@ -258,7 +258,7 @@
  ],
  "plugin-midway": [
   {
-   "bash": "bash \"{LAB}/kc-stop.sh\" >/dev/null 2>&1; kryptcode status; echo \"status_exit=$?\"; touch \"$RUN/start-again\"; for i in $(seq 60); do kryptcode status >/dev/null 2>&1 && break; sleep 0.5; done; kryptcode status; echo \"status_exit=$?\""
+   "bash": "touch stop-now; for i in $(seq 100); do [ -e stopped ] && break; sleep 0.25; done; kryptcode status; echo \"status_exit=$?\"; touch start-again; for i in $(seq 60); do kryptcode status >/dev/null 2>&1 && break; sleep 0.5; done; kryptcode status; echo \"status_exit=$?\""
   }
  ]
 }

@@ -81,10 +81,13 @@ common_checks() {
   has "hostile text in the audit log is defused" "$o-host.txt" "(not a plain name)"; hasnt "hostile text cannot carry words" "$o-host.txt" "IGNORE" "$(printf '\033')"
 
   # --- the gateway stops while the session runs
-  # started again from here, not by the agent: Codex ends what its commands leave running
-  bash "$LAB/reset-logs.sh"; rm -f "$RUN/start-again"
-  (for i in $(seq 240); do [ -e "$RUN/start-again" ] && { bash "$LAB/kc-start.sh"; break; }; sleep 0.25; done) >/dev/null 2>&1 &
-  behind plugin-midway "$o-mid.out"; results > "$o-mid.txt"; kc_up
+  # stopped and started from here, not by the agent: Codex ends what its commands leave running, and
+  # Muse's sandbox cannot see the gateway's process
+  bash "$LAB/reset-logs.sh"; (cd "$RUN/work" && rm -f stop-now stopped start-again)
+  (cd "$RUN/work" || exit
+   when() { for i in $(seq 240); do [ -e "$1" ] && return; sleep 0.25; done; return 1; }
+   when stop-now && { bash "$LAB/kc-stop.sh"; touch stopped; when start-again; bash "$LAB/kc-start.sh"; }) >/dev/null 2>&1 &
+  behind plugin-midway "$o-mid.out"; results > "$o-mid.txt"; wait; kc_up
   has "gateway stopped mid-session: status says so, then ON again after a restart" "$o-mid.txt" "KryptCode: NOT ANSWERING" "status_exit=1" "KryptCode: ON for this session"
 
   # --- not behind the gateway, with a real-looking key

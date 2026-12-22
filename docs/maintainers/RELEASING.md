@@ -2,19 +2,21 @@
 
 Releases are cut from `main` by pushing a signed-off version tag. The release workflow does the rest.
 
+When the agent plugin needs a command that is new in this release, `main` moves last, because agents install the plugin from `main`: tag the release branch, publish the release, then fast-forward `main` to the tag. Otherwise everyone who installs in between gets a plugin that fails. The version in `plugins/kryptcode/.claude-plugin/plugin.json` must match the tag.
+
 1. Make sure `main` is green and `make check` passes locally.
 2. Move the "Unreleased" items in `CHANGELOG.md` under the new version with today's date. Commit with sign-off.
 3. Tag and push:
    ```sh
-   git tag -a v0.3.0 -m "v0.3.0"
-   git push origin v0.3.0
+   git tag -a v0.4.0 -m "v0.4.0"
+   git push origin v0.4.0
    ```
 4. The workflow tests, builds archives for Linux, macOS and Windows (amd64 and arm64), writes `checksums.txt`, an SPDX SBOM per archive, a Sigstore signature and certificate for the checksums, and a build provenance attestation, then opens a **draft** release.
 5. Replace the draft notes with the template below, fill it in from `CHANGELOG.md`, and publish.
 6. Client libraries: the version in `sdk/python/pyproject.toml` and `sdk/typescript/package.json`, and the tag in the install lines of both READMEs, must match the tag. Attach the TypeScript package to the release, since the README installs it from there until it is on npm:
    ```sh
    (cd sdk/typescript && npm ci && npm pack)
-   gh release upload v0.3.0 sdk/typescript/kryptcode-0.3.0.tgz
+   gh release upload v0.4.0 sdk/typescript/kryptcode-0.4.0.tgz
    ```
    The Python library installs straight from the tag (`#subdirectory=sdk/python`), so it needs no upload.
 
