@@ -1,0 +1,83 @@
+---
+import Page from '../layouts/Page.astro';
+
+// Hand-checked counts from the study. Bar lengths use a log scale so the
+// small counts stay visible next to 1,000.
+const steps = [
+  { n: 1000, label: 'Most-starred active public repositories' },
+  { n: 902, label: 'Have GitHub Actions workflows' },
+  { n: 88, label: 'Run an AI agent in CI' },
+  { n: 20, label: 'Anyone with a GitHub account can start the agent' },
+  { n: 8, label: 'And the agent can read a secret or use a write or OIDC token' },
+];
+const pct = (n: number) => ((Math.log10(n) / 3) * 100).toFixed(1);
+---
+<Page
+  title="Who can start the AI agent in your CI? A study of 1,000 repositories | KryptCode"
+  description="Of the 1,000 most-starred active public repositories on GitHub, 88 run an AI agent in CI. In 20, anyone with a GitHub account can start it. In 8, that agent can also reach a secret or a write token."
+  eyebrow="Research · December 22, 2026"
+  heading="Who can start the AI agent in your CI?"
+  lede="AI coding agents now run in the GitHub Actions of many popular projects, often to triage issues or review pull requests. Those events can come from anyone with a GitHub account. We looked at how often a stranger can start such an agent, and how often that agent can reach a secret."
+>
+  <div class="prose">
+    <h2 id="result">Result</h2>
+    <p>Of the 1,000 most-starred active public repositories on GitHub, as of December 22, 2026:</p>
+    <ul>
+      <li>902 have GitHub Actions workflows.</li>
+      <li>88 run an AI agent in CI.</li>
+      <li>In 20 of those 88, anyone with a GitHub account can start the agent by opening an issue, commenting or opening a pull request. 19 are confirmed; 1 depends on a setting that is not in the files.</li>
+      <li>In 8 of the 88, the agent a stranger starts can also read a secret, or use a GitHub token with write access or OIDC. It could be as many as 10: for 2 more, the files alone do not settle it.</li>
+    </ul>
+    <p>Of the other 12 where a stranger can start the agent, 9 keep the model key in a proxy the agent cannot read, give it read-only tools, or limit the key to a billing-only scope. A stranger can still spend their model credits there. The files alone do not settle the last 3.</p>
+  </div>
+
+  <figure class="rs-chart card" aria-labelledby="rs-cap">
+    <figcaption id="rs-cap">AI agents in the CI of 1,000 popular repositories, December 22, 2026</figcaption>
+    <ol>
+      {steps.map((s) => (
+        <li>
+          <span class="rs-label">{s.label}</span>
+          <span class="rs-row">
+            <span class="rs-bar" style={`width:${pct(s.n)}%`} aria-hidden="true"></span>
+            <span class="rs-n">{s.n.toLocaleString('en-US')}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+    <p class="rs-note">Bar length on a log scale. Every flagged workflow was read by hand.</p>
+  </figure>
+
+  <div class="prose">
+    <h2 id="method">Method</h2>
+    <ul>
+      <li><strong>Sample:</strong> the 1,000 most-starred public repositories that are not archived or forks, have more than 1,000 stars and had a push in the last 90 days, from GitHub's repository search. The list was fixed before any scanning.</li>
+      <li><strong>Data:</strong> each repository's workflow files on its default branch, read locally. Nothing was run in, or sent to, any repository.</li>
+      <li><strong>Scan:</strong> <code>kryptcode scan</code> v0.4.0 flagged 28 repositories where it believed a stranger could start an agent with access to secrets.</li>
+      <li><strong>Hand check:</strong> every one of the 28 flagged repositories' workflows was read by hand, including the jobs that gate them, the actions' defaults and their sandboxes. We also read a random sample of 10 of the 60 agent repositories the scanner did not flag, and it had missed none of those 10. That is a spot check, not proof that the scanner missed nothing in the other 50.</li>
+      <li><strong>Counting rule:</strong> "can reach a secret" means the agent process can read a repository secret, or holds a GitHub token with a write scope or OIDC. A key kept in a proxy the agent cannot read does not count.</li>
+    </ul>
+
+    <h2 id="limits">Limits</h2>
+    <ul>
+      <li>One day and one sample of popular projects. Smaller projects may differ.</li>
+      <li>We read files, not settings. Environment reviewers, repository variables and fork approval settings are not in the files; where they decide the answer, we counted it as unclear.</li>
+      <li>We did not test any workflow live.</li>
+      <li>The scanner over-flagged. Of its 28 flags, 8 were wrong about who can start the agent and 9 were wrong about what it can reach. The numbers on this page are the hand-checked ones, and those scanner rules are being fixed.</li>
+      <li>We name no repository.</li>
+    </ul>
+
+    <h2 id="check">Check your own repository</h2>
+    <p>Run <code>kryptcode scan</code> in a checkout. It reads local files only and says how to fix each finding. Or use the <a href="/check">repo checker</a> on a public repository, with no install. Either way, treat each finding as something to confirm by hand.</p>
+  </div>
+</Page>
+
+<style>
+  .rs-chart { margin: 28px 0; padding: 20px 22px; }
+  .rs-chart figcaption { font-weight: 600; margin-bottom: 14px; }
+  .rs-chart ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+  .rs-label { display: block; font-size: 14.5px; color: var(--text-2); margin-bottom: 4px; }
+  .rs-row { display: flex; align-items: center; gap: 10px; }
+  .rs-bar { display: block; height: 16px; min-width: 4px; border-radius: 3px; background: var(--accent); }
+  .rs-n { font: 600 15px var(--mono); color: var(--text); }
+  .rs-note { margin: 14px 0 0; font-size: 13.5px; color: var(--muted); }
+</style>
