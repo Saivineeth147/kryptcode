@@ -18,7 +18,7 @@ info() { echo "INFO  $AGENT: $*" | tee -a "$RES"; }
 has()   { local n=$1 f=$2 t; shift 2; for t in "$@"; do grep -qF -- "$t" "$f" || { bad "$n (missing: $t)"; tail -c 1500 "$f" | sed 's/^/      /'; return; }; done; ok "$n"; }
 hasnt() { local n=$1 f=$2 t; shift 2; [ -f "$f" ] || { bad "$n (no output)"; return; }; for t in "$@"; do ! grep -qF -- "$t" "$f" || { bad "$n (found: $t)"; return; }; done; ok "$n"; }
 native() { if [ "$LAB_OS" = windows ]; then cygpath -m "$1"; else echo "$1"; fi; }
-same()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got: $2, want: $3)"; fi; }
+same()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got: $2, want: $3)"; return 1; fi; }
 
 LAB_CFG="$RUN/kc/kryptcode.yaml"
 REAL_LOOKING=sk-proj-FAKEfakeFAKEfakeFAKEfake1234
@@ -63,7 +63,8 @@ common_checks() {
   has "behind KryptCode: the status command says ON for this agent" "$o-on.txt" "KryptCode: ON for this session" "answered for agent $AGENT_NAME" "status_exit=0"
   message "$o-on.out" > "$o-on.msg"
   # Grok shows a start hook only when it fails, so there silence is right.
-  if [ "$HOOK" = shown ]; then has "behind KryptCode: the start message says so" "$o-on.msg" "KryptCode is on for this session (agent $AGENT_NAME)."; else same "behind KryptCode: no warning at the start" "$(cat "$o-on.msg")" ""; fi
+  # Muse shows nothing from a start hook.
+  if [ "$HOOK" = none ]; then :; elif [ "$HOOK" = shown ]; then has "behind KryptCode: the start message says so" "$o-on.msg" "KryptCode is on for this session (agent $AGENT_NAME)."; else same "behind KryptCode: no warning at the start" "$(cat "$o-on.msg")" ""; fi
   has "the agent holds the placeholder" "$o-on.txt" "LAB_API_TOKEN=kcp_labapi"
   real_seen=$(grep -c "Bearer $LAB_API_KEY" "$RUN/fakeapi.jsonl"); same "the API got the real key" "$real_seen" 1
   same "the model API got the real key" "$(jq -r 'select(.main) | .x_api_key + .authorization' "$RUN/fakemodel.jsonl" | sort -u | sed 's/^Bearer //')" "$MODEL_KEY"

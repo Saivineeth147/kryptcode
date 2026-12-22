@@ -79,4 +79,5 @@ while time.time() - start < 30 and not gone() and not until.search(shown()) and 
     time.sleep(0.2)
 time.sleep(0.3)
 end()
+sys.stdout.reconfigure(encoding="utf-8")  # Windows would use a code page without box characters
 print("\n".join(l for l in shown().splitlines() if l.strip()))
