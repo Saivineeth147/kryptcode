@@ -1,0 +1,13 @@
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "fix the build" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

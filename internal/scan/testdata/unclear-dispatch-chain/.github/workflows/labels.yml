@@ -1,0 +1,14 @@
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        required: true
+permissions:
+  issues: write
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - run: copilot -p "label issue ${{ inputs.issue }}" --allow-all-tools
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.EXAMPLE_PAT }}

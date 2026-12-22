@@ -1,0 +1,13 @@
+on:
+  workflow_call:
+    secrets:
+      key:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - run: claude -p "label the new issue" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.key }}

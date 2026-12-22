@@ -1,0 +1,13 @@
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh api repos/${{ github.repository }}/collaborators/${{ github.actor }}/permission --jq .permission | grep -qE 'admin|write'
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: claude -p "review" --dangerously-skip-permissions
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}
