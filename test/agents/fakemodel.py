@@ -158,7 +158,7 @@ class H(BaseHTTPRequestHandler):
         main = bool(scen) and "Bash" in tools
         rec = {"t": time.time(), "api": "anthropic", "x_api_key": self.headers.get("x-api-key", ""),
                "authorization": self.headers.get("Authorization", ""), "scenario": scen, "main": main,
-               "step": done_calls, "tools": tools if main else len(tools), "last_tool_result": last_result,
+               "step": done_calls, "tools": tools, "last_tool_result": last_result,
                "stream": bool(req.get("stream"))}
         log(rec)
         if main and done_calls < len(steps):
@@ -228,7 +228,7 @@ class H(BaseHTTPRequestHandler):
         main = bool(scen) and shell is not None
         log({"t": time.time(), "api": "responses", "authorization": self.headers.get("Authorization", ""),
              "x_api_key": self.headers.get("x-api-key", ""), "scenario": scen, "main": main, "step": len(calls),
-             "tools": tools if main else len(tools), "last_tool_result": last, "stream": bool(req.get("stream"))})
+             "tools": tools, "last_tool_result": last, "stream": bool(req.get("stream"))})
         rid = "resp_" + uuid.uuid4().hex[:20]
         if main and len(calls) < len(steps):
             name, inp = resolve(steps[len(calls)], tools, shell)
