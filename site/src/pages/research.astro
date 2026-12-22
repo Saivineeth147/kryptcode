@@ -53,7 +53,7 @@ const pct = (n: number) => ((Math.log10(n) / 3) * 100).toFixed(1);
       <li><strong>Sample:</strong> the 1,000 most-starred public repositories that are not archived or forks, have more than 1,000 stars and had a push in the last 90 days, from GitHub's repository search. The list was fixed before any scanning.</li>
       <li><strong>Data:</strong> each repository's workflow files on its default branch, read locally. Nothing was run in, or sent to, any repository.</li>
       <li><strong>Scan:</strong> <code>kryptcode scan</code> v0.4.0 flagged 28 repositories where it believed a stranger could start an agent with access to secrets.</li>
-      <li><strong>Hand check:</strong> every one of the 28 flagged repositories' workflows was read by hand, including the jobs that gate them, the actions' defaults and their sandboxes. We also read by hand all 60 agent repositories the scanner did not flag, and found nothing in their files that it had missed. In 4 of them, the workflow hands outsiders' events to another repository or service, which the files don't show, so what happens there is not covered.</li>
+      <li><strong>Hand check:</strong> every one of the 28 flagged repositories' workflows was read by hand, including the jobs that gate them, the actions' defaults and their sandboxes. We also read by hand all 60 agent repositories the scanner did not flag. In some of them, a workflow passes outsiders' events on to another workflow, repository or service, which the scanner does not follow.</li>
       <li><strong>Counting rule:</strong> "can reach a secret" means the agent process can read a repository secret, or holds a GitHub token with a write scope or OIDC. A key kept in a proxy the agent cannot read does not count.</li>
     </ul>
 

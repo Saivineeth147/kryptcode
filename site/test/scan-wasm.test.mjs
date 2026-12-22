@@ -101,6 +101,20 @@ test('browser scan uses the repository name like kryptcode scan does', async () 
   assert.deepEqual(JSON.parse(scan(files, 5)).findings, open.findings);
 });
 
+test('gate scripts the page fetches settle the same gates as kryptcode scan', async () => {
+  const scan = await load();
+  const { scriptFiles, isWorkflow } = await import('../src/lib/checker-core.mjs');
+  const d = 'gated-script-gate';
+  const all = tree(join(fixtures, d));
+  // What the page has before fetching scripts: workflows only.
+  const wf = Object.fromEntries(Object.entries(all).filter(([p]) => isWorkflow(p)));
+  const want = new Set(Object.values(wf).flatMap((t) => scriptFiles(t)));
+  assert.ok(want.size > 0, 'the fixture runs a gate script');
+  for (const p of want) assert.ok(p in all, `${p} is in the fixture`);
+  const fetched = { ...wf, ...Object.fromEntries([...want].map((p) => [p, all[p]])) };
+  assert.deepEqual(JSON.parse(scan(fetched)).findings, goScan(d).findings);
+});
+
 test('browser scan handles bad input without throwing', async () => {
   const scan = await load();
   assert.match(JSON.parse(scan()).error, /needs one object/);

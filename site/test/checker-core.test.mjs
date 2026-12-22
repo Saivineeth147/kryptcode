@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isUnclear,
+  isUnclear, scriptFiles,
   parseInput, validRef, rawURL, blobURL, shareHash, readHash, pickInitial, actionFiles, localUses,
   apiError, MAX_FILE, MAX_WORKFLOWS,
 } from '../src/lib/checker-core.mjs';
@@ -142,4 +142,17 @@ test('isUnclear', () => {
   assert.equal(isUnclear({ certainty: 'likely' }), false);
   assert.equal(isUnclear({}), false);
   assert.equal(isUnclear(null), false);
+});
+
+test('scriptFiles finds the scripts steps run, like the scanner', () => {
+  assert.deepEqual(scriptFiles('run: node .github/scripts/gate.js'), ['.github/scripts/gate.js']);
+  assert.deepEqual(scriptFiles('run: python3 -u ./scripts/check_user.py --x'), ['scripts/check_user.py']);
+  assert.deepEqual(scriptFiles('run: bash tools/a.sh && sh tools/a.sh'), ['tools/a.sh']);
+  assert.deepEqual(scriptFiles("script: require('./.github/gate.cjs')(github)"), ['.github/gate.cjs']);
+  assert.deepEqual(scriptFiles("script: require('${{ github.workspace }}/scripts/p.js')"), ['scripts/p.js']);
+  // Outside the folders the scanner reads, or escaping the repository.
+  assert.deepEqual(scriptFiles('run: node src/app.js'), []);
+  assert.deepEqual(scriptFiles("script: require('./../x.js')"), []);
+  assert.deepEqual(scriptFiles('run: node .github/../../etc.js'), []);
+  assert.deepEqual(scriptFiles(''), []);
 });

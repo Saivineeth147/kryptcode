@@ -75,11 +75,11 @@ const LOCAL = 'kryptcode scan';
 
       <h2 id="ck-how">What this page does</h2>
       <ul>
-        <li>Your browser asks GitHub for the repository's details and its list of files (two requests to api.github.com), then downloads the workflow files in <code>.github/workflows</code>, the local actions they use and the agent settings files from raw.githubusercontent.com.</li>
+        <li>Your browser asks GitHub for the repository's details and its list of files (three requests to api.github.com: its details, the commit its branch points to, and its list of files), then downloads the workflow files in <code>.github/workflows</code>, the local actions they use and the agent settings files from raw.githubusercontent.com.</li>
         <li>The rules run in your browser, as WebAssembly built from the same Go code as <code>kryptcode scan</code>. Nothing about the repository or the result is sent to kryptcode.com.</li>
         <li>The link to a result holds only the repository name and branch, after the <code>#</code>, which browsers do not send to any server.</li>
-        <li>GitHub lets each network make 60 requests an hour without a sign-in, so about 30 checks an hour.</li>
-        <li>It can miss an agent that a workflow starts from inside a local action's code or a Python script, and work that a workflow hands to another repository or service, because those are not in the workflow files it reads.</li>
+        <li>GitHub lets each network make 60 requests an hour without a sign-in, so about 20 checks an hour.</li>
+        <li>It can miss an agent that a workflow starts from inside a local action's code or a Python script, a workflow that starts another workflow by dispatch, and work that a workflow hands to another repository or service, because those are not in the workflow files it reads.</li>
         <li>It looks for AI agents in workflows only. For other workflow problems, use a general tool such as <a href="https://docs.zizmor.sh/">zizmor</a>.</li>
       </ul>
     </section>
@@ -89,7 +89,7 @@ const LOCAL = 'kryptcode scan';
 <script>
   import {
     API, MAX_TOTAL, GitHubError, apiError, parseInput, validRef, rawURL, blobURL,
-    shareHash, readHash, isUnclear, pickInitial, actionFiles, localUses, isWorkflow, SETTINGS_FILES, MAX_FILE,
+    shareHash, readHash, isUnclear, scriptFiles, pickInitial, actionFiles, localUses, isWorkflow, SETTINGS_FILES, MAX_FILE,
   } from '../lib/checker-core.mjs';
 
   const root = document.querySelector<HTMLElement>('.checker')!;
@@ -142,6 +142,22 @@ const LOCAL = 'kryptcode scan';
     return res.json();
   }
 
+  // The commit a branch, tag or SHA points to now. Files are listed and
+  // downloaded by this SHA, so a branch that moves mid-check can't mix
+  // two versions or make a listed file disappear.
+  async function commitSHA(owner: string, repo: string, ref: string): Promise<string> {
+    let res: Response;
+    try {
+      res = await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(ref)}`, { headers: { Accept: 'application/vnd.github.sha' }, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    } catch {
+      throw new GitHubError('network', 'Could not reach GitHub. Check your connection and try again.');
+    }
+    if (!res.ok) throw apiError(res, `the branch ${ref}`);
+    const sha = (await res.text()).trim();
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new GitHubError('http', 'GitHub sent an unexpected answer for the commit. Try again in a minute.');
+    return sha;
+  }
+
   async function raw(owner: string, repo: string, ref: string, path: string): Promise<string | null> {
     let res: Response;
     try {
@@ -177,13 +193,16 @@ const LOCAL = 'kryptcode scan';
     const [o, r] = String(meta.full_name || `${owner}/${repo}`).split('/');
     const candidates = refs.length ? refs : [String(meta.default_branch || 'main')];
     let ref = '';
+    let sha = '';
     let tree: any = null;
     let lastErr: unknown = null;
     for (const c of candidates) {
       if (!validRef(c)) continue;
       try {
-        tree = await gh(`${API}/repos/${encodeURIComponent(o)}/${encodeURIComponent(r)}/git/trees/${encodeURIComponent(c)}?recursive=1`, `the branch ${c}`);
+        const s = await commitSHA(o, r, c);
+        tree = await gh(`${API}/repos/${encodeURIComponent(o)}/${encodeURIComponent(r)}/git/trees/${s}?recursive=1`, `the branch ${c}`);
         ref = c;
+        sha = s;
         break;
       } catch (e) {
         lastErr = e;
@@ -196,16 +215,18 @@ const LOCAL = 'kryptcode scan';
       if (lastErr instanceof GitHubError && lastErr.kind !== 'missing' && lastErr.kind !== 'ref') throw lastErr;
       throw new GitHubError('ref', `The branch, tag or commit "${candidates[0]}" was not found in ${o}/${r}.`);
     }
-    return { owner: o, repo: r, ref, isDefault: ref === meta.default_branch, entries: (tree.tree || []) as Entry[], truncated: !!tree.truncated };
+    return { owner: o, repo: r, ref, sha, isDefault: ref === meta.default_branch, entries: (tree.tree || []) as Entry[], truncated: !!tree.truncated };
   }
 
   async function collect(repo: Awaited<ReturnType<typeof readRepo>>, onStep: (s: string) => void) {
-    const { owner, repo: name, ref, entries, truncated } = repo;
+    const { owner, repo: name, sha, entries, truncated } = repo;
     const files: Record<string, string> = {};
     const skipped: string[] = [];
     const notes: string[] = [];
     let total = 0;
-    let todo: { path: string; size: number }[];
+    // guess: a path tried without seeing it in a listing, so a 404 is normal.
+    type Item = { path: string; size: number; guess?: boolean };
+    let todo: Item[];
     let more = 0;
     if (truncated) {
       // Very large repository: GitHub cut the file list short. List the
@@ -214,7 +235,7 @@ const LOCAL = 'kryptcode scan';
       let wf: any[] = [];
       try {
         wf = await (async () => {
-          const res = await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/.github/workflows?ref=${encodeURIComponent(ref)}`, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', referrerPolicy: 'no-referrer' });
+          const res = await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/.github/workflows?ref=${sha}`, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', referrerPolicy: 'no-referrer' });
           if (res.status === 404) return [];
           if (!res.ok) throw apiError(res, 'the workflow folder');
           return res.json();
@@ -224,7 +245,7 @@ const LOCAL = 'kryptcode scan';
       }
       const ents: Entry[] = (Array.isArray(wf) ? wf : []).filter((e) => e.type === 'file').map((e) => ({ path: e.path, type: 'blob', size: e.size }));
       const picked = pickInitial(ents);
-      todo = [...picked.fetch, ...SETTINGS_FILES.map((p) => ({ path: p, size: 0 }))];
+      todo = [...picked.fetch, ...SETTINGS_FILES.map((p) => ({ path: p, size: 0, guess: true }))];
       skipped.push(...picked.skipped);
       more = picked.more;
     } else {
@@ -238,7 +259,7 @@ const LOCAL = 'kryptcode scan';
     if (nWorkflows === 0 && skipped.length === 0) return { files, skipped, notes, nWorkflows: 0 };
 
     const seen = new Set<string>();
-    const fetchAll = async (items: { path: string; size: number }[]) => {
+    const fetchAll = async (items: Item[]) => {
       const fresh = items.filter((t) => !seen.has(t.path));
       fresh.forEach((t) => seen.add(t.path));
       await pool(fresh, 6, async (t) => {
@@ -246,8 +267,11 @@ const LOCAL = 'kryptcode scan';
           skipped.push(`${t.path}: not checked, the files together passed 30 MiB`);
           return;
         }
-        const text = await raw(owner, name, ref, t.path);
-        if (text === null) return;
+        const text = await raw(owner, name, sha, t.path);
+        if (text === null) {
+          if (!t.guess) skipped.push(`${t.path}: not checked, GitHub did not serve it`);
+          return;
+        }
         if (text.length > MAX_FILE) {
           skipped.push(`${t.path}: larger than 2 MiB, not checked`);
           return;
@@ -271,15 +295,32 @@ const LOCAL = 'kryptcode scan';
       if (dirs.size === 0) break;
       dirs.forEach((d) => dirsDone.add(d));
       const want = [...dirs].filter((d) => !d.startsWith('.github/workflows/'));
-      let items: { path: string; size: number }[];
+      let items: Item[];
       if (truncated) {
-        items = want.flatMap((d) => [{ path: `${d}/action.yml`, size: 0 }, { path: `${d}/action.yaml`, size: 0 }]);
+        items = want.flatMap((d) => [{ path: `${d}/action.yml`, size: 0, guess: true }, { path: `${d}/action.yaml`, size: 0, guess: true }]);
       } else {
         items = actionFiles(want, entries);
       }
       if (items.length === 0) break;
       onStep('Downloading local actions...');
       await fetchAll(items.slice(0, 100));
+    }
+    // Scripts that steps run (node .github/scripts/gate.js, require('./x')),
+    // so the rules can see whether they check who started the run.
+    const scripts = new Set<string>();
+    for (const [p, text] of Object.entries(files)) {
+      if (p.endsWith('.json') || p.endsWith('.toml')) continue;
+      for (const f of scriptFiles(text)) scripts.add(f);
+    }
+    const listed = new Map(entries.filter((e) => e.type === 'blob').map((e) => [e.path, e.size || 0]));
+    const scriptItems: Item[] = [...scripts]
+      .filter((f) => truncated || listed.has(f))
+      .map((f) => ({ path: f, size: listed.get(f) || 0, guess: truncated }))
+      .filter((t) => t.size <= MAX_FILE)
+      .slice(0, 50);
+    if (scriptItems.length) {
+      onStep('Downloading the scripts workflows run...');
+      await fetchAll(scriptItems);
     }
     return { files, skipped, notes, nWorkflows };
   }
@@ -329,7 +370,7 @@ const LOCAL = 'kryptcode scan';
 
   const SEV_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
 
-  function renderFinding(f: any, rules: Map<string, any>, ctx: { owner: string; repo: string; ref: string }) {
+  function renderFinding(f: any, rules: Map<string, any>, ctx: { owner: string; repo: string; ref: string; sha: string }) {
     const unclear = isUnclear(f);
     const li = el('li', unclear ? 'ck-f sev-unclear' : `ck-f sev-${f.severity}`);
     const head = el('div', 'ck-f-head');
@@ -339,7 +380,7 @@ const LOCAL = 'kryptcode scan';
     li.append(head);
     const where = el('p', 'ck-where');
     const a = el('a', '', `${f.path}${f.line ? ':' + f.line : ''}`);
-    a.href = blobURL(ctx.owner, ctx.repo, ctx.ref, f.path, f.line);
+    a.href = blobURL(ctx.owner, ctx.repo, ctx.sha || ctx.ref, f.path, f.line);
     a.rel = 'noopener noreferrer';
     where.append(a);
     const place = [f.job && `job ${f.job}`, f.step && `step ${f.step}`, f.agent && `agent ${f.agent}`].filter(Boolean).join(', ');
@@ -369,7 +410,7 @@ const LOCAL = 'kryptcode scan';
     return li;
   }
 
-  function showResult(out: any, ctx: { owner: string; repo: string; ref: string; isDefault: boolean; nWorkflows: number; skipped: string[]; notes: string[] }) {
+  function showResult(out: any, ctx: { owner: string; repo: string; ref: string; sha: string; isDefault: boolean; nWorkflows: number; skipped: string[]; notes: string[] }) {
     list.replaceChildren();
     infoList.replaceChildren();
     uncList.replaceChildren();
@@ -431,7 +472,7 @@ const LOCAL = 'kryptcode scan';
     facts.append(branchLi);
     facts.append(el('li', '', `${files.length} workflow and action file${files.length === 1 ? '' : 's'}, ${agents} AI agent step${agents === 1 ? '' : 's'}, ${rules.size} rules.`));
     facts.append(el('li', '', 'Only GitHub Actions workflows, the local actions they use and agent settings files committed to the repository. Not the repository\'s code, other branches, or secrets and settings that only GitHub sees.'));
-    facts.append(el('li', '', 'It can miss an agent started from inside a local action\'s code or a Python script, and work a workflow hands to another repository or service.'));
+    facts.append(el('li', '', 'It can miss an agent started from inside a local action\'s code or a Python script, a workflow that starts another workflow by dispatch, and work a workflow hands to another repository or service.'));
     checked.append(facts);
     if (files.length) {
       const d = el('details');
@@ -440,7 +481,7 @@ const LOCAL = 'kryptcode scan';
       for (const p of files) {
         const li = el('li');
         const a = el('a', '', p);
-        a.href = blobURL(ctx.owner, ctx.repo, ctx.ref, p, 0);
+        a.href = blobURL(ctx.owner, ctx.repo, ctx.sha || ctx.ref, p, 0);
         a.rel = 'noopener noreferrer';
         li.append(a);
         ul.append(li);
@@ -514,7 +555,7 @@ const LOCAL = 'kryptcode scan';
       if (out.error) throw new Error(out.error);
       if (id !== running) return;
       say('');
-      showResult(out, { owner: repo.owner, repo: repo.repo, ref: repo.ref, isDefault: repo.isDefault, nWorkflows: got.nWorkflows, skipped: got.skipped, notes: got.notes });
+      showResult(out, { owner: repo.owner, repo: repo.repo, ref: repo.ref, sha: repo.sha, isDefault: repo.isDefault, nWorkflows: got.nWorkflows, skipped: got.skipped, notes: got.notes });
       headline.setAttribute('tabindex', '-1');
       headline.focus({ preventScroll: false });
     } catch (e) {

@@ -183,3 +183,22 @@ export function apiError(res, what) {
 export function isUnclear(f) {
   return !!f && (f.certainty === 'unclear' || f.confidence === 'unclear' || f.unclear === true);
 }
+
+// Repository scripts a workflow runs, as kryptcode scan finds them
+// (scriptFileRe and requireRe in internal/scan/rules.go): the page
+// downloads them so a gate script that checks permission can be read.
+const SCRIPT_RUN_RE = /(?:^|\s)(?:node|python3?|bash|sh|tsx|ts-node|deno run|bun)\s+(?:[\w-]+\s+)*?\.?\/?((?:\.github|scripts|tools)\/[\w./-]+\.(?:js|mjs|cjs|ts|py|sh))/g;
+const SCRIPT_REQUIRE_RE = /require\(\s*['"]\$\{\{\s*github\.workspace\s*\}\}\/([^'"]+)['"]\s*\)|require\(\s*['"]\.\/([^'"]+)['"]\s*\)/g;
+
+export function scriptFiles(text) {
+  const out = new Set();
+  const add = (p) => {
+    if (!p) return;
+    const clean = p.replace(/^\.\//, '');
+    if (clean.startsWith('/') || clean.split('/').includes('..') || clean.length > 300) return;
+    out.add(clean);
+  };
+  for (const m of String(text).matchAll(SCRIPT_RUN_RE)) add(m[1]);
+  for (const m of String(text).matchAll(SCRIPT_REQUIRE_RE)) add(m[1] || m[2]);
+  return [...out];
+}
