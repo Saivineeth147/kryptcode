@@ -75,7 +75,7 @@ const LOCAL = 'kryptcode scan';
 
       <h2 id="ck-how">What this page does</h2>
       <ul>
-        <li>Your browser asks GitHub for the repository's details and its list of files (three requests to api.github.com: its details, the commit its branch points to, and its list of files), then downloads the workflow files in <code>.github/workflows</code>, the local actions they use and the agent settings files from raw.githubusercontent.com.</li>
+        <li>Your browser makes three requests to api.github.com (the repository's details, the commit its branch points to, and its list of files), then downloads from raw.githubusercontent.com the workflow files in <code>.github/workflows</code>, the local actions they use, the scripts their steps run and the agent settings files.</li>
         <li>The rules run in your browser, as WebAssembly built from the same Go code as <code>kryptcode scan</code>. Nothing about the repository or the result is sent to kryptcode.com.</li>
         <li>The link to a result holds only the repository name and branch, after the <code>#</code>, which browsers do not send to any server.</li>
         <li>GitHub lets each network make 60 requests an hour without a sign-in, so about 20 checks an hour.</li>
