@@ -212,6 +212,10 @@ func (r *sessionReport) probeFailed(err error, env map[string]string, caDir stri
 		r.State = stateDown
 		r.Detail = "nothing answers at " + r.Gateway + ", so requests from this session fail"
 		r.Fix = "start it in another terminal: kryptcode run"
+	case env["KRYPTCODE_AGENT"] != "":
+		// exec set the proxy, and something changed it since.
+		r.Detail = "this command's proxy is " + r.Gateway + ", which is not KryptCode; the agent's sandbox may have put its own there"
+		r.Fix = "for Muse Code, start it with --sandbox-network enabled; for another agent, look at its sandbox and proxy settings"
 	default:
 		r.Detail = "the program at " + r.Gateway + " did not answer like KryptCode"
 		r.Fix = "run: kryptcode doctor"

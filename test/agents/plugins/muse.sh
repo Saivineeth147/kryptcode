@@ -1,5 +1,5 @@
 # Muse Code, for run-plugins.sh. It runs start hooks but shows nothing they say, so the skills do the talking.
-AGENT_NAME=muse MODEL_KEY=$LAB_MODEL_KEY_OPENAI HOOK=none
+AGENT_NAME=muse MODEL_KEY=$LAB_MODEL_KEY_OPENAI HOOK=none ECHOED=qlow=  # Muse hides anything that looks like a bearer token from its model
 
 mu_env() { clean_env HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" MUSE_NO_AUTO_UPDATE=1 TERM=dumb "$@"; }
 cli() { mu_env PATH="$BASE_PATH" muse "$@"; }
@@ -15,10 +15,18 @@ launch() {
     bare) env+=(KRYPTCODE_CONFIG="$LAB_CFG" SSL_CERT_FILE="$RUN/pki/bundle.pem" META_API_KEY=lab-key OTHER_API_KEY="$REAL_LOOKING") ;;
   esac
   cd "${CWD:-$RUN/work}" || return
-  mu_env "${env[@]}" ${pre[@]+"${pre[@]}"} timeout 120 muse exec --approval-mode never --approval-judge off "SCENARIO=$SC" </dev/null >"$OUT" 2>"$OUT.stderr"
+  mu_env "${env[@]}" ${pre[@]+"${pre[@]}"} timeout 120 muse exec --approval-mode never --approval-judge off ${SANDBOX---sandbox-network enabled} "SCENARIO=$SC" </dev/null >"$OUT" 2>"$OUT.stderr"
   cd "$RUN"
 }
 message() { :; }
+# Muse's sandbox by default gives commands a proxy that goes past KryptCode.
+bg_check() {
+  local o="$P/muse-box"
+  has "Muse takes the sandbox option for its interface too" <(cli --sandbox-network enabled --version 2>&1) "Muse Code"
+  SANDBOX="" behind plugin-status "$o-1"; has "exec refuses to start without a choice about the sandbox" "$o-1.stderr" "--sandbox-network enabled"
+  bash "$LAB/reset-logs.sh"; SANDBOX="--sandbox-network proxy-only" behind plugin-status "$o-2"; results > "$o-2.txt"
+  has "with Muse's own proxy for commands, status does not say ON" "$o-2.txt" "KryptCode: NOT CONFIRMED" "which is not KryptCode"
+}
 install_checks() {
   local o="$P/muse-install.txt" id
   cli plugins validate "$SRC/plugins/kryptcode" >"$o" 2>&1; has "plugins validate accepts the plugin" "$o" "valid	kryptcode" "skills=4" "hooks=1"

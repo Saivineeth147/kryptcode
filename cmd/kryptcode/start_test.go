@@ -85,6 +85,16 @@ func TestOwnProcess(t *testing.T) {
 		{split("grok agent --leader stdio"), refused},
 		{split("npx @xai-official/grok"), "npx @xai-official/grok --no-leader"},
 		{split("sh -c grok"), refused},
+		// Muse needs a choice about its sandbox
+		{split("muse"), refused},
+		{split("muse exec hi"), refused},
+		{split("muse -- --yolo"), refused},
+		{split("npx muse"), refused},
+		{split("muse --sandbox-network enabled"), ""},
+		{split("muse exec --sandbox-network=proxy-only hi"), ""},
+		{split("muse exec --disable-sandbox hi"), ""},
+		{split("muse plugins list"), ""},
+		{split("claude -p muse"), ""},
 	} {
 		in := strings.Join(c.argv, " ")
 		got, note, err := ownProcess(c.argv, nil)

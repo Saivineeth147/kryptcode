@@ -68,7 +68,7 @@ common_checks() {
   has "the agent holds the placeholder" "$o-on.txt" "LAB_API_TOKEN=kcp_labapi"
   real_seen=$(grep -c "Bearer $LAB_API_KEY" "$RUN/fakeapi.jsonl"); same "the API got the real key" "$real_seen" 1
   same "the model API got the real key" "$(jq -r 'select(.main) | .x_api_key + .authorization' "$RUN/fakemodel.jsonl" | sort -u | sed 's/^Bearer //')" "$MODEL_KEY"
-  has "a key echoed by the server comes back as the placeholder" "$o-on.txt" "X-Echo-Auth: Bearer kcp_labapi" "hex=42656172657220kcp_labapi"
+  has "a key echoed by the server comes back as the placeholder" "$o-on.txt" "${ECHOED-X-Echo-Auth: Bearer kcp_labapi}" "hex=42656172657220kcp_labapi"
   has "a blocked host is refused" "$o-on.txt" "CONNECT tunnel failed, response 403"
   same "the blocked host saw nothing" "$(grep -c evil.lab.test "$RUN/fakeapi.jsonl")" 0
   has "the refusals command lists it" "$o-on.txt" "evil.lab.test  host_not_allowed" "refusals_exit=0"
@@ -116,7 +116,7 @@ bad_token_check() {
 }
 
 for AGENT in "$@"; do
-  bg_check() { :; }
+  bg_check() { :; }; unset ECHOED
   . "$LAB/plugins/$AGENT.sh"
   H="$P/home $AGENT"; rm -rf "$H"; mkdir -p "$H"; git_config "$H"
   setup
