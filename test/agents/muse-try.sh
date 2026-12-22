@@ -7,6 +7,6 @@ for d in .config/muse AppData/Roaming/muse AppData/Local/muse .muse; do echo "$S
 m() { clean_env HOME="$H" USERPROFILE="$W" APPDATA="$W\\AppData\\Roaming" LOCALAPPDATA="$W\\AppData\\Local" MUSE_NO_AUTO_UPDATE=1 TERM=dumb PATH="$LAB_PATH" SSL_CERT_FILE="$(cygpath -w "$RUN/pki/bundle.pem")" META_API_KEY=lab-key "$@"; }
 mkdir -p "$RUN/work"; cd "$RUN/work"; git init -q .
 m muse sandbox windows check 2>&1 | head -20
-try() { for a in "--sandbox-network enabled" "--sandbox-network proxy-only" "--disable-sandbox"; do echo "=== $a"; date; : > "$RUN/fakemodel.jsonl"; m timeout 60 muse exec --trust-workspace --approval-mode never --approval-judge off $a "SCENARIO=plugin-status" </dev/null 2>&1 | head -20
+try() { for a in "--sandbox-network enabled" "--sandbox-network proxy-only"; do echo "=== $a"; date; : > "$RUN/fakemodel.jsonl"; m timeout 60 muse exec --trust-workspace --approval-mode never --approval-judge off $a "SCENARIO=plugin-status" </dev/null 2>&1 | head -20
   jq -c '[.main,.step,.tools,.last_tool_result]' "$RUN/fakemodel.jsonl" | awk 'length>0' | sort -u | cut -c1-1500 | head -6; done; }
 try; echo "=== setup"; m muse sandbox windows setup 2>&1 | head -30; m muse sandbox windows check 2>&1 | head; try
