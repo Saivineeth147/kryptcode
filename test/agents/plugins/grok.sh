@@ -91,8 +91,9 @@ uninstall_checks() {
   local T="$LAB/tools/tui.py" i k
   if [ "$LAB_OS" = windows ]; then
     for i in 1 2 3 4 5; do for k in "hook .{0,60} failed, ignored.{20}|Worked for" "hook .{0,60 failed, ignored.{20}|Worked for}"; do
-      : > "$P/t"; UNTIL=$k WANT_MSG=1 ONLY_TUI=1 SC=none OUT="$P/dw" WITH_PATH="$BASE_PATH" TUI_T="$(native "$P/t")" launch behind
+      : > "$P/t"; UNTIL=$k WANT_MSG=1 SC=plugin-status OUT="$P/dw" WITH_PATH="$BASE_PATH" TUI_T="$(native "$P/t")" launch behind
       echo "DIAG try $i $( [ "${k%\}}" = "$k" ] && echo new || echo old) watch: warning lines $(grep -a -c -E 'hook .* failed' "$P/dw.tui"); $(cat "$P/t")"
+      [ "$i" != 1 ] || tail -c 1200 "$P/dw.tui" | tr '\n' ' ' | sed 's/^/DIAG screen: /;s/$/\n/'
     done; done; return
   fi
   local key=same-key
