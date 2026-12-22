@@ -87,7 +87,7 @@ jobs:
 
       - name: Install the agents and the lab's servers
         run: |
-          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" "@openai/codex@$CODEX_VERSION" "@xai-official/grok@1.0.116"
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" "@openai/codex@$CODEX_VERSION" "@xai-official/grok@1.0.116" @github/copilot@1.0.129
           mkdir -p "$RUN/nm" && cd "$RUN/nm"
           npm init -y >/dev/null
           npm install --no-audit --no-fund @modelcontextprotocol/sdk@1.32.3 @modelcontextprotocol/server-everything@1.0.0 express@5 oidc-provider@9.16.2
@@ -102,8 +102,13 @@ jobs:
       - name: Check the plugins
         run: |
           # the plugin checks run with a space in the lab's path
-          if [ "${{ inputs.agents }}" = explore ]; then bash test/agents/explore.sh; exit; fi
-          bash test/agents/run-plugins.sh ${{ inputs.agents }}
+          case "${{ inputs.agents }}" in
+            muse) curl -fsSL https://dev.meta.ai/install.sh -o "$RUN/mi.sh"; MUSE_INSTALL_DIR="$RUN/muse-bin" MUSE_NO_MODIFY_PATH=1 bash "$RUN/mi.sh" | head -3
+                  PATH="$RUN/muse-bin:$PATH" bash test/agents/run-plugins.sh muse ;;
+            grok2) curl -fsSL https://x.ai/cli/unified/install.sh -o "$RUN/gi.sh"; mkdir -p "$RUN/gh2"; HOME="$RUN/gh2" bash "$RUN/gi.sh"
+                  PATH="$RUN/gh2/.grok/bin:$PATH" bash test/agents/run-plugins.sh grok ;;
+            *) bash test/agents/run-plugins.sh ${{ inputs.agents }} ;;
+          esac
 
       - name: Raw outputs (made-up keys only)
         if: always() && inputs.agents != 'explore' 
