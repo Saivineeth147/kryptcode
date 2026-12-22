@@ -6,7 +6,7 @@ import Page from '../layouts/Page.astro';
   description="This site runs no analytics and no tracking. The KryptCode binary sends nothing home."
   eyebrow="Privacy"
   heading="No tracking"
-  lede="This site has no analytics and no tracking, and loads nothing from other sites. The KryptCode binary sends nothing home."
+  lede="This site has no analytics and no tracking. It loads nothing from other sites, except that the repo checker page reads public repositories from GitHub. The KryptCode binary sends nothing home."
 >
   <div class="prose">
     <h2 id="site">This website</h2>
@@ -16,6 +16,7 @@ import Page from '../layouts/Page.astro';
       <li>The docs search runs in your browser against an index downloaded from this site. What you type is not sent to a server.</li>
       <li>The <a href="/contact">contact</a>, <a href="/security">security</a> and <a href="/conduct">conduct</a> forms send what you type, by email, to hello@, security@ or conduct@kryptcode.com through Resend, our email provider. Nothing you send is stored on this site. A reply address is optional on the security and conduct forms.</li>
       <li>The form pages run Vercel's bot check (BotID) so the forms are not flooded with spam. It runs only on those three pages, sets cookies whose names start with <code>KP_</code>, and uses them only for that check, not for tracking.</li>
+      <li>The <a href="/check">repo checker</a> is the one page that contacts another site. When you press Check, your browser asks GitHub for the repository you typed: two requests to <code>api.github.com</code> (its details and its list of files), then the workflow, local action and agent settings files from <code>raw.githubusercontent.com</code>. Those requests go from your browser straight to GitHub, without cookies, under GitHub's own privacy policy. The check runs in your browser, and nothing about the repository or the result is sent to kryptcode.com. A link to a result keeps the repository name after the <code>#</code>, which browsers do not send to any server.</li>
       <li>The site is hosted on Vercel. Like any web host, Vercel processes request data such as IP addresses to serve pages and protect against abuse, under its own privacy policy. We do not use Vercel's analytics.</li>
     </ul>
 
@@ -28,6 +29,6 @@ import Page from '../layouts/Page.astro';
 
     <h2 id="contact">Contact</h2>
     <p>Questions: use the <a href="/contact">contact form</a> or email <a href="mailto:hello@kryptcode.com">hello@kryptcode.com</a>.</p>
-    <p>Last updated December 21, 2026.</p>
+    <p>Last updated December 22, 2026.</p>
   </div>
 </Page>

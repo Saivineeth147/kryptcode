@@ -1,0 +1,86 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+//
+// The browser build of the scan rules must find what `kryptcode scan`
+// finds. Loads public/scanner/scan.wasm the way the checker page does and
+// compares it with the Go scanner on the same fixtures.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative, sep, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const site = join(here, '..');
+const repo = join(site, '..');
+const fixtures = join(repo, 'internal', 'scan', 'testdata');
+
+function tree(dir) {
+  const out = {};
+  const walk = (d) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      const st = statSync(p);
+      if (st.isDirectory()) walk(p);
+      else if (st.isFile()) out[relative(dir, p).split(sep).join('/')] = readFileSync(p, 'utf8');
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+let scanFn;
+async function load() {
+  if (scanFn) return scanFn;
+  // wasm_exec.js expects browser-like globals; Node has them.
+  const src = readFileSync(join(site, 'public', 'scanner', 'wasm_exec.js'), 'utf8');
+  new Function(src)();
+  const go = new globalThis.Go();
+  const ready = new Promise((r) => { globalThis.onKryptcodeScanReady = r; });
+  const { instance } = await WebAssembly.instantiate(readFileSync(join(site, 'public', 'scanner', 'scan.wasm')), go.importObject);
+  go.run(instance);
+  await ready;
+  scanFn = globalThis.kryptcodeScan;
+  return scanFn;
+}
+
+let bin;
+function goScan(dir) {
+  if (!bin) {
+    bin = join(mkdtempSync(join(tmpdir(), 'kc-')), 'kryptcode');
+    execFileSync('go', ['build', '-o', bin, './cmd/kryptcode'], { cwd: repo, stdio: 'ignore' });
+  }
+  // --min-severity info so nothing is hidden; the page shows every finding.
+  const out = execFileSync(bin, ['scan', '--format', 'json', '--min-severity', 'info', '--fail-on', 'none', join(fixtures, dir)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return JSON.parse(out);
+}
+
+test('browser scan matches kryptcode scan on every fixture', async () => {
+  const scan = await load();
+  const dirs = readdirSync(fixtures).filter((d) => statSync(join(fixtures, d)).isDirectory());
+  assert.ok(dirs.length > 20);
+  for (const d of dirs) {
+    const got = JSON.parse(scan(tree(join(fixtures, d))));
+    assert.equal(got.error, undefined, d);
+    const want = goScan(d);
+    assert.deepEqual(got.findings, want.findings, d);
+    assert.equal(got.agent_steps, want.agent_steps, d);
+    assert.deepEqual(got.files, want.files, d);
+  }
+});
+
+test('browser scan handles bad input without throwing', async () => {
+  const scan = await load();
+  assert.match(JSON.parse(scan()).error, /needs one object/);
+  assert.match(JSON.parse(scan('x')).error, /needs one object/);
+  const empty = JSON.parse(scan({}));
+  assert.deepEqual(empty.findings, []);
+  assert.deepEqual(empty.files ?? [], []);
+  assert.ok(empty.rules.length >= 10);
+  const odd = JSON.parse(scan({ '.github/workflows/a.yml': 'on: [\n', '../x.yml': 'on: push', '.github/workflows/b.yml': 5 }));
+  assert.equal(odd.errors.length, 1);
+});

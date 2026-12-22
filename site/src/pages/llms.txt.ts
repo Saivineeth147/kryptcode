@@ -23,6 +23,6 @@ export const GET: APIRoute = async ({ site }) => {
     }
     lines.push('');
   }
-  lines.push('## Optional', '', `- [Leak test](${base}/benchmark): 22 attacks run through KryptCode, OneCLI and Agent Vault.`, `- [Security policy](${base}/security)`, `- [Source code](https://github.com/Saivineeth147/kryptcode)`, '');
+  lines.push('## Optional', '', `- [Repo checker](${base}/check): check a public repository's GitHub Actions workflows for AI agents that outsiders can steer, in the browser.`, `- [Leak test](${base}/benchmark): 22 attacks run through KryptCode, OneCLI and Agent Vault.`, `- [Security policy](${base}/security)`, `- [Source code](https://github.com/Saivineeth147/kryptcode)`, '');
   return new Response(lines.join('\n'), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 };

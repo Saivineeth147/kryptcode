@@ -84,13 +84,19 @@ func Files(root string, files []string) (*Result, error) {
 		}
 		return readLimited(p)
 	}
+	return a.run(root, files, readLimited)
+}
+
+// run scans the given workflow files with a prepared analyzer. readWF
+// reads one workflow file by the path given in files.
+func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte, error)) (*Result, error) {
 	res := &Result{Root: root}
 
 	var wfs []*workflow
 	byPath := map[string]*workflow{}
 	for _, f := range files {
 		rel := a.rel(f)
-		src, err := readLimited(f)
+		src, err := readWF(f)
 		if err != nil {
 			res.Errors = append(res.Errors, err.Error())
 			continue

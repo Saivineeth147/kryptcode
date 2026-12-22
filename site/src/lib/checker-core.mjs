@@ -1,0 +1,178 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+//
+// The parts of the repository checker that do not touch the page: reading
+// what the visitor typed, choosing which files to fetch from GitHub, and
+// talking to GitHub. Kept apart so they can be tested in Node.
+
+export const API = 'https://api.github.com';
+export const RAW = 'https://raw.githubusercontent.com';
+
+// Same limit as the scanner (2 MiB per file).
+export const MAX_FILE = 2 << 20;
+export const MAX_WORKFLOWS = 300;
+export const MAX_TOTAL = 30 << 20;
+export const SETTINGS_FILES = ['.claude/settings.json', '.gemini/settings.json', '.codex/config.toml'];
+
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+const NAME = /^[A-Za-z0-9._-]{1,100}$/;
+
+// parseInput reads "owner/repo", a github.com link or a git remote.
+// Returns { owner, repo, ref, refPath } or { error }. ref is a branch,
+// tag or commit from a /tree/ or /blob/ link; refPath is everything after
+// /tree/, kept to try shorter refs when a branch name has slashes.
+export function parseInput(raw) {
+  let s = String(raw ?? '').trim();
+  if (!s) return { error: 'Type a repository, like owner/name.' };
+  if (s.length > 500) return { error: 'That is too long for a repository name or link.' };
+  s = s.replace(/^git@github\.com:/i, 'https://github.com/');
+  s = s.replace(/^(?:git\+)?(?:https?:\/\/)?(?:www\.)?github\.com\//i, '');
+  s = s.split(/[?#]/)[0];
+  const parts = s.split('/').filter((p) => p !== '');
+  if (parts.length < 2) return { error: 'Use the form owner/name, or paste the repository link from GitHub.' };
+  const owner = parts[0];
+  const repo = parts[1].replace(/\.git$/i, '');
+  if (!OWNER.test(owner) || owner.endsWith('-')) {
+    return { error: `"${clip(owner)}" is not a GitHub user or organization name.` };
+  }
+  if (!NAME.test(repo) || repo === '.' || repo === '..') {
+    return { error: `"${clip(repo)}" is not a GitHub repository name.` };
+  }
+  let ref = '';
+  let refPath = [];
+  if (parts.length > 3 && (parts[2] === 'tree' || parts[2] === 'blob' || parts[2] === 'commit')) {
+    refPath = parts.slice(3).map(safeDecode);
+    ref = refPath.join('/');
+  }
+  return { owner, repo, ref, refPath };
+}
+
+function safeDecode(p) {
+  try {
+    return decodeURIComponent(p);
+  } catch {
+    return p;
+  }
+}
+
+function clip(s) {
+  s = String(s);
+  return s.length > 60 ? s.slice(0, 57) + '...' : s;
+}
+
+// validRef rejects refs git itself would refuse, so they never reach a URL.
+export function validRef(ref) {
+  if (typeof ref !== 'string' || ref.length === 0 || ref.length > 250) return false;
+  if (/[\x00-\x20\x7f~^:?*[\\]/.test(ref)) return false;
+  if (ref.startsWith('/') || ref.endsWith('/') || ref.endsWith('.') || ref.includes('..') || ref.includes('//') || ref.includes('@{')) return false;
+  return true;
+}
+
+// encPath encodes each segment of a slash path for a URL.
+export function encPath(p) {
+  return p.split('/').map(encodeURIComponent).join('/');
+}
+
+export function rawURL(owner, repo, ref, path) {
+  return `${RAW}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encPath(ref)}/${encPath(path)}`;
+}
+
+export function blobURL(owner, repo, ref, path, line) {
+  return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/blob/${encPath(ref)}/${encPath(path)}${line > 0 ? `#L${line}` : ''}`;
+}
+
+// shareHash and readHash carry only the repository (and branch, if one was
+// chosen) in the part of the address that browsers never send to a server.
+export function shareHash(owner, repo, ref) {
+  const p = new URLSearchParams({ repo: `${owner}/${repo}` });
+  if (ref) p.set('ref', ref);
+  return '#' + p.toString();
+}
+
+export function readHash(hash) {
+  const p = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+  const repo = p.get('repo');
+  if (!repo) return null;
+  return { input: repo, ref: p.get('ref') || '' };
+}
+
+export function isWorkflow(path) {
+  return /^\.github\/workflows\/[^/]+\.(?:ya?ml|md)$/.test(path);
+}
+
+// localUses lists the directories of local actions ("uses: ./dir") in a
+// workflow or action file. The scanner decides what they mean; this only
+// says which files to fetch.
+export function localUses(text) {
+  const out = new Set();
+  const re = /\buses:\s*["']?\.\/([^\s"'@#]+)/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const p = m[1].replace(/\/+$/, '');
+    if (!p || p.split('/').some((s) => s === '..' || s === '')) continue;
+    out.add(p);
+  }
+  return [...out];
+}
+
+// pickInitial chooses the first files to fetch from a recursive tree
+// listing: the workflows and the agent settings files. Returns
+// { fetch: [{path,size}], skipped: [messages], more: n }.
+export function pickInitial(entries) {
+  const blobs = entries.filter((e) => e && e.type === 'blob' && typeof e.path === 'string');
+  const skipped = [];
+  let wfs = blobs.filter((e) => isWorkflow(e.path)).sort((a, b) => (a.path < b.path ? -1 : 1));
+  let more = 0;
+  if (wfs.length > MAX_WORKFLOWS) {
+    more = wfs.length - MAX_WORKFLOWS;
+    wfs = wfs.slice(0, MAX_WORKFLOWS);
+  }
+  const settings = blobs.filter((e) => SETTINGS_FILES.includes(e.path));
+  const fetch = [];
+  for (const e of [...wfs, ...settings]) {
+    if (typeof e.size === 'number' && e.size > MAX_FILE) skipped.push(`${e.path}: larger than 2 MiB, not checked`);
+    else fetch.push({ path: e.path, size: e.size || 0 });
+  }
+  return { fetch, skipped, more };
+}
+
+// actionFiles finds the action.yml or action.yaml of each local action
+// directory that exists in the tree listing.
+export function actionFiles(dirs, entries) {
+  const have = new Map(entries.filter((e) => e && e.type === 'blob').map((e) => [e.path, e]));
+  const out = [];
+  for (const d of dirs) {
+    for (const name of ['action.yml', 'action.yaml']) {
+      const e = have.get(`${d}/${name}`);
+      if (e) {
+        out.push({ path: e.path, size: e.size || 0 });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+// GitHubError carries what went wrong in words for the page.
+export class GitHubError extends Error {
+  constructor(kind, message, extra = {}) {
+    super(message);
+    this.kind = kind;
+    Object.assign(this, extra);
+  }
+}
+
+// apiError turns a failed GitHub API response into a GitHubError.
+export function apiError(res, what) {
+  const remaining = res.headers.get('x-ratelimit-remaining');
+  const reset = Number(res.headers.get('x-ratelimit-reset'));
+  if ((res.status === 403 || res.status === 429) && (remaining === '0' || res.headers.get('retry-after'))) {
+    const at = Number.isFinite(reset) && reset > 0 ? new Date(reset * 1000) : null;
+    return new GitHubError('rate', 'GitHub has paused requests from your network for a while.', { resetAt: at });
+  }
+  if (res.status === 404) return new GitHubError('missing', `${what} was not found. It may be private, renamed or deleted; this page can only read public repositories.`);
+  if (res.status === 451) return new GitHubError('blocked', `GitHub does not show ${what} in your region.`);
+  if (res.status === 409) return new GitHubError('empty', `${what} is empty.`);
+  if (res.status === 422) return new GitHubError('ref', 'That branch, tag or commit was not found.');
+  return new GitHubError('http', `GitHub answered ${res.status} for ${what}. Try again in a minute.`);
+}

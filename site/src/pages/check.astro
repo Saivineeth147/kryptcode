@@ -1,0 +1,576 @@
+---
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import Page from '../layouts/Page.astro';
+import { REPO } from '../data/site';
+import { icons } from '../components/icons';
+
+// Version the scanner files by their content, so a browser never mixes a
+// cached old scanner with a new page.
+const v = (f: string) =>
+  createHash('sha256').update(readFileSync(join(process.cwd(), 'public', 'scanner', f))).digest('hex').slice(0, 12);
+const wasmURL = `/scanner/scan.wasm?v=${v('scan.wasm')}`;
+const execURL = `/scanner/wasm_exec.js?v=${v('wasm_exec.js')}`;
+const INSTALL = 'curl -fsSL https://kryptcode.com/install.sh | sh';
+const LOCAL = 'kryptcode scan';
+---
+<Page
+  title="Check a repository's AI agent workflows | KryptCode"
+  description="Free check: can an outsider start or steer an AI agent that holds secrets in a public repository's GitHub Actions workflows? No install and no sign-in."
+  eyebrow="Repo checker"
+  heading="Can an outsider steer the AI agents in your CI?"
+  lede="Type a public GitHub repository. Your browser reads its workflow files from GitHub and checks them with the same rules as kryptcode scan. No install and no sign-in."
+>
+  <div class="checker" data-wasm={wasmURL} data-exec={execURL}>
+    <form class="ck-form card" data-ck-form novalidate>
+      <label for="ck-repo">Repository</label>
+      <div class="ck-row">
+        <input id="ck-repo" name="repo" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="owner/name or a github.com link" maxlength="500" required aria-describedby="ck-hint" />
+        <button class="btn btn-primary" type="submit" data-ck-go>Check</button>
+      </div>
+      <p class="ck-hint" id="ck-hint">Public repositories only. The default branch is checked unless you pick another.</p>
+      <details class="ck-branch">
+        <summary>Another branch or tag</summary>
+        <label for="ck-ref" class="sr-only">Branch, tag or commit</label>
+        <input id="ck-ref" name="ref" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="branch, tag or commit" maxlength="250" />
+      </details>
+    </form>
+
+    <p class="ck-status" role="status" aria-live="polite" data-ck-status></p>
+    <noscript><p class="ck-status show err">This checker needs JavaScript. You can run the same scan on your machine with the commands below.</p></noscript>
+
+    <section class="ck-result" data-ck-result hidden aria-labelledby="ck-res-h">
+      <h2 id="ck-res-h" data-ck-headline></h2>
+      <p class="ck-sub" data-ck-sub></p>
+      <div class="ck-share" data-ck-share hidden>
+        <input type="text" readonly aria-label="Link to this result" data-ck-link />
+        <button class="btn btn-ghost" type="button" data-ck-copy>Copy link</button>
+      </div>
+      <ol class="ck-findings" data-ck-findings></ol>
+      <details class="ck-more" data-ck-info hidden>
+        <summary data-ck-info-sum></summary>
+        <ol class="ck-findings" data-ck-info-list></ol>
+      </details>
+      <div class="ck-checked card" data-ck-checked></div>
+    </section>
+
+    <div class="ck-cta">
+      <a class="btn btn-primary" href={REPO}><span set:html={icons.star} />Star KryptCode on GitHub</a>
+      <a class="btn btn-ghost" href="/docs/scan">How the rules work</a>
+    </div>
+
+    <section class="prose ck-local" aria-labelledby="ck-local-h">
+      <h2 id="ck-local-h">Run the same check on your machine</h2>
+      <p>The checker uses the scan rules from KryptCode, the open source gateway that keeps real keys away from AI agents. In a clone of the repository, on Linux or macOS:</p>
+      <div class="code"><pre><code><span class="c-prompt">$ </span>{INSTALL}
+<span class="c-prompt">$ </span>{LOCAL}</code></pre><button class="copy-btn" type="button" data-copy={`${INSTALL}\n${LOCAL}`} aria-label="Copy the commands"><span set:html={icons.copy} /><span class="lbl">Copy</span></button></div>
+      <p>It reads local files only and works on private repositories and other branches too. Other ways to install are on the <a href="/docs/install">install page</a>, and the <a href="/docs/scan">scan docs</a> explain every rule and how to run it in CI.</p>
+
+      <h2 id="ck-how">What this page does</h2>
+      <ul>
+        <li>Your browser asks GitHub for the repository's details and its list of files (two requests to api.github.com), then downloads the workflow files in <code>.github/workflows</code>, the local actions they use and the agent settings files from raw.githubusercontent.com.</li>
+        <li>The rules run in your browser, as WebAssembly built from the same Go code as <code>kryptcode scan</code>. Nothing about the repository or the result is sent to kryptcode.com.</li>
+        <li>The link to a result holds only the repository name and branch, after the <code>#</code>, which browsers do not send to any server.</li>
+        <li>GitHub lets each network make 60 requests an hour without a sign-in, so about 30 checks an hour.</li>
+        <li>It looks for AI agents in workflows only. For other workflow problems, use a general tool such as <a href="https://docs.zizmor.sh/">zizmor</a>.</li>
+      </ul>
+    </section>
+  </div>
+</Page>
+
+<script>
+  import {
+    API, MAX_TOTAL, GitHubError, apiError, parseInput, validRef, rawURL, blobURL,
+    shareHash, readHash, pickInitial, actionFiles, localUses, isWorkflow, SETTINGS_FILES, MAX_FILE,
+  } from '../lib/checker-core.mjs';
+
+  const root = document.querySelector<HTMLElement>('.checker')!;
+  const form = root.querySelector<HTMLFormElement>('[data-ck-form]')!;
+  const input = root.querySelector<HTMLInputElement>('#ck-repo')!;
+  const refInput = root.querySelector<HTMLInputElement>('#ck-ref')!;
+  const branch = root.querySelector<HTMLDetailsElement>('.ck-branch')!;
+  const go = root.querySelector<HTMLButtonElement>('[data-ck-go]')!;
+  const status = root.querySelector<HTMLElement>('[data-ck-status]')!;
+  const result = root.querySelector<HTMLElement>('[data-ck-result]')!;
+  const headline = root.querySelector<HTMLElement>('[data-ck-headline]')!;
+  const sub = root.querySelector<HTMLElement>('[data-ck-sub]')!;
+  const list = root.querySelector<HTMLOListElement>('[data-ck-findings]')!;
+  const info = root.querySelector<HTMLDetailsElement>('[data-ck-info]')!;
+  const infoSum = root.querySelector<HTMLElement>('[data-ck-info-sum]')!;
+  const infoList = root.querySelector<HTMLOListElement>('[data-ck-info-list]')!;
+  const checked = root.querySelector<HTMLElement>('[data-ck-checked]')!;
+  const share = root.querySelector<HTMLElement>('[data-ck-share]')!;
+  const link = root.querySelector<HTMLInputElement>('[data-ck-link]')!;
+  const copy = root.querySelector<HTMLButtonElement>('[data-ck-copy]')!;
+
+  const LOCAL_HINT = 'You can run the same check on your machine with the commands below the result.';
+  let running = 0;
+
+  function say(text: string, kind: '' | 'err' | 'ok' = '') {
+    status.textContent = text;
+    status.className = `ck-status${text ? ' show' : ''}${kind ? ' ' + kind : ''}`;
+  }
+
+  function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  // ---- GitHub ----
+
+  async function gh(url: string, what: string): Promise<any> {
+    let res: Response;
+    try {
+      res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    } catch {
+      throw new GitHubError('network', 'Could not reach GitHub. Check your connection and try again.');
+    }
+    if (!res.ok) throw apiError(res, what);
+    return res.json();
+  }
+
+  async function raw(owner: string, repo: string, ref: string, path: string): Promise<string | null> {
+    let res: Response;
+    try {
+      res = await fetch(rawURL(owner, repo, ref, path), { credentials: 'omit', referrerPolicy: 'no-referrer' });
+    } catch {
+      throw new GitHubError('network', 'Could not download the files from GitHub. Check your connection and try again.');
+    }
+    if (res.status === 404) return null;
+    if (res.status === 429) throw new GitHubError('rate', 'GitHub has paused file downloads from your network for a while.');
+    if (!res.ok) throw new GitHubError('http', `GitHub answered ${res.status} for ${path}. Try again in a minute.`);
+    return res.text();
+  }
+
+  async function pool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+    const out: R[] = new Array(items.length);
+    let i = 0;
+    const worker = async () => {
+      while (i < items.length) {
+        const k = i++;
+        out[k] = await fn(items[k]);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
+    return out;
+  }
+
+  type Entry = { path: string; type: string; size?: number };
+
+  async function readRepo(owner: string, repo: string, refs: string[], onStep: (s: string) => void) {
+    onStep(`Reading ${owner}/${repo} on GitHub...`);
+    const meta = await gh(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, `${owner}/${repo}`);
+    if (meta.private) throw new GitHubError('missing', `${owner}/${repo} is private; this page can only read public repositories.`);
+    const [o, r] = String(meta.full_name || `${owner}/${repo}`).split('/');
+    const candidates = refs.length ? refs : [String(meta.default_branch || 'main')];
+    let ref = '';
+    let tree: any = null;
+    let lastErr: unknown = null;
+    for (const c of candidates) {
+      if (!validRef(c)) continue;
+      try {
+        tree = await gh(`${API}/repos/${encodeURIComponent(o)}/${encodeURIComponent(r)}/git/trees/${encodeURIComponent(c)}?recursive=1`, `the branch ${c}`);
+        ref = c;
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (e instanceof GitHubError && (e.kind === 'missing' || e.kind === 'ref')) continue;
+        throw e;
+      }
+    }
+    if (!tree) {
+      if (lastErr instanceof GitHubError && lastErr.kind === 'empty') throw lastErr;
+      if (lastErr instanceof GitHubError && lastErr.kind !== 'missing' && lastErr.kind !== 'ref') throw lastErr;
+      throw new GitHubError('ref', `The branch, tag or commit "${candidates[0]}" was not found in ${o}/${r}.`);
+    }
+    return { owner: o, repo: r, ref, isDefault: ref === meta.default_branch, entries: (tree.tree || []) as Entry[], truncated: !!tree.truncated };
+  }
+
+  async function collect(repo: Awaited<ReturnType<typeof readRepo>>, onStep: (s: string) => void) {
+    const { owner, repo: name, ref, entries, truncated } = repo;
+    const files: Record<string, string> = {};
+    const skipped: string[] = [];
+    const notes: string[] = [];
+    let total = 0;
+    let todo: { path: string; size: number }[];
+    let more = 0;
+    if (truncated) {
+      // Very large repository: GitHub cut the file list short. List the
+      // workflow folder on its own and try the settings files directly.
+      notes.push('The repository is too large for GitHub to list in full, so local actions outside .github were looked up one by one.');
+      let wf: any[] = [];
+      try {
+        wf = await (async () => {
+          const res = await fetch(`${API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/contents/.github/workflows?ref=${encodeURIComponent(ref)}`, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', referrerPolicy: 'no-referrer' });
+          if (res.status === 404) return [];
+          if (!res.ok) throw apiError(res, 'the workflow folder');
+          return res.json();
+        })();
+      } catch (e) {
+        throw e;
+      }
+      const ents: Entry[] = (Array.isArray(wf) ? wf : []).filter((e) => e.type === 'file').map((e) => ({ path: e.path, type: 'blob', size: e.size }));
+      const picked = pickInitial(ents);
+      todo = [...picked.fetch, ...SETTINGS_FILES.map((p) => ({ path: p, size: 0 }))];
+      skipped.push(...picked.skipped);
+      more = picked.more;
+    } else {
+      const picked = pickInitial(entries);
+      todo = picked.fetch;
+      skipped.push(...picked.skipped);
+      more = picked.more;
+    }
+    if (more > 0) notes.push(`Only the first 300 workflow files were checked; ${more} more were left out.`);
+    const nWorkflows = todo.filter((t) => isWorkflow(t.path)).length;
+    if (nWorkflows === 0 && skipped.length === 0) return { files, skipped, notes, nWorkflows: 0 };
+
+    const seen = new Set<string>();
+    const fetchAll = async (items: { path: string; size: number }[]) => {
+      const fresh = items.filter((t) => !seen.has(t.path));
+      fresh.forEach((t) => seen.add(t.path));
+      await pool(fresh, 6, async (t) => {
+        if (total + t.size > MAX_TOTAL) {
+          skipped.push(`${t.path}: not checked, the files together passed 30 MiB`);
+          return;
+        }
+        const text = await raw(owner, name, ref, t.path);
+        if (text === null) return;
+        if (text.length > MAX_FILE) {
+          skipped.push(`${t.path}: larger than 2 MiB, not checked`);
+          return;
+        }
+        total += text.length;
+        files[t.path] = text;
+      });
+    };
+    onStep(`Downloading ${nWorkflows} workflow file${nWorkflows === 1 ? '' : 's'}...`);
+    await fetchAll(todo);
+
+    // Local actions ("uses: ./dir"), and actions those use, up to the
+    // same depth the scanner follows.
+    const dirsDone = new Set<string>();
+    for (let depth = 0; depth < 5; depth++) {
+      const dirs = new Set<string>();
+      for (const [p, text] of Object.entries(files)) {
+        if (p.endsWith('.json') || p.endsWith('.toml')) continue;
+        for (const d of localUses(text)) if (!dirsDone.has(d)) dirs.add(d);
+      }
+      if (dirs.size === 0) break;
+      dirs.forEach((d) => dirsDone.add(d));
+      const want = [...dirs].filter((d) => !d.startsWith('.github/workflows/'));
+      let items: { path: string; size: number }[];
+      if (truncated) {
+        items = want.flatMap((d) => [{ path: `${d}/action.yml`, size: 0 }, { path: `${d}/action.yaml`, size: 0 }]);
+      } else {
+        items = actionFiles(want, entries);
+      }
+      if (items.length === 0) break;
+      onStep('Downloading local actions...');
+      await fetchAll(items.slice(0, 100));
+    }
+    return { files, skipped, notes, nWorkflows };
+  }
+
+  // ---- Scanner ----
+
+  let scanner: Promise<(files: Record<string, string>) => string> | null = null;
+
+  function loadScanner() {
+    if (scanner) return scanner;
+    scanner = new Promise((resolve, reject) => {
+      if (typeof WebAssembly !== 'object' || typeof WebAssembly.instantiate !== 'function') {
+        reject(new Error('nowasm'));
+        return;
+      }
+      const s = document.createElement('script');
+      s.src = root.dataset.exec!;
+      s.onerror = () => reject(new Error('load'));
+      s.onload = async () => {
+        try {
+          const Go = (window as any).Go;
+          const runtime = new Go();
+          const ready = new Promise<void>((r) => ((window as any).onKryptcodeScanReady = r));
+          const url = root.dataset.wasm!;
+          let instance: WebAssembly.Instance;
+          try {
+            ({ instance } = await WebAssembly.instantiateStreaming(fetch(url), runtime.importObject));
+          } catch {
+            const buf = await (await fetch(url)).arrayBuffer();
+            ({ instance } = await WebAssembly.instantiate(buf, runtime.importObject));
+          }
+          runtime.run(instance);
+          const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000));
+          await Promise.race([ready, timeout]);
+          resolve((window as any).kryptcodeScan);
+        } catch (e) {
+          reject(e);
+        }
+      };
+      document.head.appendChild(s);
+    });
+    scanner.catch(() => (scanner = null));
+    return scanner;
+  }
+
+  // ---- Rendering ----
+
+  const SEV_ORDER = ['critical', 'high', 'medium', 'low', 'info'];
+
+  function renderFinding(f: any, rules: Map<string, any>, ctx: { owner: string; repo: string; ref: string }) {
+    const li = el('li', `ck-f sev-${f.severity}`);
+    const head = el('div', 'ck-f-head');
+    head.append(el('span', 'ck-sev', String(f.severity).toUpperCase()));
+    head.append(el('strong', 'ck-f-title', f.title || rules.get(f.rule)?.Name || f.rule));
+    li.append(head);
+    const where = el('p', 'ck-where');
+    const a = el('a', '', `${f.path}${f.line ? ':' + f.line : ''}`);
+    a.href = blobURL(ctx.owner, ctx.repo, ctx.ref, f.path, f.line);
+    a.rel = 'noopener noreferrer';
+    where.append(a);
+    const place = [f.job && `job ${f.job}`, f.step && `step ${f.step}`, f.agent && `agent ${f.agent}`].filter(Boolean).join(', ');
+    if (place) where.append(document.createTextNode(` · ${place}`));
+    li.append(where);
+    if (f.via) li.append(el('p', 'ck-via', `Via ${f.via}`));
+    if (Array.isArray(f.why) && f.why.length) {
+      const ul = el('ul', 'ck-why');
+      for (const w of f.why) ul.append(el('li', '', String(w)));
+      li.append(ul);
+    }
+    if (Array.isArray(f.reaches) && f.reaches.length) li.append(el('p', 'ck-reach', `Can reach: ${f.reaches.join('; ')}`));
+    const fix = el('p', 'ck-fix');
+    fix.append(el('strong', '', 'Fix: '), document.createTextNode(String(f.fix || '')));
+    li.append(fix);
+    const more = el('a', 'ck-rule', `About the ${f.rule} rule`);
+    more.href = `/docs/scan#${encodeURIComponent(f.rule)}`;
+    li.append(more);
+    return li;
+  }
+
+  function showResult(out: any, ctx: { owner: string; repo: string; ref: string; isDefault: boolean; nWorkflows: number; skipped: string[]; notes: string[] }) {
+    list.replaceChildren();
+    infoList.replaceChildren();
+    checked.replaceChildren();
+    const rules = new Map<string, any>((out.rules || []).map((r: any) => [r.ID ?? r.id, r]));
+    const all: any[] = (out.findings || []).slice().sort((x: any, y: any) => SEV_ORDER.indexOf(x.severity) - SEV_ORDER.indexOf(y.severity));
+    const main = all.filter((f) => f.severity !== 'info');
+    const minor = all.filter((f) => f.severity === 'info');
+    const files: string[] = out.files || [];
+    const errors: string[] = [...(out.errors || []), ...ctx.skipped];
+    const agents: number = out.agent_steps || 0;
+    const name = `${ctx.owner}/${ctx.repo}`;
+
+    const counts = SEV_ORDER.slice(0, 4).map((s) => [s, main.filter((f) => f.severity === s).length] as const).filter(([, n]) => n > 0);
+    if (ctx.nWorkflows === 0 && errors.length === 0) {
+      headline.textContent = `${name} has no workflow files on ${ctx.isDefault ? 'its default branch' : ctx.ref}.`;
+      sub.textContent = 'There is nothing in .github/workflows for these rules to check.';
+    } else if (main.length > 0) {
+      headline.textContent = `${main.length} problem${main.length === 1 ? '' : 's'} found in ${name}`;
+      sub.textContent = counts.map(([s, n]) => `${n} ${s}`).join(', ') + '. Each one says where it is and how to fix it.';
+    } else if (agents === 0) {
+      headline.textContent = `No AI agent steps found in ${name}`;
+      sub.textContent = `None of the ${files.length} workflow file${files.length === 1 ? '' : 's'} checked runs an AI agent these rules know, so there was nothing for them to flag.`;
+    } else {
+      headline.textContent = `None of the rules matched in ${name}`;
+      sub.textContent = `The rules found ${agents} AI agent step${agents === 1 ? '' : 's'} and none of the patterns they look for. That does not prove the workflows are secure; it means these known problems were not found.`;
+    }
+    if (errors.length > 0 && main.length === 0) {
+      sub.textContent += ` ${errors.length} file${errors.length === 1 ? '' : 's'} could not be checked, so the result is not complete.`;
+    }
+
+    for (const f of main) list.append(renderFinding(f, rules, ctx));
+    list.hidden = main.length === 0;
+    if (minor.length) {
+      info.hidden = false;
+      infoSum.textContent = `${minor.length} note${minor.length === 1 ? '' : 's'} that only matter if outsiders can start these workflows`;
+      for (const f of minor) infoList.append(renderFinding(f, rules, ctx));
+    } else {
+      info.hidden = true;
+    }
+
+    checked.append(el('h3', '', 'What was checked'));
+    const facts = el('ul');
+    const branchLi = el('li');
+    branchLi.append(document.createTextNode(`${name}, ${ctx.isDefault ? 'default branch ' : ''}`), el('code', '', ctx.ref), document.createTextNode(', as GitHub served it just now.'));
+    facts.append(branchLi);
+    facts.append(el('li', '', `${files.length} workflow and action file${files.length === 1 ? '' : 's'}, ${agents} AI agent step${agents === 1 ? '' : 's'}, ${rules.size} rules.`));
+    facts.append(el('li', '', 'Only GitHub Actions workflows, the local actions they use and agent settings files committed to the repository. Not the repository\'s code, other branches, or secrets and settings that only GitHub sees.'));
+    checked.append(facts);
+    if (files.length) {
+      const d = el('details');
+      d.append(el('summary', '', 'Files checked'));
+      const ul = el('ul', 'ck-files');
+      for (const p of files) {
+        const li = el('li');
+        const a = el('a', '', p);
+        a.href = blobURL(ctx.owner, ctx.repo, ctx.ref, p, 0);
+        a.rel = 'noopener noreferrer';
+        li.append(a);
+        ul.append(li);
+      }
+      d.append(ul);
+      checked.append(d);
+    }
+    const extra = [...errors.map((e) => `Not checked: ${e}`), ...ctx.notes, ...(out.notes || [])];
+    if (extra.length) {
+      const ul = el('ul', 'ck-notes');
+      for (const n of extra) ul.append(el('li', '', String(n)));
+      checked.append(ul);
+    }
+
+    const hash = shareHash(ctx.owner, ctx.repo, ctx.isDefault ? '' : ctx.ref);
+    history.replaceState(null, '', hash);
+    link.value = `${location.origin}${location.pathname}${hash}`;
+    share.hidden = false;
+    result.hidden = false;
+  }
+
+  function showError(e: unknown) {
+    result.hidden = true;
+    if (e instanceof GitHubError) {
+      if (e.kind === 'rate') {
+        const at = (e as any).resetAt as Date | null;
+        const when = at ? ` It resets at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ' Try again later.';
+        say(`${e.message} GitHub allows 60 requests an hour from one network without a sign-in.${when} ${LOCAL_HINT}`, 'err');
+        return;
+      }
+      say(e.message, 'err');
+      return;
+    }
+    const m = e instanceof Error ? e.message : '';
+    if (m === 'nowasm') say(`Your browser cannot run WebAssembly, which the checker needs. ${LOCAL_HINT}`, 'err');
+    else if (m === 'load' || m === 'timeout') say(`The checker could not start in this browser. Reload the page and try again. ${LOCAL_HINT}`, 'err');
+    else say(`Something went wrong while checking. Try again. ${LOCAL_HINT}`, 'err');
+  }
+
+  async function run(text: string, refText: string) {
+    const parsed: any = parseInput(text);
+    if (parsed.error) {
+      say(parsed.error, 'err');
+      input.focus();
+      return;
+    }
+    const typedRef = refText.trim();
+    if (typedRef && !validRef(typedRef)) {
+      say('That branch, tag or commit name is not valid.', 'err');
+      return;
+    }
+    let refs: string[] = [];
+    if (typedRef) refs = [typedRef];
+    else if (parsed.refPath.length) {
+      // A /tree/ link: the branch may have slashes, so try the longest first.
+      for (let n = parsed.refPath.length; n >= 1 && refs.length < 4; n--) refs.push(parsed.refPath.slice(0, n).join('/'));
+    }
+    const id = ++running;
+    go.disabled = true;
+    go.setAttribute('aria-busy', 'true');
+    const step = (s: string) => id === running && say(s);
+    try {
+      const scanReady = loadScanner();
+      const repo = await readRepo(parsed.owner, parsed.repo, refs, step);
+      const got = await collect(repo, step);
+      step('Checking...');
+      const scan = await scanReady;
+      const out = JSON.parse(scan(got.files));
+      if (out.error) throw new Error(out.error);
+      if (id !== running) return;
+      say('');
+      showResult(out, { owner: repo.owner, repo: repo.repo, ref: repo.ref, isDefault: repo.isDefault, nWorkflows: got.nWorkflows, skipped: got.skipped, notes: got.notes });
+      headline.setAttribute('tabindex', '-1');
+      headline.focus({ preventScroll: false });
+    } catch (e) {
+      if (id === running) showError(e);
+    } finally {
+      if (id === running) {
+        go.disabled = false;
+        go.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    run(input.value, refInput.value);
+  });
+
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(link.value);
+      copy.textContent = 'Copied';
+    } catch {
+      link.select();
+      copy.textContent = 'Press Ctrl+C or Cmd+C';
+    }
+    setTimeout(() => (copy.textContent = 'Copy link'), 2000);
+  });
+
+  function fromHash() {
+    const h = readHash(location.hash);
+    if (!h) return;
+    input.value = h.input;
+    if (h.ref) {
+      refInput.value = h.ref;
+      branch.open = true;
+    }
+    run(h.input, h.ref);
+  }
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
+</script>
+
+<style>
+  .checker { display: grid; gap: 22px; }
+  .ck-form { padding: 22px; }
+  .ck-form label { display: block; font-weight: 600; margin-bottom: 8px; }
+  .ck-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .ck-row input, .ck-branch input {
+    flex: 1 1 260px; min-width: 0; min-height: 46px; padding: 10px 14px;
+    font: 400 16px var(--mono); color: var(--text); background: var(--bg-2);
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  }
+  .ck-branch input { width: 100%; margin-top: 10px; }
+  .ck-row input:focus-visible, .ck-branch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ck-row .btn { flex: 0 0 auto; }
+  .ck-row .btn[aria-busy='true'] { cursor: progress; opacity: 0.7; }
+  .ck-hint { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+  .ck-branch { margin-top: 12px; font-size: 14.5px; color: var(--text-2); }
+  .ck-branch summary { cursor: pointer; }
+  .ck-status { margin: 0; font-size: 15.5px; }
+  .ck-status.show { padding: 12px 16px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
+  .ck-status.err { border-color: var(--deny); }
+  .ck-result h2 { font-size: clamp(24px, 3.4vw, 32px); margin-bottom: 8px; outline: none; }
+  .ck-sub { color: var(--text-2); margin-bottom: 18px; }
+  .ck-share { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 22px; }
+  .ck-share input { flex: 1 1 240px; min-width: 0; min-height: 42px; padding: 8px 12px; font: 400 14px var(--mono); color: var(--text-2); background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  .ck-findings { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 14px; }
+  .ck-f { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border-strong); border-radius: var(--radius-sm); padding: 16px 18px; overflow-wrap: anywhere; }
+  .ck-f.sev-critical, .ck-f.sev-high { border-left-color: var(--deny); }
+  .ck-f.sev-medium { border-left-color: var(--ask); }
+  .ck-f-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
+  .ck-sev { font: 600 12px var(--mono); padding: 2px 8px; border-radius: 6px; background: var(--surface-2); color: var(--text-2); }
+  .sev-critical .ck-sev, .sev-high .ck-sev { color: var(--deny); background: color-mix(in srgb, var(--deny) 13%, transparent); }
+  .sev-medium .ck-sev { color: var(--ask); background: color-mix(in srgb, var(--ask) 14%, transparent); }
+  .ck-where, .ck-via, .ck-reach { font-size: 14.5px; color: var(--text-2); margin: 0 0 8px; }
+  .ck-where a { font-family: var(--mono); color: var(--accent); }
+  .ck-why { margin: 0 0 8px; padding-left: 20px; color: var(--text-2); font-size: 15px; }
+  .ck-fix { margin: 0 0 8px; font-size: 15px; }
+  .ck-rule { font-size: 14px; color: var(--accent); }
+  .ck-more { margin-bottom: 18px; }
+  .ck-more summary { cursor: pointer; color: var(--text-2); margin-bottom: 12px; }
+  .ck-checked { padding: 18px 20px; font-size: 15px; color: var(--text-2); }
+  .ck-checked h3 { font-size: 17px; color: var(--text); margin-bottom: 8px; }
+  .ck-checked ul { margin: 0 0 8px; padding-left: 20px; }
+  .ck-checked summary { cursor: pointer; }
+  .ck-files { font-family: var(--mono); font-size: 13.5px; overflow-wrap: anywhere; }
+  .ck-files a { color: var(--accent); }
+  .ck-cta { display: flex; gap: 12px; flex-wrap: wrap; }
+  .ck-cta .btn svg { width: 18px; height: 18px; }
+  .ck-local h2 { margin-top: 24px; }
+  @media (max-width: 520px) {
+    .ck-form { padding: 16px; }
+    .ck-row .btn { width: 100%; }
+    .ck-f { padding: 14px; }
+  }
+</style>
