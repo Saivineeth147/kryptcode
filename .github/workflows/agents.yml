@@ -102,6 +102,19 @@ jobs:
       - name: Check the plugins
         run: |
           # the plugin checks run with a space in the lab's path
+          if [ "$RUNNER_OS" = Windows ]; then
+            case "${{ inputs.agents }}" in
+              muse) u=https://dev.meta.ai/install.ps1 ;; grok2) u=https://x.ai/cli/unified/install.ps1 ;; *) u= ;;
+            esac
+            if [ -n "$u" ]; then
+              curl -fsSL "$u" -o "$RUN/inst.ps1"; cat "$RUN/inst.ps1"; echo "=== run"
+              pwsh -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$RUN/inst.ps1")" </dev/null || echo "installer exit $?"
+              find "$(cygpath -u "$USERPROFILE")" -maxdepth 6 \( -iname 'muse*.exe' -o -iname 'muse*.cmd' -o -iname 'agent-host*' -o -iname 'grok*.exe' -o -iname 'grok*.cmd' \) 2>/dev/null | grep -v node_modules | tee "$RUN/found.txt"
+              name=muse; [ "${{ inputs.agents }}" = grok2 ] && name=grok
+              d=$(dirname "$(grep -E "/$name\.(exe|cmd)$" "$RUN/found.txt" | head -1)"); echo "dir: $d"; PATH="$d:$PATH"; export PATH; "$name" --version; "$name" plugins --help 2>&1 | head -5
+              bash test/agents/run-plugins.sh "${name}"; exit
+            fi
+          fi
           case "${{ inputs.agents }}" in
             muse) [ "$RUNNER_OS" != Linux ] || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
                   curl -fsSL https://dev.meta.ai/install.sh -o "$RUN/mi.sh"; MUSE_INSTALL_DIR="$RUN/muse-bin" MUSE_NO_MODIFY_PATH=1 bash "$RUN/mi.sh" | head -3

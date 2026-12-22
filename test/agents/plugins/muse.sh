@@ -1,7 +1,10 @@
 # Muse Code, for run-plugins.sh. It runs start hooks but shows nothing they say, so the skills do the talking.
 AGENT_NAME=muse MODEL_KEY=$LAB_MODEL_KEY_OPENAI HOOK=none ECHOED=qlow=  # Muse hides anything that looks like a bearer token from its model
 
-mu_env() { clean_env HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" MUSE_NO_AUTO_UPDATE=1 TERM=dumb "$@"; }
+mu_env() {
+  local home=(HOME="$H"); [ "$LAB_OS" = windows ] && home+=(USERPROFILE="$(cygpath -w "$H")" APPDATA="$(cygpath -w "$H")\\AppData\\Roaming" LOCALAPPDATA="$(cygpath -w "$H")\\AppData\\Local")
+  clean_env "${home[@]}" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" MUSE_NO_AUTO_UPDATE=1 TERM=dumb "$@"
+}
 cli() { mu_env PATH="$BASE_PATH" muse "$@"; }
 setup() {
   mkdir -p "$H/.config/muse"
