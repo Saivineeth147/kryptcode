@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agents-${{ github.ref }}-${{ inputs.agents }}
+  group: agents-${{ github.ref }}-${{ inputs.agents }}-${{ inputs.os }}
   cancel-in-progress: true
 
 jobs:
