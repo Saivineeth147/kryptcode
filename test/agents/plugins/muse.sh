@@ -7,6 +7,8 @@ mu_env() {
 }
 cli() { mu_env PATH="$BASE_PATH" muse "$@"; }
 setup() {
+  # Muse's Windows sandbox only accepts folders like those in a user's profile, and not the lab's
+  [ "$LAB_OS" != windows ] || { H="$(cygpath -m "$USERPROFILE")/lab home muse"; mkdir -p "$H"; git_config "$H"; }
   mkdir -p "$H/.config/muse"
   echo '{"schema_version":1,"provider":"meta","model":"lab-model","endpoint_transport":{"base_url":"https://model.lab.test/v1","auth":"bearer"}}' > "$H/.config/muse/settings.json"
   cp "$H/.config/muse/settings.json" "$P/muse-settings.before"
