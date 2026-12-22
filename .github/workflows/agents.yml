@@ -103,7 +103,8 @@ jobs:
         run: |
           # the plugin checks run with a space in the lab's path
           case "${{ inputs.agents }}" in
-            muse) curl -fsSL https://dev.meta.ai/install.sh -o "$RUN/mi.sh"; MUSE_INSTALL_DIR="$RUN/muse-bin" MUSE_NO_MODIFY_PATH=1 bash "$RUN/mi.sh" | head -3
+            muse) [ "$RUNNER_OS" != Linux ] || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+                  curl -fsSL https://dev.meta.ai/install.sh -o "$RUN/mi.sh"; MUSE_INSTALL_DIR="$RUN/muse-bin" MUSE_NO_MODIFY_PATH=1 bash "$RUN/mi.sh" | head -3
                   PATH="$RUN/muse-bin:$PATH" bash test/agents/run-plugins.sh muse ;;
             grok2) curl -fsSL https://x.ai/cli/unified/install.sh -o "$RUN/gi.sh"; mkdir -p "$RUN/gh2"; HOME="$RUN/gh2" bash "$RUN/gi.sh"
                   PATH="$RUN/gh2/.grok/bin:$PATH" bash test/agents/run-plugins.sh grok ;;

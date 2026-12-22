@@ -15,7 +15,7 @@ launch() {
     bare) env+=(KRYPTCODE_CONFIG="$LAB_CFG" SSL_CERT_FILE="$RUN/pki/bundle.pem" META_API_KEY=lab-key OTHER_API_KEY="$REAL_LOOKING") ;;
   esac
   cd "${CWD:-$RUN/work}" || return
-  mu_env "${env[@]}" ${pre[@]+"${pre[@]}"} timeout 120 muse exec --approval-mode never --approval-judge off "SCENARIO=$SC" </dev/null >"$OUT" 2>"$OUT.stderr"
+  mu_env "${env[@]}" ${pre[@]+"${pre[@]}"} timeout 120 muse exec --approval-mode never --approval-judge off ${SANDBOX---disable-sandbox} "SCENARIO=$SC" </dev/null >"$OUT" 2>"$OUT.stderr"
   cd "$RUN"
 }
 message() { :; }
@@ -38,6 +38,10 @@ install_checks() {
   hasnt "the start hook makes no claim: Muse hides the session from it" "$o" "is on for" "behind KryptCode" "$REAL_LOOKING"; cat "$o" >> "$P/muse-hook.txt"
 }
 uninstall_checks() {
+  for s in "" "--sandbox-network enabled" "--sandbox-network restricted"; do
+    bash "$LAB/reset-logs.sh"; SANDBOX=$s behind plugin "$P/muse-box.out"; { echo "--- sandbox: ${s:-default}"; cat "$P/muse-box.out.stderr"; results; } > "$P/muse-box${s##* }.txt"
+    head -c 6000 "$P/muse-box${s##* }.txt"
+  done
   local o="$P/muse-uninstall.txt"
   { cli plugins remove kryptcode --delete-data; cli plugins marketplace remove kryptcode; cli plugins list; } >"$o" 2>&1
   hasnt "uninstalls while the gateway runs" "$o" "enabled=true"
