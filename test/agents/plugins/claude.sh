@@ -64,7 +64,7 @@ uninstall_checks() {
   same "the user's own settings are unchanged" "$(jq -cS 'del(.enabledPlugins,.extraKnownMarketplaces)' "$H/.claude/settings.json")" "$(jq -cS . "$P/claude-settings.before")"
   same "no plugin entry is left in the settings" "$(jq -c '[.enabledPlugins // {}, .extraKnownMarketplaces // {}]' "$H/.claude/settings.json")" "[{},{}]"
   same "files left behind are only Claude Code's own cache, marked for removal" "$(find "$H/.claude/plugins" -path '*kryptcode*' -type f | grep -v '/plugins/cache/kryptcode/' ; find "$H/.claude/plugins/cache/kryptcode/kryptcode" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | while read -r d; do [ -f "$d/.orphaned_at" ] || echo "$d"; done)" ""
-  behind plugin-status "$P/claude-gone.out"; message "$P/claude-gone.out" > "$P/claude-gone.msg"; results | tail -n 6 > "$P/claude-gone.txt"
+  WANT_MSG=1 behind plugin-status "$P/claude-gone.out"; message "$P/claude-gone.out" > "$P/claude-gone.msg"; results | tail -n 6 > "$P/claude-gone.txt"
   hasnt "after uninstall the hook no longer runs" "$P/claude-gone.msg" KryptCode
   has "after uninstall the gateway still protects the session" "$P/claude-gone.txt" "KryptCode: ON for this session"
 }

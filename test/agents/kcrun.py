@@ -87,7 +87,7 @@ class WinTerm:
 
     def __init__(self, argv):
         from winpty import PtyProcess
-        self.p = PtyProcess.spawn(subprocess.list2cmdline(argv), dimensions=(50, 200))
+        self.p = PtyProcess.spawn(list(argv), dimensions=(50, 200))  # a list: a path may hold spaces
         self.pid = self.p.pid
         self.q = queue.Queue()
         threading.Thread(target=self._pump, daemon=True).start()
