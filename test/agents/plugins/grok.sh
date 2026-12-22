@@ -31,17 +31,34 @@ X
   cp "$H/.grok/config.toml" "$P/grok-config.before"
 }
 launch() {
-  local mode=$1 pre=() env=(PATH="$WITH_PATH" RUN="$RUN" KC="$KC" LAB_PATH="$LAB_PATH")
+  local until="hook .{0,60} failed, ignored.{20}|Worked for" mode=$1 pre=() env=(PATH="$WITH_PATH" RUN="$RUN" KC="$KC" LAB_PATH="$LAB_PATH")
   case $mode in
     behind|down) pre=("$KC" exec --agent grok --config "$LAB_CFG" --) ;;
     bare) env+=(KRYPTCODE_CONFIG="$LAB_CFG" SSL_CERT_FILE="$RUN/pki/bundle.pem" XAI_API_KEY=lab-key OTHER_API_KEY="$REAL_LOOKING") ;;
   esac
+  [ -z "${SHARED:-}" ] || env+=(GROK_SHARED_DAEMON=1)
   cd "${CWD:-$RUN/work}" || return
   : > "$OUT"
-  [ "$mode" = down ] || gk_env "${env[@]}" ${pre[@]+"${pre[@]}"} timeout 120 grok -p "SCENARIO=$SC" --always-approve </dev/null >"$OUT" 2>"$OUT.stderr"
+  [ "$mode" = down ] || [ -n "${ONLY_TUI:-}" ] || gk_env "${env[@]}" timeout 120 ${pre[@]+"${pre[@]}"} grok -p "SCENARIO=$SC" --always-approve </dev/null >"$OUT" 2>"$OUT.stderr"
   [ -z "${WANT_MSG:-}" ] ||
-    gk_env "${env[@]}" python3 -I "$LAB/tools/tui.py" "${UNTIL:-hook .{0,60} failed, ignored.{20}|Worked for}" "$TYPE" ${pre[@]+"${pre[@]}"} grok >"$OUT.tui" 2>&1
+    gk_env "${env[@]}" python3 -I "$LAB/tools/tui.py" "${UNTIL:-$until}" "$TYPE" ${pre[@]+"${pre[@]}"} grok ${SHARED:+--always-approve} >"$OUT.tui" 2>&1
   cd "$RUN"
+}
+# With everything switched on that makes Grok work in its shared process. With a made-up key Grok never
+# joins one that another session started, so this looks at where commands run instead.
+bg_check() {
+  [ "$LAB_OS" != windows ] || { info "shared process: not checked here (no process tree in Git Bash)"; return; }
+  local o="$P/grok-bg"
+  cp "$H/.grok/config.toml" "$o.keep"
+  python3 -I -c 'import sys; p=sys.argv[1]; s=open(p).read(); open(p,"w").write(s.replace("[cli]","[cli]\nuse_leader = true").replace("[features]","[features]\nshared_daemon = true"))' "$H/.grok/config.toml"
+  for mode in behind bare; do
+    bash "$LAB/reset-logs.sh"
+    WANT_MSG=1 ONLY_TUI=1 SHARED=1 TYPE="SCENARIO=plugin-parents" UNTIL="DONE plugin-parents" OUT="$o-$mode" WITH_PATH="$KCBIN:$BASE_PATH" launch $mode; results > "$o-$mode.txt"
+  done
+  has "shared process switched on: exec keeps the session out of it" "$o-behind.tui" "starting Grok with --no-leader"
+  has "shared process switched on: commands run under grok itself" "$o-behind.txt" "grok --no-leader --always-approve"; hasnt "shared process switched on: none of it is used" "$o-behind.txt" "agent leader"
+  has "without KryptCode the same settings do use it" "$o-bare.txt" "agent leader"
+  cp "$o.keep" "$H/.grok/config.toml"
 }
 message() { grep -a -E "hook .* failed" "$1.tui" 2>/dev/null; }
 install_checks() {

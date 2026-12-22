@@ -19,145 +19,431 @@ import (
 	"time"
 )
 
-// Some agents hand their work to a background process shared by all their
-// sessions, and join one that is already running. It keeps the environment it
-// was first started with: if that was without KryptCode, the session gets real
-// keys and none of the rules, although exec set everything up. So exec makes
-// such an agent run on its own, and refuses a start it cannot make safe.
-type sharedMode struct {
-	agent string   // for messages
-	bins  []string // the program's names
-	pkg   string   // its npm package
-	off   string   // the option that makes it run on its own
-	since string   // the first version with that option
-	on    string   // the option that connects it to a shared process
-	why   string   // what is wrong with on, and what to do
-
-	command *regexp.Regexp // finds it as a command in a line of shell
+// Some agents can work outside the environment that exec prepares. Codex and
+// Grok can hand a session to a background process shared by all their sessions,
+// which keeps the environment it was first started with: if that was without
+// KryptCode, the session gets real keys and none of the rules. Muse's sandbox
+// gives commands a proxy that goes past KryptCode. So exec adds the option that
+// prevents it where the agent is the command itself, and refuses a start that
+// it cannot make safe. It never adds anything behind another program, because
+// it cannot know that the option would reach the agent.
+type hazard struct {
+	name    string
+	bins    []string                   // the program's names
+	pkg     string                     // its npm package
+	add     string                     // the option exec adds; empty if the user has to choose
+	safe    func(args []string) bool   // whether the agent stays inside, started with these arguments
+	refuse  func(args []string) string // why no option helps, or nothing
+	problem string                     // what may happen, and what to add
 }
 
-var sharedModes = []sharedMode{
+var hazards = []hazard{
 	{
-		"Codex",
-		[]string{"codex"},
-		"@openai/codex", "--no-daemon", "0.156", "--remote",
-		"Codex with --remote works on the server it connects to, with that server's keys, so exec cannot protect it. " +
-			"Start the server through KryptCode (kryptcode exec --agent NAME -- codex app-server ...) and connect to it with plain codex --remote",
-		asCommand(`codex|@openai/codex(?:@[^\s"']+)?`),
+		name: "Codex", bins: []string{"codex"}, pkg: "@openai/codex", add: "--no-daemon",
+		safe: codexSafe, refuse: codexRemote,
+		problem: "Codex may join a background server that runs without KryptCode. Add --no-daemon right after codex (Codex 0.156 or later)",
 	},
 	{
-		"Grok",
-		[]string{"grok", "gork"},
-		"@xai-official/grok", "--no-leader", "", "--leader",
-		"Grok with --leader works in a shared process that may have been started without KryptCode, so exec cannot protect it. Leave --leader out",
-		asCommand(`grok|gork|@xai-official/grok(?:@[^\s"']+)?`),
-	},
-}
-
-// runners start the command given to them as separate arguments and pass on
-// what follows it.
-var runners = []string{"env", "npx", "bunx", "pnpx", "pnpm", "yarn", "bun", "nohup", "nice", "ionice", "time", "timeout", "gtimeout", "stdbuf", "setsid", "sudo", "doas", "caffeinate", "node", "mise", "volta", "fnm", "asdf", "winpty"}
-
-// opaque programs take a whole command line as text, or keep options for
-// themselves, so nothing can be added to a command inside them.
-var opaque = []string{"sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh", "npm"}
-
-// ownProcess returns argv changed so that the agent does not join a shared
-// background process, a note for the user, and an error when it would and
-// that cannot be prevented. env is the agent's environment.
-func ownProcess(argv, env []string) ([]string, string, error) {
-	if err := museNetwork(argv); err != nil {
-		return nil, "", err
-	}
-	for _, m := range sharedModes {
-		bin, i := program(argv[0]), 0
-		if slices.Contains(runners, bin) {
-			i = slices.IndexFunc(argv, m.isAgent)
-		}
-		before := argv[:max(i, 0)]
-		if i < 0 {
-			before = argv
-		}
-		switch {
-		case slices.Contains(m.bins, bin):
-		case slices.Contains(opaque, bin), slices.ContainsFunc(before, func(a string) bool { return slices.Contains(opaque, program(a)) }):
-			if m.unsafeText(strings.Join(argv, " ")) {
-				return nil, "", fmt.Errorf("%s may join a shared background process that runs without KryptCode, and exec cannot add %s inside this command. Add it there yourself: %s %s", m.agent, m.off, m.bins[0], m.off)
+		name: "Grok", bins: []string{"grok", "gork"}, pkg: "@xai-official/grok", add: "--no-leader",
+		safe: func(args []string) bool { return slices.Contains(options(args), "--no-leader") || asksInfo(args) },
+		refuse: func(args []string) string {
+			if hasOption(args, "--leader") {
+				return "Grok with --leader works in a shared process that may have been started without KryptCode, so exec cannot protect it. Leave --leader out"
 			}
-			continue
-		case i <= 0:
-			continue
+			return ""
+		},
+		problem: "Grok may work in a shared process that runs without KryptCode. Add --no-leader right after grok",
+	},
+	{
+		name: "Muse Code", bins: []string{"muse"},
+		safe: museSafe, refuse: func([]string) string { return "" },
+		problem: "by default, the sandbox of Muse Code sends what commands do on the network past KryptCode. Choose one: " +
+			"muse --sandbox-network enabled (they go through KryptCode and its rules; Muse stops asking per destination) or " +
+			"muse --sandbox-network proxy-only (only Muse's own requests go through KryptCode)",
+	},
+}
+
+// inert programs never start a program named in their arguments: there, the
+// name is a prompt, a file or a search term. The agents among them are looked
+// at above when they are hazards themselves.
+var inert = []string{
+	"claude", "codex", "copilot", "gemini", "grok", "gork", "muse", "openclaw", "opencode", "kryptcode", // kryptcode exec looks for itself
+	"[", "[[", "case", "cat", "cd", "chmod", "chown", "code", "cp", "curl", "diff", "echo", "export", "file", "for", "gh", "git", "grep", "head",
+	"jq", "kill", "killall", "less", "ln", "ls", "man", "mkdir", "mv", "nano", "nvim", "pgrep", "pkill", "printf", "rg", "rm", "sed", "stat",
+	"tail", "tar", "tee", "test", "touch", "type", "vi", "vim", "wget", "which",
+}
+
+// ownProcess returns argv changed so that the agent stays in the environment
+// exec gives it, a note for the user when it was, and an error when it might
+// not and that cannot be prevented. env is the agent's environment.
+func ownProcess(argv, env []string) ([]string, string, error) {
+	bin := program(argv[0])
+	for _, h := range hazards {
+		if slices.Contains(h.bins, bin) {
+			return h.direct(argv, env)
 		}
-		return m.apply(argv, i, env)
+	}
+	for _, h := range hazards {
+		if why := h.start(argv); why != "" {
+			return nil, "", errors.New(why)
+		}
 	}
 	return argv, "", nil
 }
 
-func (m sharedMode) apply(argv []string, i int, env []string) ([]string, string, error) {
-	args := argv[i+1:]
-	if end := slices.Index(args, "--"); end >= 0 {
-		args = args[:end]
+// direct handles a start where the agent is the command itself.
+func (h hazard) direct(argv, env []string) ([]string, string, error) {
+	args := argv[1:]
+	if why := h.refuse(args); why != "" {
+		return nil, "", errors.New(why)
 	}
-	if slices.ContainsFunc(args, func(a string) bool { return a == m.on || strings.HasPrefix(a, m.on+"=") }) {
-		return nil, "", errors.New(m.why)
-	}
-	if slices.Contains(args, m.off) {
+	if h.safe(args) {
 		return argv, "", nil
 	}
-	if m.off == "--no-daemon" {
-		switch sub, next := codexCommand(args); {
-		case slices.Contains([]string{"exec", "e", "login", "logout", "mcp", "plugin", "completion", "update", "doctor", "sandbox", "debug", "features", "help", "-h", "--help", "-V", "--version"}, sub),
-			sub == "app-server" && next != "daemon":
-			return argv, "", nil // none of these joins the background server
-		case sub == "queue" || sub == "remote-control" || sub == "app-server":
+	if h.add == "" {
+		return nil, "", errors.New(h.problem)
+	}
+	if h.add == "--no-daemon" {
+		if sub, _ := codexCommand(args); sub == "queue" || sub == "remote-control" || sub == "app-server" {
 			return argv, "this works with Codex's background server. If that is already running, it keeps the environment it was started with, KryptCode or not. To be sure: codex app-server daemon stop, then start it through kryptcode exec", nil
 		}
 	}
-	note := fmt.Sprintf("starting %s with %s, so that it cannot join a shared background process that runs without KryptCode", m.agent, m.off)
-	if i > 0 {
-		// Asking would run the wrapper twice, and npx may install things.
-		if m.since != "" {
-			note += " (needs " + m.agent + " " + m.since + " or later)"
+	if !knows(argv[0], h.add, env) {
+		if h.add != "--no-daemon" {
+			return argv, "", nil // too old to have the shared process
 		}
-	} else if !m.knowsOff(argv[0], env) {
-		if s := codexServer(env); m.off == "--no-daemon" && s != "" {
-			return nil, "", fmt.Errorf("a Codex background server is running (%s), and this version of Codex would join it, outside KryptCode. Quit every Codex session or update Codex to %s or later, then try again", s, m.since)
+		if s := codexServer(env); s != "" {
+			return nil, "", fmt.Errorf("a Codex background server is running or cannot be ruled out (%s), and this version of Codex would join it, outside KryptCode. Update Codex to 0.156 or later, or quit every Codex session, then try again", s)
 		}
 		return argv, "", nil
 	}
-	return slices.Insert(slices.Clone(argv), i+1, m.off), note, nil
+	note := fmt.Sprintf("starting %s with %s, so that it cannot join a shared background process that runs without KryptCode", h.name, h.add)
+	return slices.Insert(slices.Clone(argv), 1, h.add), note, nil
 }
 
-// museNetwork refuses to start Muse Code without a choice about its sandbox.
-// By default the sandbox gives commands a proxy of its own, which goes straight
-// to the internet: KryptCode's rules and log would miss everything they send.
-func museNetwork(argv []string) error {
-	isMuse := func(a string) bool { return program(a) == "muse" }
-	i := slices.IndexFunc(argv, isMuse)
-	if i < 0 || i > 0 && !slices.Contains(runners, program(argv[0])) {
-		return nil
+// check says what is wrong with a start of the agent with these arguments.
+func (h hazard) check(args []string) string {
+	if why := h.refuse(args); why != "" {
+		return why
 	}
-	args := argv[i+1:]
-	for n, a := range args {
-		if a == "--" {
-			break
-		}
-		if slices.Contains([]string{"--sandbox-network", "--disable-sandbox", "--yolo"}, a) || strings.HasPrefix(a, "--sandbox-network=") ||
-			n == 0 && slices.Contains([]string{"-h", "--help", "-V", "--version", "auth", "config", "export", "init", "login", "logout", "mcp", "model-profile", "plugins", "sandbox", "schema", "sessions", "skills", "trace", "usage", "voice"}, a) {
-			return nil
-		}
+	if !h.safe(args) {
+		return h.problem
 	}
-	return errors.New("by default, the sandbox of Muse Code sends what commands do on the network past KryptCode. Choose one: " +
-		"muse --sandbox-network enabled (they go through KryptCode and its rules; Muse stops asking per destination) or " +
-		"muse --sandbox-network proxy-only (only Muse's own requests go through KryptCode)")
+	return ""
 }
 
-// knowsOff asks the agent whether it has the option. Only a clear no counts
-// as one: otherwise the option is added, and at worst the agent refuses it.
-func (m sharedMode) knowsOff(bin string, env []string) bool {
+// start does the same for any command, which may start the agent in turn.
+func (h hazard) start(argv []string) string {
+	switch bin := program(argv[0]); {
+	case slices.Contains(h.bins, bin):
+		return h.check(argv[1:])
+	case slices.Contains(inert, bin), managesPackages(argv):
+		return ""
+	}
+	for i := 1; i < len(argv); i++ {
+		if line, isLine := commandLine(argv, i); isLine {
+			for _, words := range splitShell(line) {
+				if why := h.start(texts(words)); why != "" {
+					return why
+				}
+			}
+			if line != argv[i] {
+				return "" // it took all that follows
+			}
+			continue
+		}
+		if strings.ContainsAny(argv[i], " \t\n") {
+			if words := splitShell(argv[i]); len(words) > 0 && h.looksLikeStart(words[0]) {
+				if why := h.start(texts(words[0])); why != "" {
+					return why
+				}
+			}
+			continue
+		}
+		if !h.isAgent(argv[i]) || isName(argv, i) || i+1 < len(argv) && h.isAgent(argv[i+1]) { // npx -p @openai/codex codex
+			continue
+		}
+		args := argv[i+1:]
+		if program(argv[0]) == "npm" {
+			// npm keeps options for itself unless a -- comes first.
+			if n := slices.Index(argv, "--"); n < 0 {
+				args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return strings.HasPrefix(a, "-") })
+			} else if n > i {
+				args = slices.Concat(argv[i+1:n], argv[n+1:])
+			}
+		}
+		if why := h.check(args); why != "" {
+			return why
+		}
+	}
+	return ""
+}
+
+// looksLikeStart tells a command line from a prompt that begins with the
+// agent's name, where nothing else says which of them an argument is.
+func (h hazard) looksLikeStart(words []word) bool {
+	for len(words) > 1 && (strings.HasPrefix(words[0].text, "-") ||
+		slices.Contains([]string{"bunx", "command", "env", "exec", "nohup", "npx", "sudo", "time"}, words[0].text)) {
+		words = words[1:]
+	}
+	if !h.isAgent(words[0].text) {
+		return false
+	}
+	return len(words) == 1 || words[1].quoted || strings.HasPrefix(words[1].text, "-") ||
+		slices.Contains([]string{"agent", "agents", "app-server", "exec", "fork", "resume", "review"}, words[1].text)
+}
+
+// commandLine returns the command line that a shell, or a program that uses
+// one, takes from argv[i] on, and whether there is one.
+func commandLine(argv []string, i int) (string, bool) {
+	switch program(argv[0]) {
+	case "concurrently", "parallel", "screen", "ssh", "tmux", "watch":
+		if strings.ContainsAny(argv[i], " \t\n") {
+			return argv[i], true
+		}
+	}
+	switch opt := strings.ToLower(argv[i-1]); {
+	case opt == "/c", opt == "/k", opt == "-command", opt == "-c" && slices.Contains([]string{"pwsh", "powershell"}, program(argv[0])):
+		return strings.Join(argv[i:], " "), true
+	case opt == "--command", opt == "--call", opt == "--run", regexp.MustCompile(`^-[a-z]*c$`).MatchString(opt):
+		for _, a := range slices.Backward(argv[:i-1]) {
+			if !strings.HasPrefix(a, "-") {
+				return argv[i], !strings.HasPrefix(program(a), "python")
+			}
+		}
+	}
+	return "", false
+}
+
+type word struct {
+	text   string
+	quoted bool
+}
+
+func texts(words []word) []string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = w.text
+	}
+	return out
+}
+
+// splitShell splits a command line into its commands and their words, roughly
+// as a shell does. Words that set a variable or only group commands are left
+// out in front of a command. A command inside "$(...)" counts as one too.
+func splitShell(line string) [][]word {
+	var all [][]word
+	var words []word
+	var w strings.Builder
+	in, quoted := false, false // inside a word, which has quotes
+	endWord := func() {
+		text := w.String()
+		skip := len(words) == 0 && (regexp.MustCompile(`^\w+=`).MatchString(text) ||
+			!quoted && slices.Contains([]string{"!", "do", "elif", "else", "if", "then", "until", "while", "{", "}"}, text))
+		if in && !skip && (text != "" || quoted) {
+			words = append(words, word{text, quoted})
+		}
+		w.Reset()
+		in, quoted = false, false
+	}
+	endCommand := func() {
+		endWord()
+		if len(words) > 0 {
+			all = append(all, words)
+		}
+		words = nil
+	}
+	quote := byte(0)
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if quote != '\'' && (c == '`' || c == '$' && i+1 < len(line) && line[i+1] == '(') {
+			if c == '$' {
+				i++
+			}
+			inner := line[i+1:]
+			all = append(all, splitShell(inner[:closing(inner, c)])...)
+			if quote == 0 {
+				in = true
+			}
+			i += closing(inner, c)
+			w.WriteByte('$') // its output, whatever that is
+			if i+1 < len(line) {
+				i++
+			}
+			continue
+		}
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			} else {
+				if c == '\\' && quote == '"' && i+1 < len(line) && strings.IndexByte("\"\\$`", line[i+1]) >= 0 {
+					i++
+				}
+				w.WriteByte(line[i])
+			}
+		case c == '\'' || c == '"':
+			quote, in, quoted = c, true, true
+		case c == '\\' && i+1 < len(line) && strings.IndexByte(" \t\n\"'\\$`;&|()", line[i+1]) >= 0: // others separate folders on Windows
+			i++
+			if line[i] != '\n' {
+				in = true
+				w.WriteByte(line[i])
+			}
+		case c == ' ' || c == '\t' || c == '\r':
+			endWord()
+		case strings.IndexByte("\n;&|()", c) >= 0:
+			endCommand()
+		default:
+			in = true
+			w.WriteByte(c)
+		}
+	}
+	endCommand()
+	return all
+}
+
+// closing returns where a command substitution ends that was opened with a
+// backquote or $(.
+func closing(s string, opened byte) int {
+	depth, quote := 0, byte(0)
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\' && quote != '\'':
+			i++
+		case opened == '`':
+			if c == '`' {
+				return i
+			}
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+	}
+	return len(s)
+}
+
+// isName reports an argument that names something else than a program.
+func isName(argv []string, i int) bool {
+	names := []string{"-name", "-iname", "--name"}
+	if bin := program(argv[0]); bin == "tmux" || bin == "screen" {
+		names = append(names, "-s", "-S", "-n", "-t", "-L")
+	}
+	return slices.Contains(names, argv[i-1])
+}
+
+// managesPackages reports npm install -g @openai/codex, brew upgrade codex and
+// the like, which only name the package.
+func managesPackages(argv []string) bool {
+	at := slices.IndexFunc(argv, func(a string) bool {
+		return slices.Contains([]string{"apt", "apt-get", "brew", "bun", "choco", "dnf", "npm", "pacman", "pip", "pnpm", "scoop", "uv", "volta", "winget", "yarn"}, program(a))
+	})
+	if at < 0 {
+		return false
+	}
+	for _, a := range argv[at+1:] {
+		if !strings.HasPrefix(a, "-") {
+			return slices.Contains([]string{"add", "i", "info", "install", "list", "ls", "outdated", "remove", "rm", "search", "show", "uninstall", "update", "upgrade", "view", "why"}, a)
+		}
+	}
+	return false
+}
+
+// isAgent reports whether an argument names the agent's program or package. A
+// folder or an ordinary file of that name is neither.
+func (h hazard) isAgent(arg string) bool {
+	if h.pkg != "" && (arg == h.pkg || strings.HasPrefix(arg, h.pkg+"@")) {
+		return true
+	}
+	if !slices.Contains(h.bins, program(arg)) || strings.HasPrefix(arg, "-") || strings.Contains(arg, "=") || strings.Contains(arg, "://") {
+		return false
+	}
+	if !strings.ContainsAny(arg, `/\`) {
+		return true
+	}
+	st, err := os.Stat(arg)
+	if err != nil {
+		// openai/codex is a repository; /usr/bin/codex may be in a container.
+		return filepath.IsAbs(arg) || strings.ContainsAny(arg[:1], "/.~")
+	}
+	return !st.IsDir() && (runtime.GOOS == "windows" || st.Mode()&0o111 != 0 || strings.HasSuffix(arg, ".js"))
+}
+
+// options returns the arguments before a --, after which nothing is an option.
+func options(args []string) []string {
+	if end := slices.Index(args, "--"); end >= 0 {
+		return args[:end]
+	}
+	return args
+}
+
+func hasOption(args []string, name string) bool {
+	return slices.ContainsFunc(options(args), func(a string) bool { return a == name || strings.HasPrefix(a, name+"=") })
+}
+
+func asksInfo(args []string) bool {
+	return len(args) > 0 && slices.Contains([]string{"-h", "--help", "-V", "--version"}, args[0])
+}
+
+func codexSafe(args []string) bool {
+	if slices.Contains(options(args), "--no-daemon") || asksInfo(args) {
+		return true
+	}
+	sub, next := codexCommand(options(args))
+	return sub == "app-server" && next != "daemon" ||
+		slices.Contains([]string{"exec", "e", "login", "logout", "mcp", "plugin", "completion", "update", "doctor", "sandbox", "debug", "features", "help"}, sub)
+}
+
+func codexRemote(args []string) string {
+	sub, next := codexCommand(options(args))
+	if hasOption(args, "--remote") || sub == "app-server" && next == "proxy" {
+		return "Codex with --remote or app-server proxy works on the server it connects to, with that server's keys, so exec cannot protect it. " +
+			"Start the server through KryptCode (kryptcode exec --agent NAME -- codex app-server ...) and connect to it without kryptcode exec"
+	}
+	return ""
+}
+
+// museSafe wants a choice that Muse knows: anything else could be another name
+// for its default. Without a sandbox, commands keep the proxy exec gave them.
+func museSafe(args []string) bool {
+	if asksInfo(args) || len(args) > 0 && slices.Contains([]string{"auth", "config", "export", "init", "login", "logout", "mcp", "model-profile", "plugins", "sandbox", "schema", "sessions", "skills", "trace", "usage", "voice"}, args[0]) {
+		return true
+	}
+	args = options(args)
+	chosen := slices.Contains(args, "--disable-sandbox") || slices.Contains(args, "--yolo")
+	for i, a := range args {
+		v, ok := strings.CutPrefix(a, "--sandbox-network=")
+		if a == "--sandbox-network" {
+			if ok = true; i+1 < len(args) {
+				v = args[i+1]
+			}
+		}
+		if ok {
+			if !slices.Contains([]string{"enabled", "proxy-only", "restricted"}, v) { // restricted: no network at all
+				return false
+			}
+			chosen = true
+		}
+	}
+	return chosen
+}
+
+// knows asks the agent whether it has the option. Only a clear no counts as
+// one: otherwise the option is added, and at worst the agent refuses it.
+func knows(bin, option string, env []string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, m.off, "--version") //nolint:gosec // the agent that exec is about to run
+	cmd := exec.CommandContext(ctx, bin, option, "--version") //nolint:gosec // the agent that exec is about to run
 	cmd.Env = env
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()
@@ -177,6 +463,9 @@ func codexServer(env []string) string {
 		home = filepath.Join(lookup(env, user), ".codex")
 	}
 	s := filepath.Join(home, "app-server-control", "app-server-control.sock")
+	if runtime.GOOS == "windows" {
+		return s // not checked how Codex listens there
+	}
 	if _, err := os.Lstat(s); err != nil {
 		return ""
 	}
@@ -186,7 +475,7 @@ func codexServer(env []string) string {
 		_ = conn.Close()
 		return s
 	}
-	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.Errno(10061)) { // 10061: Windows' own number
+	if errors.Is(err, syscall.ECONNREFUSED) {
 		return "" // left behind by a server that has ended
 	}
 	return s
@@ -231,30 +520,4 @@ func program(arg string) string {
 		name = strings.TrimSuffix(name, ext)
 	}
 	return name
-}
-
-func (m sharedMode) isAgent(arg string) bool {
-	return slices.Contains(m.bins, program(arg)) || arg == m.pkg || strings.HasPrefix(arg, m.pkg+"@")
-}
-
-// unsafeText looks for the agent as a command in a command line (not as a word
-// in, say, a prompt), started without the option.
-func (m sharedMode) unsafeText(line string) bool {
-	for _, hit := range m.command.FindAllStringSubmatch(line, -1) {
-		args := strings.Fields(strings.Trim(hit[1], "\"' "))
-		sub, _ := codexCommand(args)
-		if !slices.Contains(args, m.off) && (m.off != "--no-daemon" || sub != "exec" && sub != "e") {
-			return true
-		}
-	}
-	return false
-}
-
-func asCommand(names string) *regexp.Regexp {
-	return regexp.MustCompile("(?i)" +
-		"(?:^|[;&|({`\\n]|\\s(?:-\\w*c|/c|/k|-command)\\s|\\b(?:exec|x|command|npx|bunx|dlx|env|sudo|nohup|time|then|do|else)\\s)" + // where a command starts
-		// then perhaps options, settings for its environment and a folder
-		"\\s*(?:-\\S*\\s+)*[\"']?(?:\\w+=\\S*\\s+)*(?:[^\\s;&|\"']*[/\\\\])?" +
-		"(?:" + names + ")(?:\\.exe|\\.cmd|\\.ps1)?[\"']*" +
-		"([ \\t][^;&|)\\n]*|$|[;&|)\\n])")
 }

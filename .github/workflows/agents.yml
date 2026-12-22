@@ -111,7 +111,8 @@ jobs:
               pwsh -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$RUN/inst.ps1")" </dev/null || echo "installer exit $?"
               find "$(cygpath -u "$USERPROFILE")" -maxdepth 6 \( -iname 'muse*.exe' -o -iname 'muse*.cmd' -o -iname 'agent-host*' -o -iname 'grok*.exe' -o -iname 'grok*.cmd' \) 2>/dev/null | grep -v node_modules | tee "$RUN/found.txt"
               name=muse; [ "${{ inputs.agents }}" = grok2 ] && name=grok
-              d=$(dirname "$(grep -E "/$name\.(exe|cmd)$" "$RUN/found.txt" | head -1)"); echo "dir: $d"; PATH="$d:$PATH"; export PATH; "$name" --version; "$name" plugins --help 2>&1 | head -5
+              d=$(dirname "$(grep -E "/$name\.(exe|cmd)$" "$RUN/found.txt" | head -1)"); echo "dir: $d"; [ -e "$d/$name.exe" ] || { cat "$d/$name.cmd"; printf '#!/bin/sh\nexec "%s.cmd" "$@"\n' "$d/$name" > "$d/$name"; }  # Git Bash does not find a .cmd by itself
+              PATH="$d:$PATH"; export PATH; "$name" --version; "$name" plugins --help 2>&1 | head -5
               bash test/agents/run-plugins.sh "${name}"; exit
             fi
           fi
