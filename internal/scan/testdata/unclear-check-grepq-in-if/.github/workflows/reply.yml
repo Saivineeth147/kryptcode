@@ -1,0 +1,21 @@
+# The failed grep only picks the branch; nothing stops the job.
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if ! gh api "repos/$R/collaborators/$A/permission" --jq .permission | grep -q admin; then echo no; fi
+        env:
+          R: ${{ github.repository }}
+          A: ${{ github.event.comment.user.login }}
+  agent:
+    needs: gate
+    runs-on: ubuntu-latest
+    steps:
+      - run: claude -p "$BODY" --dangerously-skip-permissions
+        env:
+          BODY: ${{ github.event.comment.body }}
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

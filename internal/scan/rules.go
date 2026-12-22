@@ -628,26 +628,15 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 	for i := range steps {
 		gateBefore[i] = cur
 		s := &steps[i]
-		isGate := false
-		for _, g := range gateActions {
-			if matchRepo(s.Uses, g) {
-				isGate = true
-			}
+		// A step whose output comes from a permission check gates the
+		// steps whose if: reads that output.
+		if s.ID != "" && a.permOutput(s) {
+			gateSteps[s.ID] = true
 		}
-		run := stripShellComments(s.Run)
-		stops := run != "" && permStops(run)
-		if stops {
-			isGate = true
-		}
-		if isGate {
-			if s.ID != "" {
-				gateSteps[s.ID] = true
-			}
-			// A failed check stops the later steps only when the step
-			// itself doesn't carry on after a failure.
-			if stops && coeOf(s.ContinueOnError) == coeNo {
-				cur = fmt.Sprintf("permission check in step %q", s.label())
-			}
+		// A failed check stops the later steps only when it fails the
+		// step and the step doesn't carry on after a failure.
+		if a.stepStops(s) {
+			cur = fmt.Sprintf("permission check in step %q", s.label())
 		}
 	}
 
@@ -1020,33 +1009,256 @@ func coeOf(v string) coeKind {
 }
 
 var (
-	exitRe  = regexp.MustCompile(`\bexit\b[ \t]*([^\s;&|)]*)`)
-	grepQRe = regexp.MustCompile(`\bgrep\s+-\w*q`)
-	// orTrueRe swallows a failure: cmd || true, cmd || :, cmd || echo.
-	orTrueRe   = regexp.MustCompile(`\|\|\s*(true|:|echo)\b`)
-	setPlusERe = regexp.MustCompile(`(?m)(^|[;&\s])set\s+\+e\b`)
+	// exitStopRe is an exit with a status that may be non-zero: a number
+	// other than 0 or a variable.
+	exitStopRe  = regexp.MustCompile(`\bexit[ \t]+([1-9][0-9]*|\$\{?[A-Za-z_?][\w]*\}?)`)
+	grepQRe     = regexp.MustCompile(`\bgrep\s+-\w*q`)
+	setPlusERe  = regexp.MustCompile(`(?m)(^|[;&\s])set\s+(\+e\b|\+o\s+errexit)`)
+	shHeredocRe = regexp.MustCompile(`<<-?[ \t]*(['"]?)([A-Za-z_]\w*)(['"]?)`)
+	funcDefRe   = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+)?([A-Za-z_][\w-]*)[ \t]*(?:\([ \t]*\))?[ \t]*\{`)
+	bareVarRe   = regexp.MustCompile(`^\$\{?[A-Za-z_?][\w]*\}?$`)
+	// condStartRe starts a command whose failure doesn't stop bash -e.
+	condStartRe = regexp.MustCompile(`^(if|elif|while|until|!)(\s|$)`)
+	keywordRe   = regexp.MustCompile(`^(then|do|else)\s+`)
+	testCmdRe   = regexp.MustCompile(`^(\[\[?|test)\s`)
 )
 
+// shellView is the shell text with what never runs as a command taken
+// out: heredoc bodies, bodies of functions that are never called, and the
+// text inside quotes ("$var" alone is kept as $var).
+func shellView(run string) string {
+	var kept []string
+	lines := strings.Split(run, "\n")
+	for i := 0; i < len(lines); i++ {
+		kept = append(kept, lines[i])
+		if m := shHeredocRe.FindStringSubmatch(lines[i]); m != nil {
+			for i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != m[2] {
+				i++
+			}
+			i++ // the closing word
+		}
+	}
+	t := strings.Join(kept, "\n")
+	var b strings.Builder
+	for i := 0; i < len(t); i++ {
+		c := t[i]
+		switch c {
+		case '\\':
+			b.WriteByte(c)
+			if i+1 < len(t) {
+				i++
+				b.WriteByte(t[i])
+			}
+		case '\'':
+			j := strings.IndexByte(t[i+1:], '\'')
+			if j < 0 {
+				return b.String()
+			}
+			b.WriteString("''")
+			i += j + 1
+		case '"':
+			j := i + 1
+			for j < len(t) && t[j] != '"' {
+				if t[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			if j > len(t) {
+				j = len(t)
+			}
+			if bareVarRe.MatchString(t[i+1 : j]) {
+				b.WriteString(t[i+1 : j])
+			} else {
+				b.WriteString(`""`)
+			}
+			i = j
+		default:
+			b.WriteByte(c)
+		}
+	}
+	t = b.String()
+	// Functions that are never called, blanked out last to first so the
+	// offsets stay right.
+	defs := funcDefRe.FindAllStringSubmatchIndex(t, -1)
+	for k := len(defs) - 1; k >= 0; k-- {
+		m := defs[k]
+		name := t[m[2]:m[3]]
+		depth, end := 0, len(t)
+		for i := m[1] - 1; i < len(t); i++ {
+			if t[i] == '{' {
+				depth++
+			} else if t[i] == '}' {
+				depth--
+				if depth == 0 {
+					end = i + 1
+					break
+				}
+			}
+		}
+		rest := t[:m[0]] + t[end:]
+		if !regexp.MustCompile(`(^|[\s;&|(])` + regexp.QuoteMeta(name) + `($|[\s;&|)])`).MatchString(rest) {
+			t = t[:m[0]] + strings.Repeat(" ", end-m[0]) + t[end:]
+		}
+	}
+	return t
+}
+
+var swallowRe = regexp.MustCompile(`\|\|\s*(true|:|exit\s+0)\s*$`)
+
+// knownNoStop reports whether a step plainly carries on when its check
+// fails: it is marked continue-on-error: true, or its shell has no exit
+// that can stop it and every grep -q or test in it either runs after
+// set +e or ends in || true, || : or || exit 0.
+func knownNoStop(s *step) bool {
+	if coeOf(s.ContinueOnError) == coeYes {
+		return true
+	}
+	run := stripShellComments(s.Run)
+	if run == "" || permStops(run) {
+		return false
+	}
+	v := shellView(run)
+	if exitStopRe.MatchString(v) {
+		return false
+	}
+	if setPlusERe.MatchString(v) {
+		return true
+	}
+	checks := 0
+	for _, line := range strings.Split(v, "\n") {
+		for _, cmd := range strings.Split(line, ";") {
+			cmd = keywordRe.ReplaceAllString(strings.TrimSpace(cmd), "")
+			if !grepQRe.MatchString(cmd) && !testCmdRe.MatchString(cmd) {
+				continue
+			}
+			if condStartRe.MatchString(cmd) || !swallowRe.MatchString(cmd) {
+				return false
+			}
+			checks++
+		}
+	}
+	return checks > 0
+}
+
 // permStops reports whether a shell step that looks up the user's
-// permission stops when the lookup says no: an exit with a status other
-// than 0, or a grep -q that fails the step, unless set +e or || true lets
-// the step carry on.
+// permission stops when the check fails. Only these forms count: an exit
+// with a non-zero number or a variable, outside quotes, heredocs and
+// uncalled functions, and not on an && branch; or, under GitHub's default
+// bash -e, a grep -q or a test ([ ], [[ ]], test) run as a command of its
+// own, not in a condition, not followed by || or &&, with no set +e.
+// Anything else is not a stop.
 func permStops(run string) bool {
 	if !permAPIRe.MatchString(run) {
 		return false
 	}
-	for _, line := range strings.Split(run, "\n") {
-		for _, m := range exitRe.FindAllStringSubmatch(line, -1) {
-			if m[1] != "0" {
+	v := shellView(run)
+	for _, line := range strings.Split(v, "\n") {
+		for _, loc := range exitStopRe.FindAllStringIndex(line, -1) {
+			before := strings.TrimRight(line[:loc[0]], " \t{")
+			if strings.HasSuffix(before, "&&") {
+				continue // runs when the test passes
+			}
+			return true
+		}
+	}
+	if setPlusERe.MatchString(v) {
+		return false
+	}
+	for _, line := range strings.Split(v, "\n") {
+		for _, cmd := range strings.Split(line, ";") {
+			cmd = keywordRe.ReplaceAllString(strings.TrimSpace(cmd), "")
+			if cmd == "" || condStartRe.MatchString(cmd) || strings.Contains(cmd, "||") || strings.Contains(cmd, "&&") {
+				continue
+			}
+			if grepQRe.MatchString(cmd) || testCmdRe.MatchString(cmd) {
 				return true
 			}
 		}
 	}
-	if setPlusERe.MatchString(run) {
+	return false
+}
+
+var (
+	scriptHardStopRe = regexp.MustCompile(`setFailed\s*\(|process\.exit\s*\(\s*[1-9]|\bthrow\b|sys\.exit\s*\(\s*[1-9'"]|\braise\b`)
+	scriptOutputRe   = regexp.MustCompile(`setOutput\s*\(|GITHUB_OUTPUT`)
+)
+
+// scriptText is the code a step runs in actions/github-script, and in
+// repository scripts it starts, as far as the scan could read them.
+func (a *analyzer) scriptText(s *step) []string {
+	var code, files []string
+	if matchRepo(s.Uses, "actions/github-script") {
+		code = append(code, s.With["script"].Text)
+		for _, m := range requireRe.FindAllStringSubmatch(s.With["script"].Text, -1) {
+			files = append(files, m[1]+m[2])
+		}
+	}
+	for _, m := range scriptFileRe.FindAllStringSubmatch(s.Run, -1) {
+		files = append(files, m[1])
+	}
+	for _, f := range files {
+		if a.readFile == nil {
+			continue
+		}
+		if b, err := a.readFile(strings.TrimPrefix(f, "./")); err == nil {
+			code = append(code, string(b))
+		}
+	}
+	return code
+}
+
+// scriptStops reports whether a script the step runs looks up the user's
+// permission and fails the step when the check fails: setFailed,
+// process.exit with a non-zero status, or a throw no catch swallows.
+func (a *analyzer) scriptStops(s *step) bool {
+	if a.scriptChecks(s) != scriptYes {
 		return false
 	}
-	for _, line := range strings.Split(run, "\n") {
-		if grepQRe.MatchString(line) && !orTrueRe.MatchString(line) {
+	for _, c := range a.scriptText(s) {
+		c = lineCommentRe.ReplaceAllString(blockCommentRe.ReplaceAllString(c, ""), "")
+		if scriptPermRe.MatchString(c) && scriptHardStopRe.MatchString(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// permOutput reports whether a step writes an output from a permission
+// check: a permission action, the gh-aw membership check, a shell lookup
+// that writes GITHUB_OUTPUT, or a gate script that sets an output.
+func (a *analyzer) permOutput(s *step) bool {
+	for _, g := range gateActions {
+		if matchRepo(s.Uses, g) {
+			return true
+		}
+	}
+	if roles, ok := s.Env["GH_AW_REQUIRED_ROLES"]; ok && matchRepo(s.Uses, "actions/github-script") && !listHas(strings.ToLower(roles.Text), "all") && strings.TrimSpace(roles.Text) != "" && !strings.Contains(roles.Text, "${{") {
+		return true
+	}
+	if run := stripShellComments(s.Run); run != "" && permAPIRe.MatchString(run) && strings.Contains(run, "GITHUB_OUTPUT") {
+		return true
+	}
+	if a.scriptChecks(s) == scriptYes {
+		for _, c := range a.scriptText(s) {
+			if scriptPermRe.MatchString(c) && scriptOutputRe.MatchString(c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasLookup reports whether a step looks up the user's permission at all.
+func (a *analyzer) hasLookup(s *step) bool {
+	if run := stripShellComments(s.Run); run != "" && permAPIRe.MatchString(run) {
+		return true
+	}
+	if a.permOutput(s) {
+		return true
+	}
+	for _, c := range a.scriptText(s) {
+		if scriptPermRe.MatchString(c) {
 			return true
 		}
 	}
@@ -1124,20 +1336,39 @@ func (a *analyzer) unresolved(wf *workflow, j *job, s *step, ctx context) []stri
 			}
 		}
 	}
-	// A permission check that may carry on after it fails.
+	// A permission lookup in front of the agent that the scan didn't
+	// credit as a gate: the finding stands, but someone should look.
 	for k, jj := range jobs {
+		said := false
 		for i := range jj.Steps {
 			st := &jj.Steps[i]
-			run := stripShellComments(st.Run)
-			if run == "" || !permStops(run) {
+			if k == 0 && (s == nil || st.Line >= s.Line) {
+				break // only steps before the agent step in its own job
+			}
+			if !a.hasLookup(st) {
 				continue
 			}
-			if coeOf(st.ContinueOnError) == coeMaybe {
+			if k == 0 && s != nil && runsRegardless(s.If) {
+				break // the agent step runs whatever the check found
+			}
+			run := stripShellComments(st.Run)
+			stops := (run != "" && permStops(run)) || a.scriptStops(st)
+			switch {
+			case stops && coeOf(st.ContinueOnError) == coeMaybe:
 				out = append(out, fmt.Sprintf("job %q has a permission check whose continue-on-error is set at run time, so whether a failed check stops the job isn't in the files", jj.ID))
-			}
-			if k > 0 && coeOf(jj.ContinueOnError) != coeNo {
+			case stops && k > 0 && coeOf(jj.ContinueOnError) != coeNo:
 				out = append(out, fmt.Sprintf("job %q has a permission check, but the job is marked continue-on-error, so whether the jobs after it still run when the check fails isn't certain", jj.ID))
+			case stops, a.permOutput(st), knownNoStop(st):
+				// A stop the needs or the step's own if: get past, an
+				// output nothing in front reads, or a check that plainly
+				// never stops: the finding is sure.
+				continue
+			case a.scriptChecks(st) == scriptCatches || a.scriptChecks(st) == scriptUnknown:
+				continue // said above
+			case !said:
+				out = append(out, fmt.Sprintf("job %q looks up the user's permission, but not in a form the scan can confirm stops outsiders (an exit with a non-zero status, a failing check under bash -e, setFailed, or an output the condition reads)", jj.ID))
 			}
+			said = true
 		}
 	}
 	return uniq(out)
@@ -1279,10 +1510,10 @@ func (a *analyzer) neededGate(wf *workflow, j *job, seen map[string]bool, event 
 			if ok, why := a.gateFor(dep.If, nil, event); ok && skipHolds {
 				return true, why + " in job " + strconv.Quote(dep.ID)
 			}
-			if (t == tiePassed || t == tieNotFailed) && a.checksPermission(dep, false) {
+			if (t == tiePassed || t == tieNotFailed) && a.jobStops(dep) {
 				return true, "permission check in job " + strconv.Quote(dep.ID)
 			}
-			if strings.Contains(strings.ReplaceAll(j.If, " ", ""), "needs."+dep.ID+".outputs") && a.checksPermission(dep, true) {
+			if a.outputGate(dep, j.If) {
 				return true, "permission check in job " + strconv.Quote(dep.ID)
 			}
 			// dep is skipped when what it needs fails or is skipped.
@@ -1306,35 +1537,53 @@ var (
 	requireRe    = regexp.MustCompile(`require\(\s*['"]\$\{\{\s*github\.workspace\s*\}\}/([^'"]+)['"]\s*\)|require\(\s*['"]\./([^'"]+)['"]\s*\)`)
 )
 
-// checksPermission reports whether a job has a step that stops the job
-// when the user lacks permission, or, with outputs, one that reports it.
-// gh-aw's pre_activation membership check counts unless its roles are
-// "all", and so does a permission lookup in a script the step runs.
-func (a *analyzer) checksPermission(j *job, outputs bool) bool {
-	// A failed check fails the job only if neither the step nor the job
-	// carries on after a failure.
-	stopOK := coeOf(j.ContinueOnError) == coeNo
+// stepStops reports whether a step fails when its permission check
+// fails: a shell or script form that stops, without continue-on-error.
+func (a *analyzer) stepStops(s *step) bool {
+	if coeOf(s.ContinueOnError) != coeNo {
+		return false
+	}
+	if run := stripShellComments(s.Run); run != "" && permStops(run) {
+		return true
+	}
+	return a.scriptStops(s)
+}
+
+// jobStops reports whether a job fails when a permission check in it
+// fails, so a job that needs it to pass doesn't run.
+func (a *analyzer) jobStops(j *job) bool {
+	if coeOf(j.ContinueOnError) != coeNo {
+		return false
+	}
 	for i := range j.Steps {
-		s := &j.Steps[i]
-		if run := stripShellComments(s.Run); run != "" && permAPIRe.MatchString(run) {
-			if outputs {
-				return true
-			}
-			if stopOK && coeOf(s.ContinueOnError) == coeNo && permStops(run) {
-				return true
-			}
-		}
-		if roles, ok := s.Env["GH_AW_REQUIRED_ROLES"]; ok && outputs && matchRepo(s.Uses, "actions/github-script") && !listHas(strings.ToLower(roles.Text), "all") && strings.TrimSpace(roles.Text) != "" && !strings.Contains(roles.Text, "${{") {
+		if a.stepStops(&j.Steps[i]) {
 			return true
 		}
-		if outputs {
-			for _, g := range gateActions {
-				if matchRepo(s.Uses, g) {
+	}
+	return false
+}
+
+var (
+	needsOutRe = regexp.MustCompile(`needs\s*\.\s*([\w-]+)\s*\.\s*outputs\s*\.\s*([\w-]+)`)
+	stepsOutRe = regexp.MustCompile(`steps\s*\.\s*([\w-]+)\s*\.\s*outputs`)
+)
+
+// outputGate reports whether cond reads an output of dep that comes from
+// a step of dep that writes it from a permission check.
+func (a *analyzer) outputGate(dep *job, cond string) bool {
+	for _, m := range needsOutRe.FindAllStringSubmatch(cond, -1) {
+		if m[1] != dep.ID {
+			continue
+		}
+		out, ok := dep.Outputs[m[2]]
+		if !ok {
+			continue
+		}
+		for _, sm := range stepsOutRe.FindAllStringSubmatch(out.Text, -1) {
+			for i := range dep.Steps {
+				if dep.Steps[i].ID == sm[1] && a.permOutput(&dep.Steps[i]) {
 					return true
 				}
-			}
-			if a.scriptChecks(s) == scriptYes {
-				return true
 			}
 		}
 	}

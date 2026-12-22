@@ -1,0 +1,21 @@
+# F-77: the lookup writes an output and the agent step reads it.
+on:
+  issue_comment:
+    types: [created]
+jobs:
+  reply:
+    runs-on: ubuntu-latest
+    steps:
+      - id: check
+        run: |
+          p=$(gh api "repos/$R/collaborators/$A/permission" --jq .permission)
+          if [ "$p" = admin ] || [ "$p" = write ]; then echo "allowed=true" >> "$GITHUB_OUTPUT"; else echo "allowed=false" >> "$GITHUB_OUTPUT"; fi
+          exit 0
+        env:
+          R: ${{ github.repository }}
+          A: ${{ github.event.comment.user.login }}
+      - if: steps.check.outputs.allowed == 'true'
+        run: claude -p "$BODY" --dangerously-skip-permissions
+        env:
+          BODY: ${{ github.event.comment.body }}
+          ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}

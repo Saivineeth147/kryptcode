@@ -126,7 +126,17 @@ var fixtures = map[string][]string{
 	"bad-same-job-always":                  {"event-text-in-prompt high", "outsider-starts-agent critical"},
 	"unclear-gate-script-catches":          {"event-text-in-prompt high", "outsider-starts-agent medium unclear"},
 	"gated-gate-script-catch-fails":        {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
-	"gated-dispatch-maintainer":            nil, // only writers start the dispatch
+	// F-76: only forms known to stop count; other lookups are unclear.
+	"unclear-check-grepq-in-if":       {"event-text-in-prompt high", "outsider-starts-agent critical unclear"},
+	"unclear-check-exit-in-string":    {"event-text-in-prompt high", "outsider-starts-agent critical unclear"},
+	"unclear-check-uncalled-function": {"event-text-in-prompt high", "outsider-starts-agent critical unclear"},
+	"gated-check-called-function":     {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	"gated-check-grepq-last":          {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	// F-77: an output gate counts when the condition reads the lookup's output.
+	"gated-output-same-job":         {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	"gated-output-needs":            {"agent-reads-outsider-text high", "event-text-in-prompt medium"},
+	"unclear-output-not-from-check": {"event-text-in-prompt high", "outsider-starts-agent medium unclear"},
+	"gated-dispatch-maintainer":     nil, // only writers start the dispatch
 	// F-69: the issue or PR author gates only events where they act.
 	"bad-issue-author-on-comment":     {"outsider-starts-agent critical"},
 	"bad-pr-author-on-review-comment": {"outsider-starts-agent critical"},
@@ -711,5 +721,27 @@ func TestDispatchToAnotherRepository(t *testing.T) {
 	}
 	if len(res.Findings) != 1 || !res.Findings[0].Unclear() {
 		t.Fatalf("a dispatch to this repository by name is followed: %+v", res.Findings)
+	}
+}
+
+func TestShellView(t *testing.T) {
+	for _, c := range []struct {
+		run  string
+		stop bool
+	}{
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\n[ \"$p\" = admin ] || exit 1", true},
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\n[ \"$p\" = admin ] || exit \"$CODE\"", true},
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\n[ \"$p\" = admin ] && exit 1", false},
+		{"p=$(gh api repos/o/r/collaborators/u/permission)\necho 'exit 1'", false},
+		{"cat <<EOF\nexit 1\nEOF\ngh api repos/o/r/collaborators/u/permission | grep -q admin || echo no", false},
+		{"gh api repos/o/r/collaborators/u/permission | grep -q admin; echo done", true},
+		{"set -o errexit\ngh api repos/o/r/collaborators/u/permission | grep -q admin", true},
+		{"set +o errexit\ngh api repos/o/r/collaborators/u/permission | grep -q admin", false},
+		{"function deny {\n  exit 1\n}\ngh api repos/o/r/collaborators/u/permission | grep -q admin || deny", true},
+		{"function deny {\n  exit 1\n}\ngh api repos/o/r/collaborators/u/permission | grep -q admin || echo no", false},
+	} {
+		if got := permStops(c.run); got != c.stop {
+			t.Errorf("permStops(%q) = %v, want %v", c.run, got, c.stop)
+		}
 	}
 }

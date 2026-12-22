@@ -146,6 +146,8 @@ type job struct {
 	Line        int
 	// ContinueOnError is continue-on-error as written.
 	ContinueOnError string
+	// Outputs are the job's outputs: name to expression.
+	Outputs map[string]value
 }
 
 type workflow struct {
@@ -433,6 +435,7 @@ func parseWorkflow(path string, src []byte) (*workflow, error) {
 			Line:  kv[0].Line,
 
 			ContinueOnError: text(get(jn, "continue-on-error")),
+			Outputs:         strMap(get(jn, "outputs")),
 		}
 		j.RunsOn, j.SelfHosted = runsOnText(get(jn, "runs-on"))
 		j.Needs = strList(get(jn, "needs"))
