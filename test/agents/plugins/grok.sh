@@ -1,5 +1,6 @@
 # Grok Build, for run-plugins.sh.
 AGENT_NAME=grok MODEL_KEY=$LAB_MODEL_KEY_OPENAI SAYS_MISSING='not found' SAYS_OLD='unknown command' HOOK=failures TYPE=hello
+[ "$LAB_OS" != windows ] || SAYS_MISSING='failed, ignored'  # cmd.exe has other words
 
 gk_env() {
   local home=(HOME="$H"); [ "$LAB_OS" = windows ] && home+=(USERPROFILE="$(cygpath -w "$H")")
@@ -54,7 +55,7 @@ install_checks() {
   publish "$VERSION"
   { cli plugin marketplace update; cli plugin update kryptcode; } >"$o" 2>&1
   has "updates over an older copy" "$o" "$VERSION"
-  cli plugin list >"$o" 2>&1; same "still installed once" "$(grep -c '^ *kryptcode-' "$o")" 1 || cat "$o"
+  cli plugin list >"$o" 2>&1; same "still installed once" "$(grep -c ': kryptcode \[' "$o")" 1 || cat "$o"
 }
 uninstall_checks() {
   local o="$P/grok-uninstall.txt"

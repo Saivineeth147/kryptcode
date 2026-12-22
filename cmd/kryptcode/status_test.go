@@ -214,11 +214,12 @@ func TestPrintable(t *testing.T) {
 
 func TestHostAgent(t *testing.T) {
 	for want, names := range map[string][]string{
-		"claude": {"CLAUDECODE", "CLAUDE_PLUGIN_ROOT"},
-		"codex":  {"PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT"},
-		"grok":   {"GROK_HOOK_EVENT", "CLAUDE_PLUGIN_ROOT"},
-		"muse":   {"MUSE_PLUGIN_ID", "PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT"},
-		"":       {"PATH"},
+		"claude":  {"CLAUDECODE", "CLAUDE_PLUGIN_ROOT"},
+		"codex":   {"PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT"},
+		"grok":    {"GROK_HOOK_EVENT", "CLAUDE_PLUGIN_ROOT"},
+		"copilot": {"COPILOT_PLUGIN_ROOT", "PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "COPILOT_CLI"},
+		"muse":    {"MUSE_PLUGIN_ID", "PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT"},
+		"":        {"PATH"},
 	} {
 		if got := hostAgent(func(k string) string {
 			if slices.Contains(names, k) {
@@ -249,19 +250,5 @@ func TestAgentEnvConfigPath(t *testing.T) {
 		if strings.HasPrefix(kv, "KRYPTCODE_CONFIG=") {
 			t.Fatalf("default config: %s", kv)
 		}
-	}
-}
-
-func TestSharedServerWarning(t *testing.T) {
-	for cmd, want := range map[string]bool{
-		"codex": true, "/usr/local/bin/codex -m x": true, "codex resume": true, "codex.exe": true,
-		"codex --no-daemon": false, "codex exec hi": false, "claude": false, "sh -c codex": false,
-	} {
-		if got := sharedServerWarning(strings.Fields(cmd)) != ""; got != want {
-			t.Errorf("%s: %v, want %v", cmd, got, want)
-		}
-	}
-	if got := startCommand("codex", "codex"); got != "kryptcode exec --agent codex -- codex --no-daemon" {
-		t.Error(got)
 	}
 }

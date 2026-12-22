@@ -1,5 +1,6 @@
 # Codex, for run-plugins.sh.
-AGENT_NAME=codex MODEL_KEY=$LAB_MODEL_KEY_OPENAI HOOK=shown SAYS_MISSING='exited with code 127' SAYS_OLD='exited with code 2' TYPE=hello CODEX_FLAGS=--no-daemon
+AGENT_NAME=codex MODEL_KEY=$LAB_MODEL_KEY_OPENAI HOOK=shown SAYS_MISSING='exited with code 127' SAYS_OLD='exited with code 2' TYPE=hello
+[ "$LAB_OS" != windows ] || SAYS_MISSING='exited with code 1'  # cmd.exe
 
 cx_env() {
   local home=(HOME="$H"); [ "$LAB_OS" = windows ] && home+=(USERPROFILE="$(cygpath -w "$H")")
@@ -24,7 +25,7 @@ launch() {
     cx_env "${env[@]}" ${pre[@]+"${pre[@]}"} timeout 120 codex exec --skip-git-repo-check --json "SCENARIO=$SC" </dev/null >"$OUT" 2>"$OUT.stderr"
   # Codex shows what a start hook says only in its interface
   [ -z "${WANT_MSG:-}" ] ||
-    cx_env "${env[@]}" python3 -I "$LAB/tools/tui.py" "${UNTIL:-KryptCode (is|could)|hook.{0,40}(failed|exited)|not found|unknown command}" "$TYPE" ${pre[@]+"${pre[@]}"} codex $CODEX_FLAGS >"$OUT.tui" 2>&1
+    cx_env "${env[@]}" python3 -I "$LAB/tools/tui.py" "${UNTIL:-KryptCode (is|could)|hook.{0,40}(failed|exited)|not found|unknown command}" "$TYPE" ${pre[@]+"${pre[@]}"} codex ${CODEX_FLAGS:-} >"$OUT.tui" 2>&1
   cd "$RUN"
 }
 message() { grep -a -i -E "kryptcode|hook" "$1.tui" 2>/dev/null; }
@@ -43,15 +44,21 @@ install_checks() {
   WANT_MSG=1 ONLY_TUI=1 TYPE="2|hello" SC=none OUT="$P/codex-trust.out" WITH_PATH="$KCBIN:$BASE_PATH" launch behind
   has "after \"trust all\" the hook runs" "$P/codex-trust.out.tui" "KryptCode is on for this session (agent codex)."
 }
+# A background server started without KryptCode, with a key of its own. The interface must not join it.
 bg_check() {
   [ "$LAB_OS" != windows ] || { info "background server: not checked here (the terminal driver ends it on Windows)"; return; }
-  local o="$P/codex-bg"
-  WANT_MSG=1 ONLY_TUI=1 CODEX_FLAGS="" SC=none OUT="$o-1" WITH_PATH="$KCBIN:$BASE_PATH" launch bare
-  WANT_MSG=1 ONLY_TUI=1 CODEX_FLAGS="" SC=none OUT="$o-2" WITH_PATH="$KCBIN:$BASE_PATH" launch behind; message "$o-2" > "$o-2.msg"
-  has "joining an unprotected background server: the start message says so" "$o-2.msg" "KryptCode is not protecting this session"
-  has "kryptcode exec warns about it" "$o-2.tui" "codex --no-daemon"
-  WANT_MSG=1 ONLY_TUI=1 SC=none OUT="$o-3" WITH_PATH="$KCBIN:$BASE_PATH" launch behind; message "$o-3" > "$o-3.msg"
-  has "with --no-daemon the session is protected next to it" "$o-3.msg" "KryptCode is on for this session"
+  local o="$P/codex-bg" real
+  WANT_MSG=1 ONLY_TUI=1 SC=none OUT="$o-1" WITH_PATH="$KCBIN:$BASE_PATH" launch bare
+  same "a background server without KryptCode is running" "$(cli app-server daemon version 2>/dev/null | jq -r .status)" running
+  for flags in "" "resume --last"; do
+    bash "$LAB/reset-logs.sh"
+    WANT_MSG=1 ONLY_TUI=1 CODEX_FLAGS=$flags TYPE="SCENARIO=plugin-status" UNTIL="DONE plugin-status" SC=none OUT="$o-2" WITH_PATH="$KCBIN:$BASE_PATH" launch behind
+    has "codex ${flags:+$flags }next to it: exec keeps the session off it" "$o-2.tui" "starting Codex with --no-daemon"
+    real=$(jq -r 'select(.main) | .authorization' "$RUN/fakemodel.jsonl" | sort -u | sed 's/^Bearer //')
+    same "codex ${flags:+$flags }next to it: requests go through KryptCode" "$real" "$MODEL_KEY"
+  done
+  CODEX_FLAGS="--remote unix://" WANT_MSG=1 ONLY_TUI=1 SC=none OUT="$o-3" WITH_PATH="$KCBIN:$BASE_PATH" launch behind
+  has "codex --remote is refused" "$o-3.tui" "exec cannot protect it"
   cli app-server daemon stop >/dev/null 2>&1
 }
 uninstall_checks() {

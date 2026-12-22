@@ -18,7 +18,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Security
 
-- Codex: the documented `kryptcode exec --agent codex -- codex` did not protect a session when a Codex background server started without KryptCode was still running. The Codex interface joins that server, and the session then runs with the server's environment, real keys included. Start Codex with `codex --no-daemon`; the docs say so now, and `kryptcode exec` warns when the flag is missing. `codex exec` is not affected.
+- `kryptcode exec --agent codex -- codex` did not protect a session when a Codex background server started without KryptCode was already running: the Codex interface joined that server and ran with its environment, real keys included, and none of the rules. This was the documented way to start Codex. `exec` now adds `--no-daemon`, and refuses a start that it cannot make safe. With 0.3.0 or older, start `codex --no-daemon`. `codex exec` is not affected.
+- `kryptcode exec` keeps Grok Build out of leader mode the same way.
 
 ## [0.3.0] - 2026-12-21
 

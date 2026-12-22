@@ -22,10 +22,10 @@ Update with `claude plugin marketplace update kryptcode` and `claude plugin upda
 ```sh
 codex plugin marketplace add Saivineeth147/kryptcode
 codex plugin add kryptcode@kryptcode
-kryptcode exec --agent codex -- codex --no-daemon
+kryptcode exec --agent codex -- codex
 ```
 
-The first time, Codex says that a hook needs review: look at it and trust it, or the start message stays off. The message comes with your first prompt. Keep `--no-daemon`: see [Codex](codex.md).
+The first time, Codex says that a hook needs review: look at it and trust it, or the start message stays off. The message comes with your first prompt.
 
 Codex runs shell commands in a sandbox without network unless you allow it. In there, the status skill answers `NOT CONFIRMED`; the start message is not affected.
 
@@ -67,6 +67,6 @@ When a session starts, it shows one line (in Grok, only when something is wrong)
 |---|---|
 | `kryptcode: not found`, or `hook exited with code 127` | Install KryptCode, or put it on the `PATH` that the agent sees. |
 | `unknown command "hook"`, or `hook exited with code 2` | Your KryptCode is older than 0.4.0. Update it, and restart `kryptcode run`. |
-| `not protecting this session` | Quit the agent and start it with `kryptcode exec`. For Codex, add `--no-daemon`. |
+| `not protecting this session` | Quit the agent and start it with `kryptcode exec`. |
 | `not answering` | Start the gateway: `kryptcode run`. |
 | `could not be confirmed` | Run `kryptcode status` for the reason. If you use a config in another place, start the agent with `kryptcode exec --config PATH`. |

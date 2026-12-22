@@ -300,7 +300,7 @@ func cmdInit(args []string) error {
 	if err := os.MkdirAll(agentsDir, 0o700); err != nil {
 		return err
 	}
-	for _, name := range []string{"claude-code", "codex", "grok", "muse", "opencode", "openclaw"} {
+	for _, name := range []string{"claude-code", "codex", "copilot", "grok", "muse", "opencode", "openclaw"} {
 		p := filepath.Join(agentsDir, name+".token")
 		if _, err := os.Stat(p); err == nil {
 			continue
@@ -339,15 +339,12 @@ Next:
 
 // startCommand is the command that starts an agent through KryptCode.
 func startCommand(agent, bin string) string {
-	if bin == "codex" {
-		bin += " --no-daemon" // see sharedServerWarning
-	}
 	return "kryptcode exec --agent " + agent + " -- " + bin
 }
 
 // agentBinaries maps the commands of known agents to their names in the
 // starter config.
-var agentBinaries = map[string]string{"claude": "claude-code", "codex": "codex", "grok": "grok", "muse": "muse", "opencode": "opencode", "openclaw": "openclaw"}
+var agentBinaries = map[string]string{"claude": "claude-code", "codex": "codex", "copilot": "copilot", "grok": "grok", "muse": "muse", "opencode": "opencode", "openclaw": "openclaw"}
 
 type detectedKey struct{ env, secret string }
 
@@ -356,7 +353,7 @@ type detectedKey struct{ env, secret string }
 // reports names; values are never read beyond checking they are set.
 func detect(lookPath func(string) (string, error), getenv func(string) string) ([]string, []detectedKey) {
 	var found []string
-	for _, b := range []string{"claude", "codex", "grok", "muse", "opencode", "openclaw"} {
+	for _, b := range []string{"claude", "codex", "copilot", "grok", "muse", "opencode", "openclaw"} {
 		if _, err := lookPath(b); err == nil {
 			found = append(found, b)
 		}
@@ -732,6 +729,9 @@ func cmdEnv(args []string) error {
 	for _, k := range keys {
 		fmt.Printf("export %s=%s\n", k, shellQuote(env[k]))
 	}
+	if strings.Contains(*agent, "codex") {
+		fmt.Fprintln(os.Stderr, "kryptcode: start Codex with codex --no-daemon, or it may join a background server that runs without KryptCode (kryptcode exec adds this itself)")
+	}
 	return nil
 }
 
@@ -822,12 +822,16 @@ func cmdExec(args []string) error {
 	if err != nil {
 		return err
 	}
-	if w := sharedServerWarning(rest); w != "" {
-		fmt.Fprintln(os.Stderr, "kryptcode: warning:", w)
+	child, drop := childEnv(c, env, *agent, os.Environ(), os.Getenv)
+	rest, note, err := ownProcess(rest, child)
+	if err != nil {
+		return err
+	}
+	if note != "" {
+		fmt.Fprintln(os.Stderr, "kryptcode:", note)
 	}
 	cmd := exec.CommandContext(context.Background(), rest[0], rest[1:]...) //nolint:gosec // running the user's chosen agent is what exec is for
-	var drop []dropped
-	cmd.Env, drop = childEnv(c, env, *agent, os.Environ(), os.Getenv)
+	cmd.Env = child
 	for _, d := range drop {
 		if d.why != "KryptCode reads a credential from it" {
 			fmt.Fprintf(os.Stderr, "kryptcode: not passing %s to the agent: %s\n", d.name, d.why)
@@ -867,23 +871,6 @@ func cmdExec(args []string) error {
 		return err
 	}
 	return nil
-}
-
-// sharedServerWarning says when the agent may not run in the environment exec
-// gives it. The Codex interface hands its work to a background server, and
-// joins one that is already running, with whatever environment that has.
-func sharedServerWarning(argv []string) string {
-	bin := strings.ToLower(filepath.Base(filepath.ToSlash(argv[0])))
-	if strings.TrimSuffix(strings.TrimSuffix(bin, ".exe"), ".cmd") != "codex" {
-		return ""
-	}
-	for _, a := range argv[1:] {
-		switch a {
-		case "--no-daemon", "exec", "e", "review", "--version", "-V", "--help", "-h", "login", "logout", "mcp", "plugin":
-			return "" // these run on their own
-		}
-	}
-	return "Codex may join a background server that was started without KryptCode, and then nothing here protects it. Start it with: codex --no-daemon"
 }
 
 func grantsDir(c *config.Config) string { return filepath.Join(c.Home, "grants") }

@@ -318,18 +318,22 @@ func startHint(getenv func(string) string) string {
 		agent, bin = "grok", "grok"
 	case "muse":
 		agent, bin = "muse", "muse"
+	case "copilot":
+		agent, bin = "copilot", "copilot"
 	}
 	return startCommand(agent, bin)
 }
 
 // hostAgent tells which coding agent started this process, from variables
 // each one sets for its hooks or shell commands. The order matters: Codex,
-// Grok and Muse also set Claude Code's plugin variables.
+// Copilot, Grok and Muse also set Claude Code's plugin variables.
 func hostAgent(getenv func(string) string) string {
 	has := func(names ...string) bool {
 		return slices.ContainsFunc(names, func(n string) bool { return getenv(n) != "" })
 	}
 	switch {
+	case has("COPILOT_PLUGIN_ROOT", "COPILOT_HOOK_DIR"):
+		return "copilot"
 	case has("MUSE_PLUGIN_ID", "MUSE_PLUGIN_ROOT", "MUSE_SESSION_ID"):
 		return "muse"
 	case has("GROK_HOOK_EVENT", "GROK_PLUGIN_ROOT", "GROK_SESSION_ID"):
@@ -338,6 +342,8 @@ func hostAgent(getenv func(string) string) string {
 		return "codex"
 	case has("CLAUDECODE", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PROJECT_DIR"):
 		return "claude"
+	case has("COPILOT_CLI"):
+		return "copilot"
 	}
 	return ""
 }

@@ -88,7 +88,8 @@ func TestHookSessionStart(t *testing.T) {
 	}
 }
 
-// Grok shows only a failed hook's first line; Muse hides the environment.
+// Grok shows only a failed hook's first line; Muse hides the environment;
+// Copilot passes text to the model and shows nothing.
 func TestHookOtherAgents(t *testing.T) {
 	path, _ := doctorSetup(t)
 	on := agentEnviron(t, path, "GROK_HOOK_EVENT=session_start", "KRYPTCODE_CONFIG="+path)
@@ -97,6 +98,13 @@ func TestHookOtherAgents(t *testing.T) {
 	}
 	if out, err := runHook(t, without(on, "HTTPS_PROXY", "https_proxy")); out != "" || err == nil {
 		t.Errorf("grok, off: %q %v", out, err)
+	}
+	cp := agentEnviron(t, path, "COPILOT_CLI=1", "KRYPTCODE_CONFIG="+path)
+	if out, err := runHook(t, cp); err != nil || !strings.HasPrefix(out, `{"additionalContext":"This session's requests go through KryptCode`) || strings.Contains(out, "Begin your next reply") {
+		t.Errorf("copilot, on: %q %v", out, err)
+	}
+	if out, err := runHook(t, without(cp, "HTTPS_PROXY", "https_proxy")); err != nil || !strings.Contains(out, "not confirmed to run behind it") || !strings.Contains(out, "Begin your next reply") {
+		t.Errorf("copilot, off: %q %v", out, err)
 	}
 	if out, err := runHook(t, []string{"MUSE_PLUGIN_ID=kryptcode"}); out != "" || err != nil {
 		t.Errorf("muse: %q %v", out, err)

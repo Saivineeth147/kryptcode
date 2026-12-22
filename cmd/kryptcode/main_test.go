@@ -17,7 +17,7 @@ import (
 func TestStarterConfigParses(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "agents"), 0o700)
-	for _, a := range []string{"claude-code", "codex", "grok", "muse", "opencode", "openclaw"} {
+	for _, a := range []string{"claude-code", "codex", "copilot", "grok", "muse", "opencode", "openclaw"} {
 		os.WriteFile(filepath.Join(dir, "agents", a+".token"), []byte("tok-"+a+"\n"), 0o600)
 	}
 	p := filepath.Join(dir, "kryptcode.yaml")
