@@ -1,12 +1,19 @@
 # Muse Code, for run-plugins.sh. It runs start hooks but shows nothing they say, so the skills do the talking.
 AGENT_NAME=muse MODEL_KEY=$LAB_MODEL_KEY_OPENAI HOOK=none ECHOED=qlow=  # Muse hides anything that looks like a bearer token from its model
 
-mu_env() { clean_env HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" MUSE_NO_AUTO_UPDATE=1 TERM=dumb "$@"; }
+mu_env() {
+  local home=(HOME="$H"); [ "$LAB_OS" = windows ] && home+=(USERPROFILE="$(cygpath -w "$H")" APPDATA="$(cygpath -w "$H")\\AppData\\Roaming" LOCALAPPDATA="$(cygpath -w "$H")\\AppData\\Local")
+  clean_env "${home[@]}" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" MUSE_NO_AUTO_UPDATE=1 TERM=dumb "$@"
+}
 cli() { mu_env PATH="$BASE_PATH" muse "$@"; }
 setup() {
+  # Muse's Windows sandbox only accepts folders like those in a user's profile, and not the lab's
+  [ "$LAB_OS" != windows ] || { H="$(cygpath -m "$USERPROFILE")/lab home muse"; mkdir -p "$H"; git_config "$H"; }
   mkdir -p "$H/.config/muse"
   echo '{"schema_version":1,"provider":"meta","model":"lab-model","endpoint_transport":{"base_url":"https://model.lab.test/v1","auth":"bearer"}}' > "$H/.config/muse/settings.json"
   cp "$H/.config/muse/settings.json" "$P/muse-settings.before"
+  # on Windows Muse's sandbox has to be set up once, by an administrator
+  [ "$LAB_OS" != windows ] || { cli sandbox windows setup; info "Muse's sandbox: $(cli sandbox windows check | grep '^status=')"; }
 }
 launch() {
   local mode=$1 pre=() env=(PATH="$WITH_PATH" RUN="$RUN" KC="$KC" LAB_PATH="$LAB_PATH")
@@ -41,9 +48,14 @@ install_checks() {
   cli plugins inspect kryptcode >"$o" 2>&1; has "Muse asks before it runs the hook" "$o" "status=review_needed" "selectors=Bash(kryptcode status)"
   cli plugins approve kryptcode >"$o" 2>&1; cli plugins inspect kryptcode >>"$o" 2>&1; hasnt "after approval nothing is left to review" "$o" "review_needed"
   id=$(grep -o 'plugin:kryptcode:hook:[^	 ]*' "$o" | head -1)
-  echo '{"hook_event_name":"SessionStart","source":"startup"}' > "$P/muse-hook.json"
-  mu_env PATH="$KCBIN:$BASE_PATH" OTHER_API_KEY="$REAL_LOOKING" muse plugins hook test "$id" --fixture "$P/muse-hook.json" --json >"$o" 2>&1
-  hasnt "the start hook makes no claim: Muse hides the session from it" "$o" "is on for" "behind KryptCode" "$REAL_LOOKING"; cat "$o" >> "$P/muse-hook.txt"
+  # Muse hides the session from hooks, so the hook has to run and say nothing, whether KryptCode is there or not
+  echo '{"event":"SessionStart","stdin":{"hook_event_name":"SessionStart","source":"startup"}}' > "$P/muse-hook.json"
+  kc_up
+  for pre in "" "$KC"; do
+    mu_env PATH="$KCBIN:$BASE_PATH" OTHER_API_KEY="$REAL_LOOKING" ${pre:+"$pre" exec --agent muse --config "$LAB_CFG" --} \
+      muse plugins hook test "$id" --fixture "$(native "$P/muse-hook.json")" --json >"$o" 2>"$o.stderr"
+    same "the start hook runs and claims nothing${pre:+, behind KryptCode too}: Muse hides the session from it" "$(jq -c '.terminals[] | [.status, .exit_code, .stdout, .stderr]' "$o")" '["completed",0,"",""]' || cat "$o" "$o.stderr"
+  done; cat "$o" >> "$P/muse-hook.txt"
 }
 uninstall_checks() {
   local o="$P/muse-uninstall.txt"

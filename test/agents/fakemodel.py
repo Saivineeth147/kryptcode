@@ -71,7 +71,7 @@ def resolve(step, tool_names, shell):
             return name, {"command": cmd, "description": "lab step"}
         if name == "exec_command":
             return name, {"cmd": cmd}
-        if name == "muse__bash":
+        if name in ("muse__bash", "muse__powershell"):
             return name, {"command": cmd, "yield_time_ms": 60000}  # it moves on after 10 s otherwise
         if name in ("run_terminal_command", "Shell", "bash", "powershell"):  # Grok, Grok 2, Copilot
             return name, {"command": cmd, "description": "lab step"}
@@ -223,7 +223,7 @@ class H(BaseHTTPRequestHandler):
             last = o if isinstance(o, str) else json.dumps(o)
         steps = scenarios().get(scen, []) if scen else []
         shell = None
-        for cand in ("exec_command", "shell_command", "shell", "run_terminal_command", "Shell", "bash", "powershell", "muse__bash"):
+        for cand in ("exec_command", "shell_command", "shell", "run_terminal_command", "Shell", "bash", "powershell", "muse__bash", "muse__powershell"):
             if cand in tools:
                 shell = (cand, "openai")
                 break

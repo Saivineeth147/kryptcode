@@ -27,7 +27,7 @@ if [ "$LAB_OS" = windows ]; then
   # Git Bash keeps Windows' own spelling of some names (ProgramData, SystemRoot), so match any case
   while IFS= read -r kv; do
     case "${kv%%=*}" in
-      [Ss][Yy][Ss][Tt][Ee][Mm][Rr][Oo][Oo][Tt]|[Ww][Ii][Nn][Dd][Ii][Rr]|[Cc][Oo][Mm][Ss][Pp][Ee][Cc]|[Pp][Aa][Tt][Hh][Ee][Xx][Tt]|\
+      [Ss][Yy][Ss][Tt][Ee][Mm][Rr][Oo][Oo][Tt]|[Ss][Yy][Ss][Tt][Ee][Mm][Dd][Rr][Ii][Vv][Ee]|[Ww][Ii][Nn][Dd][Ii][Rr]|[Cc][Oo][Mm][Ss][Pp][Ee][Cc]|[Pp][Aa][Tt][Hh][Ee][Xx][Tt]|\
       [Tt][Ee][Mm][Pp]|[Tt][Mm][Pp]|[Uu][Ss][Ee][Rr][Pp][Rr][Oo][Ff][Ii][Ll][Ee]|[Aa][Pp][Pp][Dd][Aa][Tt][Aa]|\
       [Ll][Oo][Cc][Aa][Ll][Aa][Pp][Pp][Dd][Aa][Tt][Aa]|[Pp][Rr][Oo][Gg][Rr][Aa][Mm][Dd][Aa][Tt][Aa]|CURL_HOME) ENV0+=("$kv") ;;
     esac
