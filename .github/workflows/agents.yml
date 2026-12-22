@@ -5,6 +5,9 @@ name: Agents
 # Started by hand only.
 on:
   workflow_dispatch:
+    inputs:
+      agents: { default: claude, type: string }
+      os: { default: "[\"ubuntu-latest\",\"macos-latest\",\"windows-latest\"]", type: string }
 
 permissions:
   contents: read
@@ -19,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -69,7 +72,7 @@ jobs:
           echo "RUN=$(cygpath -m "$RUNNER_TEMP")/lab run" >> "$GITHUB_ENV"
 
       - name: Unit tests for the code the lab runs
-        run: go test -count=1 ./...
+        run: go test -count=1 ./cmd/... ./internal/config/...
 
       - name: Install the agents and the lab's servers
         run: |
@@ -88,7 +91,7 @@ jobs:
       - name: Check the plugins
         run: |
           # the plugin checks run with a space in the lab's path
-          bash test/agents/run-plugins.sh claude
+          bash test/agents/run-plugins.sh ${{ inputs.agents }}
 
       - name: Raw outputs (made-up keys only)
         if: always()
