@@ -17,5 +17,5 @@ Notes:
 
 - Hosts Grok needs: `api.x.ai` for API keys; `cli-chat-proxy.grok.com` and `auth.x.ai` if you sign in with an account. The starter config allows them.
 - To keep your xAI key out of Grok, give KryptCode a secret with `from_env: XAI_API_KEY`, `hosts: [api.x.ai]` and `export_as: [XAI_API_KEY]`.
-- Do not use leader mode (`--leader`, or `use_leader = true` in Grok's config; off by default). A leader that was started without KryptCode keeps its own environment.
+- `kryptcode exec` adds `--no-leader` and refuses `--leader`: in leader mode Grok works in a shared process that may have been started without KryptCode.
 - Checked with Grok Build 1.0.116 and a custom model endpoint. Signing in with an account through KryptCode has not been checked.

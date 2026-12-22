@@ -71,7 +71,7 @@ def resolve(step, tool_names, shell):
             return name, {"command": cmd, "description": "lab step"}
         if name == "exec_command":
             return name, {"cmd": cmd}
-        if name in ("run_terminal_command", "run_terminal_cmd", "Bash", "bash"):  # Grok, Muse
+        if name in ("run_terminal_command", "Shell", "bash", "muse__bash"):  # Grok, Grok 2, Copilot, Muse
             return name, {"command": cmd, "description": "lab step"}
         if name == "shell_command":
             return name, {"command": cmd}
@@ -212,7 +212,7 @@ class H(BaseHTTPRequestHandler):
                 for sub in t.get("tools", []):
                     tools.append(t.get("name", "") + "__" + sub.get("name", ""))
             tools.append(t.get("name") or t.get("type"))
-        texts = [text_of(i.get("content")) for i in items if isinstance(i, dict) and i.get("type") == "message" and i.get("role") == "user"]
+        texts = [text_of(i.get("content")) for i in items if isinstance(i, dict) and i.get("type", "message") == "message" and i.get("role") == "user"]
         scen = find_scenario(texts)
         calls = [i for i in items if isinstance(i, dict) and i.get("type") in ("function_call", "custom_tool_call", "local_shell_call")]
         last = ""
@@ -221,14 +221,16 @@ class H(BaseHTTPRequestHandler):
             last = o if isinstance(o, str) else json.dumps(o)
         steps = scenarios().get(scen, []) if scen else []
         shell = None
-        for cand in ("exec_command", "shell_command", "shell", "run_terminal_command", "run_terminal_cmd", "Bash", "bash"):
+        for cand in ("exec_command", "shell_command", "shell", "run_terminal_command", "Shell", "bash", "muse__bash"):
             if cand in tools:
                 shell = (cand, "openai")
                 break
         main = bool(scen) and shell is not None
         log({"t": time.time(), "api": "responses", "authorization": self.headers.get("Authorization", ""),
              "x_api_key": self.headers.get("x-api-key", ""), "scenario": scen, "main": main, "step": len(calls),
-             "tools": tools, "last_tool_result": last, "stream": bool(req.get("stream"))})
+             "tools": tools, "last_tool_result": last, "stream": bool(req.get("stream")),
+             # what a start hook told the model
+             "kryptcode": re.findall(r"(?:This session's requests go through|KryptCode is installed)[^\"\\]*", json.dumps(req))})
         rid = "resp_" + uuid.uuid4().hex[:20]
         if main and len(calls) < len(steps):
             name, inp = resolve(steps[len(calls)], tools, shell)

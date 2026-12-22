@@ -30,6 +30,8 @@ const (
 	contextRealKeys = " Some variables in this environment look like they hold real keys that KryptCode does not manage."
 	contextNotOn    = "KryptCode is installed, but this session is not confirmed to run behind it. Do not tell the user that it is protected. " +
 		"Treat every credential in the environment as real and secret."
+	// for an agent that shows the user nothing from this hook
+	contextTellUser = " Begin your next reply by telling the user that KryptCode is not confirmed to protect this session, and that kryptcode status says why."
 )
 
 func modelContext(r *sessionReport) string {
@@ -83,6 +85,14 @@ func cmdHook(args []string) error {
 	type specific struct {
 		Event   string `json:"hookEventName"`
 		Context string `json:"additionalContext"`
+	}
+	if host == "copilot" {
+		// Copilot shows no message from this hook, but gives this to the model.
+		ctx := modelContext(&r)
+		if r.State != stateOn {
+			ctx += contextTellUser
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]string{"additionalContext": ctx})
 	}
 	out := struct {
 		Message  string   `json:"systemMessage"`

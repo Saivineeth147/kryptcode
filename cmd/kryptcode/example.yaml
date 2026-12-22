@@ -12,6 +12,8 @@ agents:                        # `kryptcode init` writes these token files
     token_file: agents/claude-code.token
   - name: codex
     token_file: agents/codex.token
+  - name: copilot
+    token_file: agents/copilot.token
   - name: grok
     token_file: agents/grok.token
   - name: muse
@@ -43,7 +45,7 @@ secrets:
 
 rules:                         # first match wins
   - name: model-apis
-    hosts: [api.anthropic.com, api.openai.com, chatgpt.com, "*.chatgpt.com", opencode.ai, "*.opencode.ai", openrouter.ai, api.x.ai, cli-chat-proxy.grok.com]
+    hosts: [api.anthropic.com, api.openai.com, chatgpt.com, "*.chatgpt.com", opencode.ai, "*.opencode.ai", openrouter.ai, api.x.ai, cli-chat-proxy.grok.com, api.meta.ai, "*.githubcopilot.com"]
     action: allow
   - name: agent-sign-in
     hosts: [claude.ai, claude.com, platform.claude.com, auth.openai.com, auth.x.ai]
