@@ -147,7 +147,18 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 		given[f] = true
 	}
 	for _, f := range files {
-		if strings.HasSuffix(f, ".lock.yml") && given[strings.TrimSuffix(f, ".lock.yml")+".md"] {
+		md := strings.TrimSuffix(f, ".lock.yml") + ".md"
+		if !strings.HasSuffix(f, ".lock.yml") || !given[md] {
+			continue
+		}
+		// The .md is enough only when it keeps gh-aw's role check. With
+		// roles: all, what the agent can reach depends on the compiled
+		// firewall settings, so the lock is read too.
+		src, err := readWF(md)
+		if err != nil {
+			continue
+		}
+		if w, ok, err := parseAgenticMarkdown(a.rel(md), src); err == nil && ok && !w.Agentic.open() {
 			hasSource[f] = true
 		}
 	}
@@ -223,6 +234,7 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 	}
 
 	resolveWorkflowRuns(wfs)
+	dispatched := a.findDispatches(wfs)
 
 	hasAgent := false
 	for _, w := range wfs {
@@ -244,6 +256,12 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 			ctxs = append(ctxs, context{Triggers: own, SecretsAll: true})
 		}
 		ctxs = append(ctxs, callers[w.Path]...)
+		if hasEvent(w.Triggers, "workflow_dispatch") {
+			for _, d := range dispatched[w.Path] {
+				out := startOutsider
+				ctxs = append(ctxs, context{Triggers: []trigger{{Event: "workflow_dispatch", Upstream: &out, DispatchedBy: d}}, SecretsAll: true, Dispatched: d})
+			}
+		}
 		if len(ctxs) == 0 && onlyCall && len(w.Triggers) > 0 {
 			ctxs = append(ctxs, context{Triggers: w.Triggers, SecretsAll: true, Unknown: true})
 		}
@@ -330,44 +348,59 @@ func isGeneratedLock(src []byte) bool {
 // only pushes, schedules or manual runs can't be caused by an outsider. A
 // pull_request run from a fork does lead to a workflow_run with secrets.
 func resolveWorkflowRuns(wfs []*workflow) {
-	byName := map[string]*workflow{}
+	// GitHub follows every workflow with the name, so keep them all.
+	byName := map[string][]*workflow{}
 	for _, w := range wfs {
 		if w.Agentic != nil {
 			continue
 		}
+		keys := []string{w.Path, filepath.Base(w.Path)}
 		if w.Name != "" {
-			byName[w.Name] = w
+			keys = append(keys, w.Name)
 		}
-		byName[w.Path] = w
-		byName[filepath.Base(w.Path)] = w
+		seen := map[string]bool{}
+		for _, k := range keys {
+			if !seen[k] {
+				seen[k] = true
+				byName[k] = append(byName[k], w)
+			}
+		}
 	}
+	// classOf is who can start w's runs; ok is false when part of the
+	// answer is not in the repository.
 	var classOf func(w *workflow, depth int) (startClass, bool)
+	followed := func(names []string, depth int) (startClass, bool) {
+		if depth > 4 || len(names) == 0 {
+			return startOutsider, false
+		}
+		c := startTrusted
+		for _, n := range names {
+			ups := byName[n]
+			if len(ups) == 0 {
+				return startOutsider, false
+			}
+			for _, up := range ups {
+				uc, ok := classOf(up, depth+1)
+				if !ok {
+					return startOutsider, false
+				}
+				if uc == startForkPR {
+					uc = startOutsider // the follow-up run has secrets
+				}
+				if uc > c {
+					c = uc
+				}
+			}
+		}
+		return c, true
+	}
 	classOf = func(w *workflow, depth int) (startClass, bool) {
-		best, known := startTrusted, true
+		best := startTrusted
 		for _, t := range w.Triggers {
 			c := classify(t)
 			if t.Event == "workflow_run" {
-				if depth > 4 {
-					return startOutsider, false
-				}
-				c, known = startTrusted, true
-				for _, n := range t.Workflows {
-					up, ok := byName[n]
-					if !ok {
-						return startOutsider, false
-					}
-					uc, k := classOf(up, depth+1)
-					if !k {
-						return startOutsider, false
-					}
-					if uc == startForkPR {
-						uc = startOutsider // the follow-up run has secrets
-					}
-					if uc > c {
-						c = uc
-					}
-				}
-				if len(t.Workflows) == 0 {
+				var ok bool
+				if c, ok = followed(t.Workflows, depth); !ok {
 					return startOutsider, false
 				}
 			}
@@ -375,7 +408,7 @@ func resolveWorkflowRuns(wfs []*workflow) {
 				best = c
 			}
 		}
-		return best, known
+		return best, true
 	}
 	for _, w := range wfs {
 		for i := range w.Triggers {
@@ -383,22 +416,114 @@ func resolveWorkflowRuns(wfs []*workflow) {
 			if t.Event != "workflow_run" || len(t.Workflows) == 0 {
 				continue
 			}
-			var missing []string
 			for _, n := range t.Workflows {
-				if _, ok := byName[n]; !ok {
-					missing = append(missing, n)
+				if len(byName[n]) == 0 {
+					t.UpstreamMissing = append(t.UpstreamMissing, n)
 				}
 			}
-			if len(missing) > 0 {
-				t.UpstreamMissing = missing
+			if len(t.UpstreamMissing) > 0 {
 				continue
 			}
-			probe := &workflow{Triggers: []trigger{{Event: "workflow_run", Workflows: t.Workflows}}}
-			if c, ok := classOf(probe, 0); ok {
+			if c, ok := followed(t.Workflows, 0); ok {
 				t.Upstream = &c
 			}
 		}
 	}
+}
+
+var (
+	ghRunRe      = regexp.MustCompile(`\bgh\s+workflow\s+run\s+["']?([\w./ -]+?\.ya?ml|[\w-]+)["']?(\s|$)`)
+	ghRepoFlagRe = regexp.MustCompile(`(?:-R|--repo)[= ]+["']?([^\s"']+)`)
+	dispatchJSRe = regexp.MustCompile(`createWorkflowDispatch\s*\(\s*\{[^}]*workflow_id\s*:\s*['"\x60]([^'"\x60]+)['"\x60]`)
+	jsRepoRe     = regexp.MustCompile(`repo\s*:\s*['"]([^'"]+)['"]`)
+)
+
+// findDispatches finds jobs that outsiders can start and that send a
+// workflow_dispatch to a workflow in this repository (gh workflow run, or
+// createWorkflowDispatch in actions/github-script). It maps the target's
+// path to where each dispatch is sent from. One hop only.
+func (a *analyzer) findDispatches(wfs []*workflow) map[string][]string {
+	byName := map[string]*workflow{}
+	for _, w := range wfs {
+		byName[filepath.Base(w.Path)] = w
+		byName[w.Path] = w
+		if w.Name != "" {
+			byName[w.Name] = w
+		}
+	}
+	out := map[string][]string{}
+	for _, w := range wfs {
+		if w.Agentic != nil {
+			continue
+		}
+		var events []string
+		for _, t := range w.Triggers {
+			if classify(t) == startOutsider {
+				events = append(events, t.Event)
+			}
+		}
+		if len(events) == 0 {
+			continue
+		}
+		for _, j := range w.Jobs {
+			open := false
+			for _, e := range events {
+				if ok, _ := a.gateFor(j.If, nil, e); ok {
+					continue
+				}
+				if ok, _ := a.neededGate(w, j, map[string]bool{}, e); ok {
+					continue
+				}
+				open = true
+			}
+			if !open {
+				continue
+			}
+			for i := range j.Steps {
+				st := &j.Steps[i]
+				var targets []string
+				if run := stripShellComments(st.Run); run != "" {
+					for _, line := range strings.Split(run, "\n") {
+						m := ghRunRe.FindStringSubmatch(line)
+						if m == nil {
+							continue
+						}
+						if r := ghRepoFlagRe.FindStringSubmatch(line); r != nil && !sameRepo(r[1], a.repo) {
+							continue
+						}
+						targets = append(targets, strings.TrimSpace(m[1]))
+					}
+				}
+				if matchRepo(st.Uses, "actions/github-script") {
+					code := st.With["script"].Text
+					for _, m := range dispatchJSRe.FindAllStringSubmatch(code, -1) {
+						if r := jsRepoRe.FindStringSubmatch(code); r != nil && !sameRepo(r[1], a.repo) && !strings.Contains(r[1], "context.repo") {
+							continue
+						}
+						targets = append(targets, m[1])
+					}
+				}
+				for _, t := range targets {
+					if tw, ok := byName[t]; ok && tw != w {
+						out[tw.Path] = append(out[tw.Path], fmt.Sprintf("%s:%d (job %q)", w.Path, st.Line, j.ID))
+					} else if tw, ok := byName[filepath.Base(t)]; ok && tw != w {
+						out[tw.Path] = append(out[tw.Path], fmt.Sprintf("%s:%d (job %q)", w.Path, st.Line, j.ID))
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// sameRepo reports whether a --repo value names this repository: an
+// expression for the current one, or its own owner/name.
+func sameRepo(v, repo string) bool {
+	v = strings.Trim(v, `"'`)
+	if strings.Contains(v, "github.repository") || v == "$GITHUB_REPOSITORY" || v == "${GITHUB_REPOSITORY}" {
+		return true
+	}
+	return repo != "" && strings.EqualFold(v, repo)
 }
 
 // rel turns a path into a slash path relative to the root.
@@ -475,12 +600,7 @@ func dedupe(in []Finding) []Finding {
 func (a *analyzer) checkAgentic(w *workflow) {
 	a.agents++
 	ag := w.Agentic
-	open := false
-	for _, r := range ag.Roles {
-		if strings.EqualFold(r, "all") {
-			open = true
-		}
-	}
+	open := ag.open()
 	var outsiderEvents []string
 	for _, t := range w.Triggers {
 		if classify(t) == startOutsider {

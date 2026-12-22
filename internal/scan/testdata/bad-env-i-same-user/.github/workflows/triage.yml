@@ -1,0 +1,12 @@
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.EXAMPLE_KEY }}
+    steps:
+      - run: env -i HOME=$HOME PATH=$PATH claude -p "label the issue" --dangerously-skip-permissions

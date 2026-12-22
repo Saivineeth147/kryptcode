@@ -16,7 +16,7 @@ import (
 // Every fixture under testdata and exactly the findings it must give, as
 // "rule severity". Safe fixtures must give nothing at low or above.
 var fixtures = map[string][]string{
-	"bad-agentic":         {"agentic-workflow-open-roles medium"},
+	"bad-agentic":         {"agentic-workflow-open-roles medium", "outsider-starts-agent critical"},
 	"bad-anchors-matrix":  {"outsider-starts-agent high"},
 	"bad-claude-comment":  {"agent-reads-outsider-text medium"},
 	"bad-claude-open":     {"outsider-starts-agent high"},
@@ -50,16 +50,16 @@ var fixtures = map[string][]string{
 	// activation to the agent, and to detection, which runs only when
 	// the agent did. Comments from trusted users still carry thread text.
 	"gated-ghaw-lock": {"agent-reads-outsider-text high", "agent-reads-outsider-text medium"},
-	// roles: all under on: opens it; the lock beside its .md is skipped
-	// even when its first comment line is very long.
-	"bad-ghaw-roles-under-on": {"agentic-workflow-open-roles medium"},
+	// roles: all under on: opens it, so the lock beside it is read too.
+	"bad-ghaw-roles-under-on": {"agentic-workflow-open-roles medium", "outsider-starts-agent high"},
 	// A follow-up of a fork pull_request run has secrets.
 	"bad-workflow-run-fork": {"outsider-starts-agent high"},
 	// codex-action keeps the key in its proxy: anyone can start it, but
 	// it can't read the key.
 	"bad-codex-proxied": {"outsider-starts-agent low"},
-	// env -i leaves the key out; copilot-requests: write changes nothing.
-	"low-clean-env": {"outsider-starts-agent low"},
+	// env -i alone keeps nothing out; running as another user might, but
+	// the files can't show it, so it's unclear rather than lowered.
+	"unclear-other-user": {"outsider-starts-agent high unclear"},
 	// A permission lookup in the script a gate job runs.
 	"gated-script-gate": {"agent-reads-outsider-text high"},
 	// The same gate when the script isn't there to read.
@@ -71,14 +71,27 @@ var fixtures = map[string][]string{
 	"safe-workflow-run-push":        nil,
 	"safe-workflow-run-event-check": {"agent-unrestricted info"},
 	"safe-author-ids":               {"agent-unrestricted info"},
-	"safe-agentic":                  nil,
-	"safe-fork-pr":                  nil,
-	"safe-gated-author":             nil,
-	"safe-ignored":                  nil,
-	"safe-kryptcode":                nil,
-	"safe-not-agents":               nil,
-	"safe-reusable-no-caller":       nil,
-	"safe-trusted-triggers":         {"agent-unrestricted info"},
+	// Review findings F-50 to F-58: each gave less on the first version
+	// of these rules.
+	"bad-inference-mcp":          {"event-text-in-prompt high", "outsider-starts-agent critical"},
+	"bad-env-i-same-user":        {"outsider-starts-agent critical"},
+	"bad-user-fields-compared":   {"outsider-starts-agent critical"},
+	"bad-always-not-skipped":     {"outsider-starts-agent critical"},
+	"unclear-script-mentions":    {"outsider-starts-agent medium unclear"},
+	"bad-workflow-run-same-name": {"outsider-starts-agent critical"},
+	"bad-timeout-bash":           {"outsider-starts-agent critical"},
+	"gated-actor-permission":     {"agent-reads-outsider-text high"},
+	"unclear-dispatch-chain":     {"agent-unrestricted info", "outsider-starts-agent critical unclear"},
+	"safe-ghaw-lock-with-source": nil,
+	"bad-dollar-local":           {"outsider-starts-agent critical"}, // "$/" is this repository, like "./"
+	"safe-agentic":               nil,
+	"safe-fork-pr":               nil,
+	"safe-gated-author":          nil,
+	"safe-ignored":               nil,
+	"safe-kryptcode":             nil,
+	"safe-not-agents":            nil,
+	"safe-reusable-no-caller":    nil,
+	"safe-trusted-triggers":      {"agent-unrestricted info"},
 }
 
 func TestFixtures(t *testing.T) {
@@ -156,9 +169,19 @@ func TestFindingDetails(t *testing.T) {
 			t.Fatalf("event list too wide: %q", f.Why)
 		}
 	}
+	// With roles: all the compiled lock is read too, since what the agent
+	// reaches depends on it; with gh-aw's role check, the .md is enough.
 	res, _ = Repo("testdata/bad-agentic")
-	if len(res.Generated) != 1 || !strings.HasSuffix(res.Generated[0], "triage.lock.yml") {
-		t.Fatalf("generated lock file not skipped: %v", res.Generated)
+	if len(res.Generated) != 0 {
+		t.Fatalf("lock of an open workflow skipped: %v", res.Generated)
+	}
+	res, _ = Repo("testdata/bad-ghaw-roles-under-on")
+	if len(res.Generated) != 0 {
+		t.Fatalf("lock of an open workflow skipped: %v", res.Generated)
+	}
+	res, _ = Repo("testdata/safe-ghaw-lock-with-source")
+	if len(res.Generated) != 1 {
+		t.Fatalf("lock beside a gated .md, with a long first line, not skipped: %v", res.Generated)
 	}
 }
 

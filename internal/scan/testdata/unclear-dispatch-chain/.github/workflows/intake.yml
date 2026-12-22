@@ -1,0 +1,12 @@
+on:
+  issues:
+    types: [opened]
+permissions:
+  actions: write
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run labels.yml -f issue=${{ github.event.issue.number }}
+        env:
+          GH_TOKEN: ${{ github.token }}

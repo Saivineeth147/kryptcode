@@ -32,7 +32,7 @@ var maintainerTypes = map[string]bool{
 }
 
 func classify(t trigger) startClass {
-	if t.Event == "workflow_run" && t.Upstream != nil {
+	if t.Upstream != nil {
 		return *t.Upstream
 	}
 	switch t.Event {
@@ -96,6 +96,10 @@ type context struct {
 	SecretsAll bool              // every repository secret is available
 	Secrets    map[string]string // secrets passed by name (reusable workflows) -> what the caller passed
 	Unknown    bool              // workflow_call with no caller in this repo
+	// Dispatched is set for the context of a run another workflow sends
+	// with workflow_dispatch; its findings are unclear, since the inputs
+	// and whether the dispatch happens depend on that workflow at run time.
+	Dispatched string
 }
 
 type agentStep struct {
@@ -128,7 +132,7 @@ var (
 		"thehanimo/pr-title-checker",
 	}
 	permStopRe    = regexp.MustCompile(`\bexit\b|grep\s+-\w*q`) // a failing grep stops a bash step
-	permAPIRe     = regexp.MustCompile(`collaborators/[^\s/]+/permission|/members/|teams/[^\s]+/memberships/`)
+	permAPIRe     = regexp.MustCompile(`collaborators/(?:\$\{\{[^}]*\}\}|\$\{?[\w]+\}?|[^\s/]+)/permission|/members/|teams/(?:\$\{\{[^}]*\}\}|[^\s/])+/memberships/`)
 	githubEnvRe   = regexp.MustCompile(`GITHUB_ENV|GITHUB_PATH`)
 	prCheckoutRe  = regexp.MustCompile(`(?i)gh\s+pr\s+checkout|git\s+fetch\s+[^\n]*pull/|refs/pull/`)
 	headRefExprRe = regexp.MustCompile(`(?i)pull_request\.head\.(sha|ref)|github\.head_ref|workflow_run\.head_(sha|branch)|refs/pull/|head\.repo\.full_name`)
@@ -247,12 +251,28 @@ func substInputs(m, with map[string]value) map[string]value {
 	return out
 }
 
+// toolInputs turns on tools for actions that otherwise only call a
+// model: an MCP server gives the model tools backed by its token.
+func toolInputs(with map[string]value) bool {
+	for k, v := range with {
+		lk, lv := strings.ToLower(k), strings.ToLower(strings.TrimSpace(v.Text))
+		if !strings.Contains(lk, "mcp") && !strings.Contains(lk, "tool") {
+			continue
+		}
+		if lv == "" || lv == "false" || lv == "'false'" || lv == `"false"` || lv == "0" || lv == "none" || lv == "[]" {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 func findAgents(steps []step) []agentStep {
 	var out []agentStep
 	for i := range steps {
 		s := &steps[i]
 		if act := findAgentAction(s.Uses); act != nil {
-			as := agentStep{Index: i, Step: s, Name: act.Name, Family: act.Family, Tools: act.Tools, Action: act, Inputs: s.With, Line: s.Line}
+			as := agentStep{Index: i, Step: s, Name: act.Name, Family: act.Family, Tools: act.Tools || toolInputs(s.With), Action: act, Inputs: s.With, Line: s.Line}
 			as.Writable = !readOnlyRe.MatchString(s.With["sandbox"].Text+" "+s.With["permission-profile"].Text+" "+s.With["claude_args"].Text+" "+s.With["codex-args"].Text) || s.With["safety-strategy"].Text == "read-only"
 			if s.With["safety-strategy"].Text == "read-only" {
 				as.Writable = false
@@ -295,7 +315,7 @@ type reach struct {
 	Proxied []string
 }
 
-var excludeEnvRe = regexp.MustCompile(`--exclude-env[= ]+["']?([A-Za-z0-9_,\s]+?)["']?(?:\s+--|\s*\\?\n|$)`)
+var excludeEnvRe = regexp.MustCompile(`--exclude-env[= ]+["']?([A-Za-z0-9_,]+)`)
 
 func contains(list []string, s string) bool {
 	for _, x := range list {
@@ -343,7 +363,8 @@ func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx
 	proxied := map[string]bool{}
 	if ag.Action != nil && ag.Action.Repo == "openai/codex-action" {
 		st := strings.ToLower(strings.TrimSpace(ag.Inputs["safety-strategy"].Text))
-		if (st == "" || st == "drop-sudo" || st == "unprivileged-user") && !strings.Contains(strings.ToLower(j.RunsOn), "windows") {
+		ro := strings.ToLower(j.RunsOn)
+		if (st == "" || st == "drop-sudo" || st == "unprivileged-user") && ro != "" && !strings.Contains(ro, "windows") && !strings.Contains(ro, "${{") {
 			for k := range ag.Inputs {
 				if strings.Contains(k, "api-key") || k == "openai-api-key" {
 					proxied[k] = true
@@ -364,9 +385,6 @@ func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx
 	var proxNames []string
 	for _, m := range []map[string]value{wf.Env, j.Env, ag.Step.Env} {
 		for k, v := range m {
-			if ag.CLI != nil && ag.CLI.CleanEnv && !strings.Contains(ag.CLI.Prefix, k+"=") {
-				continue // env -i: only variables on the command line reach it
-			}
 			if excluded[k] {
 				n, _ := secretNames(v.Text)
 				proxNames = append(proxNames, n...)
@@ -437,7 +455,7 @@ func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx
 	r.Secrets = uniq(names)
 	// A model call with no tools can't read anything: the action uses
 	// the key and token itself, so they count as proxied.
-	if ag.Action != nil && !ag.Action.Tools {
+	if ag.Action != nil && !ag.Tools {
 		proxNames = append(proxNames, r.Secrets...)
 		r.Secrets, r.AllSecrets, r.CredFiles = nil, false, nil
 	}
@@ -449,10 +467,10 @@ func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx
 	// Agent actions take the workflow token by default (codex-action
 	// doesn't pass it on), and a checkout that keeps its credentials
 	// leaves it in .git/config.
-	if ag.Action != nil && ag.Action.Repo != "openai/codex-action" && ag.Action.Tools || checkoutPersists {
+	if ag.Action != nil && ag.Action.Repo != "openai/codex-action" && ag.Tools || checkoutPersists {
 		r.Token = "GITHUB_TOKEN"
 	}
-	if ag.Action != nil && !ag.Action.Tools {
+	if ag.Action != nil && !ag.Tools {
 		r.Token = "" // the action uses the token itself; the model can't
 	}
 	if r.Token != "" {
@@ -617,7 +635,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 				isGate = true
 			}
 		}
-		if s.Run != "" && permAPIRe.MatchString(s.Run) && permStopRe.MatchString(s.Run) {
+		if run := stripShellComments(s.Run); run != "" && permAPIRe.MatchString(run) && permStopRe.MatchString(run) {
 			isGate = true
 		}
 		if isGate {
@@ -736,7 +754,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 				fmt.Sprintf("whether it runs depends on what job %q outputs, which the scan cannot work out", dependsOn),
 			}
 			why = appendUnsafe(why, unsafe, inj)
-			un := append([]string{fmt.Sprintf("whether it runs depends on what job %q outputs", dependsOn)}, a.unresolved(wf, j, s, ctx)...)
+			un := append([]string{fmt.Sprintf("whether it runs depends on what job %q outputs", dependsOn)}, a.unresolvedFor(wf, j, s, ctx, ag)...)
 			add(Finding{Rule: RuleOutsiderStart, Severity: Medium, where: loc, Title: fmt.Sprintf("Outsiders may reach %s, depending on what job %q outputs, and it can reach %s", ag.Name, dependsOn, short(r.list())), Why: why, Reaches: r.list(), Fix: "Check who triggered the run in the job that decides (an author_association or actor check in its if:), or in this job's own if:. " + keepKeysOff, Certainty: CertaintyUnclear, Unresolved: un, Kryptcode: r.Kryptcode})
 			reported = true
 		}
@@ -763,7 +781,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			}
 			why = appendUnsafe(why, unsafe, inj)
 			f := Finding{Rule: RuleOutsiderStart, Severity: sev, where: loc, Title: title, Why: why, Reaches: r.list(), Fix: fixOutsider(ag, opened != "", outsiderEvents), Kryptcode: r.Kryptcode}
-			if un := a.unresolved(wf, j, s, ctx); len(un) > 0 {
+			if un := a.unresolvedFor(wf, j, s, ctx, ag); len(un) > 0 {
 				f.Certainty, f.Unresolved = CertaintyUnclear, un
 			}
 			add(f)
@@ -983,11 +1001,6 @@ var regardlessRe = regexp.MustCompile(`(?i)\b(always|failure|cancelled)\s*\(`)
 // needs was skipped or failed.
 func runsRegardless(cond string) bool { return regardlessRe.MatchString(cond) }
 
-// stillNeedsRe finds "needs.X.result != 'skipped'" and "needs.X.result ==
-// 'success'", which keep a job from running when X was skipped, even
-// next to always().
-var stillNeedsRe = regexp.MustCompile(`(?i)needs\s*\.\s*([\w-]+)\s*\.\s*result\s*(!=\s*'skipped'|==\s*'success')`)
-
 var varsRe = regexp.MustCompile(`(?i)\bvars\s*\.\s*([A-Za-z0-9_]+)`)
 
 // unresolved lists what in front of job j the files can't settle: an
@@ -1008,7 +1021,7 @@ func (a *analyzer) unresolved(wf *workflow, j *job, s *step, ctx context) []stri
 		if w == nil || depth > 8 {
 			return
 		}
-		for _, n := range requiredNeeds(jj) {
+		for n := range requiredNeeds(jj) {
 			if seen[n] {
 				continue
 			}
@@ -1054,6 +1067,19 @@ func (a *analyzer) unresolved(wf *workflow, j *job, s *step, ctx context) []stri
 	return uniq(out)
 }
 
+// unresolvedFor adds what about the agent step itself the files can't
+// settle.
+func (a *analyzer) unresolvedFor(wf *workflow, j *job, s *step, ctx context, ag agentStep) []string {
+	out := a.unresolved(wf, j, s, ctx)
+	if ctx.Dispatched != "" {
+		out = append(out, "it is started by a dispatch from "+ctx.Dispatched+", which outsiders can trigger; whether that dispatch is sent, and with what inputs, is decided at run time")
+	}
+	if ag.CLI != nil && ag.CLI.OtherUser {
+		out = append(out, "the agent runs as another user; whether that user can still read the job's secrets (through sudo, the parent process or the runner's files) isn't in the files")
+	}
+	return out
+}
+
 // splitAll breaks a condition into its && and || terms.
 func splitAll(cond string) []string {
 	c := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(cond), "${{"), "}}")
@@ -1066,22 +1092,67 @@ func splitAll(cond string) []string {
 	return out
 }
 
-// requiredNeeds lists the needed jobs whose skip also skips j.
-func requiredNeeds(j *job) []string {
+// resultTestRe finds tests on a needed job's result.
+var resultTestRe = regexp.MustCompile(`(?i)needs\s*\.\s*([\w-]+)\s*\.\s*result\s*(==|!=)\s*'(\w+)'`)
+
+// tie says how a job depends on a needed job: it runs only if the needed
+// job passed, or only if it wasn't skipped (so it still runs when the
+// needed job failed).
+type tie int
+
+const (
+	tiePassed tie = iota + 1
+	tieNotSkipped
+)
+
+// requiredNeeds lists the needed jobs that j can't run without. With no
+// always(), failure() or cancelled(), a needed job that fails or is
+// skipped skips j. With one of those, only a result test on every ||
+// branch ties j: == 'success', or != 'failure' and != 'skipped' together,
+// tie it fully; != 'skipped' alone ties it only to a skip.
+func requiredNeeds(j *job) map[string]tie {
+	out := map[string]tie{}
 	if !runsRegardless(j.If) {
-		return j.Needs
-	}
-	// With always(), only an explicit result test on every || branch
-	// keeps the job tied to a needed job.
-	var out []string
-	for _, br := range splitTop(stripParens(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(j.If), "${{"), "}}")), "||") {
-		ms := stillNeedsRe.FindAllStringSubmatch(br, -1)
-		if len(ms) == 0 {
-			return nil
+		for _, n := range j.Needs {
+			out[n] = tiePassed
 		}
-		if out == nil {
-			for _, m := range ms {
-				out = append(out, m[1])
+		return out
+	}
+	first := true
+	for _, br := range splitTop(stripParens(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(j.If), "${{"), "}}")), "||") {
+		cur := map[string]tie{}
+		notSkipped, notFailed := map[string]bool{}, map[string]bool{}
+		for _, m := range resultTestRe.FindAllStringSubmatch(br, -1) {
+			name, op, val := m[1], m[2], strings.ToLower(m[3])
+			switch {
+			case op == "==" && val == "success":
+				cur[name] = tiePassed
+			case op == "!=" && val == "skipped":
+				notSkipped[name] = true
+			case op == "!=" && val == "failure":
+				notFailed[name] = true
+			}
+		}
+		for n := range notSkipped {
+			if cur[n] == 0 {
+				if notFailed[n] {
+					cur[n] = tiePassed
+				} else {
+					cur[n] = tieNotSkipped
+				}
+			}
+		}
+		if first {
+			out, first = cur, false
+			continue
+		}
+		for n, t := range out {
+			c, ok := cur[n]
+			switch {
+			case !ok:
+				delete(out, n)
+			case c > t:
+				out[n] = c // the weaker tie wins
 			}
 		}
 	}
@@ -1096,7 +1167,7 @@ func (a *analyzer) neededGate(wf *workflow, j *job, seen map[string]bool, event 
 	if wf == nil {
 		return false, ""
 	}
-	for _, n := range requiredNeeds(j) {
+	for n, t := range requiredNeeds(j) {
 		if seen[n] {
 			continue
 		}
@@ -1105,15 +1176,19 @@ func (a *analyzer) neededGate(wf *workflow, j *job, seen map[string]bool, event 
 			if dep.ID != n {
 				continue
 			}
+			// A gate in dep's own if: skips it, which ties of both kinds
+			// follow. A step that stops dep by failing only holds when j
+			// needs dep to pass.
 			if ok, why := a.gateFor(dep.If, nil, event); ok {
 				return true, why + " in job " + strconv.Quote(dep.ID)
 			}
-			if a.checksPermission(dep, false) {
+			if t == tiePassed && a.checksPermission(dep, false) {
 				return true, "permission check in job " + strconv.Quote(dep.ID)
 			}
 			if strings.Contains(strings.ReplaceAll(j.If, " ", ""), "needs."+dep.ID+".outputs") && a.checksPermission(dep, true) {
 				return true, "permission check in job " + strconv.Quote(dep.ID)
 			}
+			// dep is skipped when what it needs fails or is skipped.
 			if ok, why := a.neededGate(wf, dep, seen, event); ok {
 				return true, why
 			}
@@ -1124,7 +1199,11 @@ func (a *analyzer) neededGate(wf *workflow, j *job, seen map[string]bool, event 
 
 var (
 	// scriptPermRe finds a permission lookup in JavaScript or Python.
-	scriptPermRe = regexp.MustCompile(`getCollaboratorPermissionLevel|checkCollaborator|collaborators/[^\s/]*/permission|/permission\b|getMembershipForUserInOrg|checkMembershipForUser|teams/[^\s]+/memberships/`)
+	scriptPermRe = regexp.MustCompile(`\b(getCollaboratorPermissionLevel|checkCollaborator|getMembershipForUserInOrg|checkMembershipForUser|getMembershipForUser)\s*\(|(request|fetch|get|api|gh\s+api)\b[^\n]*collaborators/[^\s'"]+/permission`)
+	// scriptStopRe is how a gate script acts on what it found.
+	scriptStopRe   = regexp.MustCompile(`setFailed\s*\(|process\.exit\s*\(|setOutput\s*\(|sys\.exit\s*\(|\bexit\s+[1-9]|GITHUB_OUTPUT|throw\b|raise\b`)
+	lineCommentRe  = regexp.MustCompile(`(?m)^\s*(//|#).*$|\s//[^'"\n]*$`)
+	blockCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/`)
 	// scriptFileRe finds a repository script run by a step.
 	scriptFileRe = regexp.MustCompile(`(?:^|\s)(?:node|python3?|bash|sh|tsx|ts-node|deno run|bun)\s+(?:[\w-]+\s+)*?\.?/?((?:\.github|scripts|tools)/[\w./-]+\.(?:js|mjs|cjs|ts|py|sh))`)
 	requireRe    = regexp.MustCompile(`require\(\s*['"]\$\{\{\s*github\.workspace\s*\}\}/([^'"]+)['"]\s*\)|require\(\s*['"]\./([^'"]+)['"]\s*\)`)
@@ -1137,10 +1216,10 @@ var (
 func (a *analyzer) checksPermission(j *job, outputs bool) bool {
 	for i := range j.Steps {
 		s := &j.Steps[i]
-		if s.Run != "" && permAPIRe.MatchString(s.Run) && (outputs || permStopRe.MatchString(s.Run)) {
+		if run := stripShellComments(s.Run); run != "" && permAPIRe.MatchString(run) && (outputs || permStopRe.MatchString(run)) {
 			return true
 		}
-		if roles, ok := s.Env["GH_AW_REQUIRED_ROLES"]; ok && outputs && !listHas(strings.ToLower(roles.Text), "all") && strings.TrimSpace(roles.Text) != "" {
+		if roles, ok := s.Env["GH_AW_REQUIRED_ROLES"]; ok && outputs && matchRepo(s.Uses, "actions/github-script") && !listHas(strings.ToLower(roles.Text), "all") && strings.TrimSpace(roles.Text) != "" && !strings.Contains(roles.Text, "${{") {
 			return true
 		}
 		if outputs {
@@ -1155,6 +1234,22 @@ func (a *analyzer) checksPermission(j *job, outputs bool) bool {
 		}
 	}
 	return false
+}
+
+var shellCommentRe = regexp.MustCompile(`(?m)(^|\s)#.*$`)
+
+// stripShellComments drops # comments so that a link or a note in one
+// doesn't read as a check.
+func stripShellComments(run string) string {
+	return strings.TrimSpace(shellCommentRe.ReplaceAllString(run, "$1"))
+}
+
+// permCode reports whether code, comments aside, calls a permission
+// lookup and acts on a result (fails, exits or writes an output).
+func permCode(code string) bool {
+	c := blockCommentRe.ReplaceAllString(code, "")
+	c = lineCommentRe.ReplaceAllString(c, "")
+	return scriptPermRe.MatchString(c) && scriptStopRe.MatchString(c)
 }
 
 type scriptVerdict int
@@ -1184,7 +1279,7 @@ func (a *analyzer) scriptChecks(s *step) scriptVerdict {
 		return scriptNone
 	}
 	for _, c := range code {
-		if scriptPermRe.MatchString(c) {
+		if permCode(c) {
 			return scriptYes
 		}
 	}
@@ -1199,7 +1294,7 @@ func (a *analyzer) scriptChecks(s *step) scriptVerdict {
 			unknown = true
 			continue
 		}
-		if scriptPermRe.Match(b) {
+		if permCode(string(b)) {
 			return scriptYes
 		}
 	}
@@ -1236,6 +1331,9 @@ func prHeadCheckout(steps []step) bool {
 }
 
 func eventLabel(t trigger) string {
+	if t.DispatchedBy != "" {
+		return "a workflow_dispatch sent by " + t.DispatchedBy
+	}
 	if len(t.Types) == 0 {
 		return t.Event
 	}

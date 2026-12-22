@@ -92,6 +92,9 @@ type trigger struct {
 	Upstream *startClass
 	// UpstreamMissing names followed workflows not found here.
 	UpstreamMissing []string
+	// DispatchedBy, for a workflow_dispatch that a job outsiders can
+	// start sends, names that job's place.
+	DispatchedBy string
 }
 
 type step struct {
@@ -331,7 +334,7 @@ func parseSteps(n *yaml.Node) []step {
 		s := step{
 			ID:   text(get(sn, "id")),
 			Name: text(get(sn, "name")),
-			Uses: text(get(sn, "uses")),
+			Uses: localUses(text(get(sn, "uses"))),
 			If:   text(get(sn, "if")),
 			With: strMap(get(sn, "with")),
 			Env:  strMap(get(sn, "env")),
@@ -344,6 +347,16 @@ func parseSteps(n *yaml.Node) []step {
 		out = append(out, s)
 	}
 	return out
+}
+
+// localUses writes a same-repository reference with "$/" (this
+// repository at the run's commit) the way "./" is written, so both are
+// followed alike.
+func localUses(u string) string {
+	if strings.HasPrefix(u, "$/") {
+		return "./" + strings.TrimPrefix(u, "$/")
+	}
+	return u
 }
 
 func runsOnText(n *yaml.Node) (string, bool) {
@@ -408,7 +421,7 @@ func parseWorkflow(path string, src []byte) (*workflow, error) {
 			Env:   strMap(get(jn, "env")),
 			Perms: parsePerms(get(jn, "permissions")),
 			Steps: parseSteps(get(jn, "steps")),
-			Uses:  text(get(jn, "uses")),
+			Uses:  localUses(text(get(jn, "uses"))),
 			With:  strMap(get(jn, "with")),
 			Line:  kv[0].Line,
 		}
@@ -445,6 +458,16 @@ func parseAction(src []byte) ([]step, error) {
 		return nil, nil
 	}
 	return parseSteps(get(runs, "steps")), nil
+}
+
+// open reports whether roles: all lets anyone start the workflow.
+func (a *agenticFrontmatter) open() bool {
+	for _, r := range a.Roles {
+		if strings.EqualFold(r, "all") {
+			return true
+		}
+	}
+	return false
 }
 
 // agenticOnlyKeys are settings under on: in GitHub Agentic Workflows
