@@ -81,6 +81,14 @@ Then continue with the [quick start](/docs/quickstart).
 
 ## Other ways to install
 
+### With Scoop
+
+On Windows, with [Scoop](https://scoop.sh):
+
+```powershell
+scoop install https://kryptcode.com/scoop/kryptcode.json
+```
+
 ### By hand
 
 Each [release](https://github.com/Saivineeth147/kryptcode/releases) has an archive for every system, a signed checksum file, a list of contents (SBOM) and build provenance. Download the one for your system, check it against `checksums.txt`, and put `kryptcode` in a folder on your `PATH`.

@@ -10,7 +10,7 @@ Run it in a checkout of that tag's version, on Linux or macOS with Node, `curl`,
 
 | Route | People type | Where it is published | Needs |
 |---|---|---|---|
-| Homebrew | `brew install saivineeth147/tap/kryptcode` | a public repository `homebrew-tap` | nothing new |
+| Homebrew | `brew tap saivineeth147/kryptcode https://github.com/Saivineeth147/kryptcode`, then `brew install saivineeth147/kryptcode/kryptcode` | `Formula/` in this repository, on `main` | nothing new |
 | npm | `npm install -g kryptcode` | npmjs.com, 7 packages | an npm account and the free npm organization `kryptcode` |
 | winget | `winget install KryptCode.KryptCode` | a pull request to `microsoft/winget-pkgs` | Microsoft's contributor agreement, then their review |
 | Scoop | `scoop install https://kryptcode.com/scoop/kryptcode.json` | our own site | a site deploy |
@@ -20,14 +20,23 @@ The GitHub name `kryptcode` belongs to someone else. Never write `kryptcode/tap`
 
 ## Homebrew
 
-Create the public repository `homebrew-tap` with `dist/packages/homebrew/Formula/kryptcode.rb` in a folder `Formula`. For later releases, replace the file.
+This repository is its own tap: `Formula/kryptcode.rb` on `main` is all Homebrew needs. The address in `brew tap` is required, because without one Homebrew looks for a repository named `homebrew-kryptcode`.
 
-It is a formula and not a cask because macOS blocks unsigned programs from casks, and because casks do not cover Linux. The full name (`saivineeth147/tap/kryptcode`) matters: Homebrew 6 and later trust a formula from someone's own tap only when it is named in full.
+With each release, after it is published:
+
+```sh
+node scripts/packages.mjs v0.4.1
+cp dist/packages/homebrew/Formula/kryptcode.rb Formula/
+```
+
+Commit that to `main`. `brew update` then sees the new version, so a formula that lags behind means nobody gets the update.
+
+It is a formula and not a cask because macOS blocks unsigned programs from casks, and because casks do not cover Linux. The full name (`saivineeth147/kryptcode/kryptcode`) matters: Homebrew 6 and later trust a formula from someone's own tap only when it is named in full.
 
 Homebrew's own list (`brew install kryptcode`) takes a project its author submits from 225 stars, 90 forks or 90 watchers, and a repository at least 30 days old.
 
-- Update: `brew upgrade kryptcode`
-- Uninstall: `brew uninstall kryptcode`
+- Update: `brew update`, then `brew upgrade kryptcode`
+- Uninstall: `brew uninstall kryptcode`, then `brew untap saivineeth147/kryptcode`
 
 ## npm
 
@@ -48,6 +57,8 @@ Afterwards, change the install lines in `sdk/typescript/README.md`, which says t
 - Uninstall: `npm uninstall -g kryptcode`
 
 ## winget
+
+Not sent yet: it needs a fork of Microsoft's repository. The files are ready.
 
 On a Windows PC, `winget validate dist\packages\winget\manifests\k\KryptCode\KryptCode\VERSION`, then `winget settings --enable LocalManifestFiles` as administrator and `winget install --manifest` with the same folder. If both work, add the `manifests/k/KryptCode/KryptCode/VERSION` folder to a fork of `microsoft/winget-pkgs` and open a pull request. A bot asks the first-time author to accept Microsoft's contributor agreement. Microsoft tests the package and a moderator approves it.
 
