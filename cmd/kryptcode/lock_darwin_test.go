@@ -147,6 +147,7 @@ open -g ./K.app; sleep 3`},
 		{"spotlight", `mdfind -count kind:folder | grep -qv '^0$' && echo DONE > "$OUT"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			l := newLockLab(t)
 			run := func(cmd *exec.Cmd, home string) (string, bool) {
 				out := filepath.Join(l.home, "out")
@@ -167,7 +168,10 @@ open -g ./K.app; sleep 3`},
 			if !done {
 				t.Logf("does not work here without the lock either:\n%s", log)
 			}
-			log, done = run(l.locked("sh", "-c", c.script), l.home)
+			log, done = run(l.locked("sh", "-c", "touch started\n"+c.script), l.home)
+			if !fileExists(filepath.Join(l.proj, "started")) {
+				t.Fatalf("did not start:\n%s", log)
+			}
 			if done {
 				t.Errorf("worked inside the lock:\n%s", log)
 			}
