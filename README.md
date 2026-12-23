@@ -36,14 +36,28 @@ KryptCode sits between your agents and the internet. Agents only ever hold place
 
 ## Quick start
 
-About five minutes. You need Go 1.21 or newer (the go command fetches Go 1.27.5, the minimum KryptCode builds with, if yours is older) and a GitHub token to try it with.
+About five minutes. You need a GitHub token to try it with.
+
+macOS and Linux:
 
 ```sh
-go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
+curl -fsSL https://kryptcode.com/install.sh | sh
+```
 
+Windows, in PowerShell:
+
+```powershell
+irm https://kryptcode.com/install.ps1 | iex
+```
+
+The installer checks the download, then offers to run `kryptcode init`. Other ways, such as `go install` and Docker, are on the [install page](https://kryptcode.com/docs/install).
+
+```sh
 kryptcode init                      # local CA, agent tokens, starter config in ~/.kryptcode
 GITHUB_TOKEN=ghp_... kryptcode run  # the real secret lives only in KryptCode's environment
 ```
+
+In PowerShell, that second line is `$env:GITHUB_TOKEN = 'ghp_...'; kryptcode run`.
 
 In another terminal, check the setup, then see the swap happen:
 
