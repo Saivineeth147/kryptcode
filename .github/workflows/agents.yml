@@ -36,6 +36,14 @@ jobs:
             '(deny file-ioctl (ioctl-command 2147578994))' '(deny file-ioctl (ioctl-command TIOCSTI))' '(deny file-ioctl (ioctl-command (_IOW "t" 114 1)))' \
             '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))' '(deny process-exec*)' '(allow ipc-posix-shm)' '(allow iokit-get-properties)' \
             '(allow signal process-info* (target same-sandbox))' '(deny network-outbound (remote tcp "localhost:99"))' '(allow file-map-executable)' '(allow pseudo-tty)' '(deny file-mount)' '(deny job-creation)' '(allow file-test-existence)'; do try "$r"; done
+      - name: Which rule counts
+        if: always()
+        run: |
+          d=$(mktemp -d /private/tmp/r.XXXX); mkdir $d/s; echo secret > $d/s/f
+          t() { printf '%-90s ' "$1"; /usr/bin/sandbox-exec -D D=$d/s -p "(version 1)(deny default)(allow process-exec* process-fork sysctl-read mach-lookup)(allow file-read*)$1" /bin/cat $d/s/f 2>&1 | head -1; }
+          t '(deny file* (subpath (param "D")))'
+          t '(deny file-read* (subpath (param "D")))'
+          t '(deny file-read-data (subpath (param "D")))(allow file-read*)'
       - name: Lock tests
         if: always()
         run: KRYPTCODE_TEST_LOCK=require go test -count=1 -v -run 'Lock' ./cmd/kryptcode ./internal/lock
