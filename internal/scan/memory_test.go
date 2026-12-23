@@ -4,6 +4,7 @@
 package scan
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -69,7 +70,7 @@ func TestMemoryMatchesRepo(t *testing.T) {
 				G []string
 				P []string
 			}{got.Findings, got.Agents, got.Notes, got.Generated, got.Files})
-			if string(w) != string(g) {
+			if !bytes.Equal(w, g) {
 				t.Errorf("Memory differs from Repo\nrepo:   %s\nmemory: %s", w, g)
 			}
 		})

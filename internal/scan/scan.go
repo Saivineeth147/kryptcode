@@ -488,7 +488,7 @@ func (a *analyzer) stepDispatches(st *step) ([]dispatchTarget, int) {
 	for _, b := range blobs {
 		for _, line := range strings.Split(b, "\n") {
 			if m := ghRunRe.FindStringSubmatch(line); m != nil {
-				if r := ghRepoFlagRe.FindStringSubmatch(line); r == nil || a.maybeSameRepo(r[1]) {
+				if r := ghRepoFlagRe.FindStringSubmatch(line); len(r) == 0 || a.maybeSameRepo(r[1]) {
 					out = append(out, dispatchTarget{Event: "workflow_dispatch", Workflow: readable(m[1])})
 				} else {
 					other++

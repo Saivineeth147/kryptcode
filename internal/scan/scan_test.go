@@ -636,7 +636,7 @@ func TestRepoNameDecidesGuard(t *testing.T) {
 	if len(same.Findings) != 1 || same.Findings[0].Unclear() || same.Findings[0].Severity != High {
 		t.Fatalf("in its own repository it is a plain high finding: %+v", same.Findings)
 	}
-	mem, err := MemoryWith(map[string][]byte{".github/workflows/copied.yml": mustRead(t, filepath.Join(dir, ".github/workflows/copied.yml"))}, Options{Repo: "someone/another-tool"})
+	mem, err := MemoryWith(map[string][]byte{".github/workflows/copied.yml": mustRead(t, filepath.Join(dir, ".github", "workflows", "copied.yml"))}, Options{Repo: "someone/another-tool"})
 	if err != nil {
 		t.Fatal(err)
 	}

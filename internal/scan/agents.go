@@ -160,7 +160,7 @@ func findCLICalls(script string) []cliCall {
 	return out
 }
 
-var entityRe = regexp.MustCompile(`&[A-Za-z]+;|&#[0-9]+;`)
+var entityRe = regexp.MustCompile(`&[A-Za-z]+;|&#\d+;`)
 
 // shellSegments splits a shell line into simple commands at &&, ||, ;,
 // |, &, (, ), {, }, $( and backticks, but never inside quotes, so text
@@ -293,9 +293,7 @@ func callsInLine(line string, lineNo int) []cliCall {
 	var out []cliCall
 	for _, seg := range shellSegments(line) {
 		if inner, ok := shellDashC(seg); ok {
-			for _, c := range callsInLine(inner, lineNo) {
-				out = append(out, c)
-			}
+			out = append(out, callsInLine(inner, lineNo)...)
 			continue
 		}
 		if c, ok := callInSegment(seg); ok {

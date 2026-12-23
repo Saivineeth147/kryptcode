@@ -69,7 +69,7 @@ func permTest(x string, vars []string) (ok, deny bool) {
 	t = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(t, "if "), "elif "))
 	neg := strings.HasPrefix(t, "!")
 	t = strings.TrimSpace(strings.TrimPrefix(t, "!"))
-	if !(permAPIRe.MatchString(t) || refsVar(t, vars)) {
+	if !permAPIRe.MatchString(t) && !refsVar(t, vars) {
 		return false, false
 	}
 	switch {
