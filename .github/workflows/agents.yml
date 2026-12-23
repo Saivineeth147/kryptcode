@@ -17,8 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
-        part: [kill-allow, kill-deny, kill-wait, term, left, remote]
+        os: [macos-latest, macos-15-intel]
+        part: [base, answer, locked, left, remote]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     steps:

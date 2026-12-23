@@ -114,6 +114,13 @@ echo "Allow, right password";     answer Allow "$PW" lab-ask
 echo "again: it asks again after Allow"; answer Deny "" lab-ask
 echo "Allow, wrong password three times"; ( sleep 2; for i in 1 2 3; do echo "  pressed: $(click Allow wrong)"; sleep 2; done; windows; shot wrong; click Deny "" ) & one lab-ask; wait; echo "  prompts left: $(windows)"
 
+sec 'two keys that must ask, in one start'
+$S add-generic-password -s lab-ask-b -a acct -T "" -w "$KEY-b"
+sed -e "s/^rules:/  - {name: gl, from_keychain: {service: lab-ask-b, account: acct}, hosts: [\"127.0.0.1:18081\"]}\\
+rules:/" e2e/k.yaml > e2e/two.yaml
+( sleep 2; echo "Allow: $(click Allow "$PW")"; sleep 1; echo "Allow: $(click Allow "$PW")" ) & ./kryptcode check --read-keys --config e2e/two.yaml | grep -A3 Secrets; echo "exit ${PIPESTATUS[0]}"; wait
+echo "Deny on the first:"; ( sleep 2; echo "Deny: $(click Deny "")" ) & ./kryptcode check --read-keys --config e2e/two.yaml; echo "exit $?"; wait; echo "prompts left: $(windows)"
+
 sec 'the gateway with a real prompt'
 rm -f e2e/seen; python3 e2e/srv.py & SRV=$!; for i in $(seq 1 60); do nc -z 127.0.0.1 18080 && break; sleep 0.5; done
 ( sleep 2; echo "pressed Allow: $(click Allow "$PW")" ) & CL=$!
@@ -144,8 +151,10 @@ echo "next read:"; LAB_WAIT=15s one lab-ask & sleep 3; state "during it"; shot "
 echo "Allow: $(click Allow "$PW")"; sleep 2; state "after Allow"
 [ "$1" = left ] && { echo "Allow again: $(click Allow "$PW")"; sleep 2; state "after the second Allow"; echo "first security printed the key: $(grep -c "$KEY" e2e/first)"; }
 sleep 9; state "end of it"
-echo "one more read:"; LAB_WAIT=12s one lab-ask & sleep 2; echo "Allow: $(click Allow "$PW")"; sleep 11
-echo "after ending SecurityAgent:"; sudo killall SecurityAgent; sleep 2; LAB_WAIT=12s one lab-ask & sleep 2; echo "Allow: $(click Allow "$PW")"; sleep 9
+$S add-generic-password -s lab-short -a acct -w "$KEY" & A=$!; sleep 5; kill -0 $A 2>/dev/null && { echo "adding an item hangs too"; kill -KILL $A; } || echo "adding an item works"
+echo "a plain item:"; LAB_WAIT=6s one lab-short
+sudo killall -9 securityd; sleep 3; echo "after restarting securityd:"; limit 5 $S unlock-keychain -p "$PW" "$KC"; echo "unlock exit $?"
+LAB_WAIT=12s one lab-ask & sleep 2; echo "Allow: $(click Allow "$PW")"; sleep 9
 ;;
 locked)
 $S add-generic-password -s lab-ask -a acct -T "" -w "$KEY"
