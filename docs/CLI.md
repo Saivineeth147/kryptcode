@@ -185,8 +185,8 @@ kryptcode exec --agent NAME [--config PATH] [--lock [--lock-allow-port PORT]...]
 |---|---|---|
 | `--agent` | none (required) | Agent name from the config, as for `env`. |
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
-| `--lock` | off | Linux only. The operating system keeps the agent behind KryptCode: see [The lock](#the-lock). |
-| `--lock-allow-port` | none | With `--lock`, a port on this machine's `localhost` that the agent may also reach, for example a local database. Can be repeated. |
+| `--lock` | off | Linux and macOS. The operating system keeps the agent behind KryptCode: see [The lock](#the-lock). |
+| `--lock-allow-port` | none | With `--lock`, a port on this machine's `localhost` that the agent may also reach, for example a local database. On macOS the agent may also listen on it. Can be repeated. |
 
 Runs COMMAND with the current environment plus the variables in [Agent environment](#agent-environment). Before that it removes KryptCode's own credentials: every variable named by a secret's `from_env`, an agent's `token_env` or an OAuth connection's `client_secret_env`, and every other variable whose value contains a real secret, as `run` would read it (from `from_env` variables, `from_file` files and `value:`), an OAuth client secret, or another agent's token. So a second copy such as `GH_TOKEN` next to `GITHUB_TOKEN` does not reach the agent. It also removes proxy settings some tools read instead of `HTTPS_PROXY` (`npm_config_proxy`, `npm_config_https_proxy`, `npm_config_http_proxy`, `npm_config_noproxy`, `YARN_PROXY`, `YARN_HTTPS_PROXY`, `YARN_HTTP_PROXY`, `GLOBAL_AGENT_*_PROXY`, `SOCKS_PROXY`, `SOCKS5_PROXY`, `PIP_PROXY`, `CARGO_HTTP_PROXY`, `BUNDLE_HTTP_PROXY`, `BUNDLE_HTTPS_PROXY`, `GIT_PROXY_COMMAND`, any case). Each variable it removes for these reasons is named on stderr, never its value. Stdin, stdout and stderr are the terminal's. Ctrl-C goes to the agent, not to `exec`; SIGTERM and SIGHUP sent to `exec` are passed on to the agent.
 
@@ -206,11 +206,16 @@ Without `--lock`, a program that ignores the proxy settings goes around KryptCod
 
 - have no network but KryptCode. There is no route for TCP, UDP or DNS, and nothing else on this machine's `localhost` is reachable except a port named with `--lock-allow-port`;
 - see an empty folder in place of KryptCode's files. Only `ca.pem` and `ca-bundle.pem` are left in it, read-only;
-- cannot see, signal or trace processes outside, `kryptcode run` among them;
-- get an empty `/run` and their own `/tmp`, `/var/tmp` and `/dev`, so they cannot ask programs outside (Docker, the desktop session, tmux) to act for them. Unix sockets elsewhere that exist when the agent starts are covered too;
-- end when the agent ends. Nothing it left in the background goes on.
+- cannot signal or trace processes outside, `kryptcode run` among them, or read their memory;
+- cannot ask programs outside, such as Docker, tmux or the desktop, to act for them.
 
 If any part of the lock cannot be put in place, `exec` says why, exits 1, and does not start the agent. It never falls back to running without the lock. When it is on, `exec` says so on stderr, `kryptcode status` inside reports it, and `KRYPTCODE_LOCK=1` is set.
+
+On Windows, `exec --lock` refuses.
+
+#### On Linux
+
+The agent gets an empty `/run` and its own `/tmp`, `/var/tmp` and `/dev`, and does not see processes outside at all. Unix sockets elsewhere that exist when it starts are covered too. When the agent ends, everything it started ends, also what it left in the background.
 
 It needs Linux 5.12 or later on amd64 or arm64, an ordinary user (not root), and user namespaces. Ubuntu 23.10 and later allows those only to programs with an AppArmor profile: see [Hardening](HARDENING.md#ubuntu). Most containers do not allow them at all.
 
@@ -221,6 +226,24 @@ What works differently inside:
 - `sudo`, other setuid programs, snap apps and 32-bit programs do not work.
 - These files are read-only if they exist: the `kryptcode` program, and files that run by themselves later (`.bashrc`, `.profile`, `.zshrc` and their relatives, `.gitconfig`, and `.ssh`, `fish`, `git`, `systemd`, `autostart` and `environment.d` settings).
 - The agent's own sandbox keeps working inside: checked with bubblewrap, as Claude Code's uses it, and with Codex.
+
+#### On macOS
+
+It uses the sandbox that is part of macOS, through `/usr/bin/sandbox-exec`. Checked on macOS 15 and 26. Before the agent starts, `exec` tries from inside the sandbox whether it holds, and refuses if it does not. The gateway must listen on `127.0.0.1`, `::1` or `localhost`, and the user must not be root.
+
+macOS shows the environment and the command line of every program to all other programs of the same user, and no sandbox rule stops that. So KryptCode wipes the real keys from its own, and `exec --lock` refuses to start while another program shows one, and names that program. Set the variables with your keys only in the terminal window that runs `kryptcode run`, not in `.zshrc`.
+
+What works differently inside:
+
+- The agent cannot listen on a port, or reach one on `localhost`, unless you name it with `--lock-allow-port`.
+- Unix sockets do not work, so neither do the ssh agent, Docker and tools that talk to a background process of their own that way.
+- The keychain, `open`, AppleScript, the clipboard, Spotlight, `launchctl`, `ps`, `sudo` and other setuid programs do not work. An agent that keeps its sign-in in the keychain, as Claude Code does, needs a key through KryptCode instead.
+- The agent's own sandbox does not work, because macOS does not allow one inside another. In Codex, set `sandbox_mode = "danger-full-access"` for such sessions: the lock is then what holds it.
+- Programs that leave certificate checks to macOS, for example `gh` and other Go programs, cannot make HTTPS connections.
+- These are read-only: the `kryptcode` program, the shell and git files named above, and in `~/Library` the `LaunchAgents`, `Services` and similar folders and the settings (`Preferences/*.plist`).
+- What the agent leaves in the background goes on after it ends, but stays in the lock.
+
+#### Private files
 
 Files that KryptCode must keep private have to be in the config's folder or in `home`: secrets read with `from_file`, token files and the audit log. If one is elsewhere, is reached through a symbolic link that the agent could change, or has a second hard link, `exec --lock` refuses and says which. What the lock does not cover is in the [threat model](THREAT_MODEL.md#the-lock).
 
@@ -426,5 +449,5 @@ Read because the config names them (see [CONFIG.md](CONFIG.md)):
 | `KRYPTCODE_CONFIG` | The config file, only when it is not `~/.kryptcode/kryptcode.yaml`, so that `kryptcode status` finds the right CA |
 | `CURL_HOME` | Windows only: `DIR/curl`, a curl config that names `DIR/ca-bundle.pem` and checks revocation only where it can. Windows curl ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE`. Inside `exec`, curl reads this config instead of your own `.curlrc`. |
 | `KRYPTCODE_AGENT` | the agent name |
-| `KRYPTCODE_LOCK` | `1`, only with `exec --lock`. The proxy address is then `127.0.0.1` with the port of `LISTEN`. |
+| `KRYPTCODE_LOCK` | `1`, only with `exec --lock`. On Linux, the proxy address is then `127.0.0.1` with the port of `LISTEN`. |
 | each name in a secret's or OAuth connection's `export_as` | that secret's placeholder |
