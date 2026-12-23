@@ -54,6 +54,7 @@ type profile struct {
 	shown    []string // files in a hidden folder that can be read
 	readOnly []string
 	pins     []string // folders that cannot be renamed
+	settings string   // the folder of all programs' settings
 	tty      string
 	gateway  int
 	ports    []int
@@ -101,6 +102,9 @@ func makeProfile(o *Options, cwd string) (*profile, error) {
 		}
 	}
 	p.protect(home, cwd)
+	if p.settings, err = realName(filepath.Join(home, "Library/Preferences")); err != nil {
+		return nil, err
+	}
 	for fd := range uintptr(3) {
 		if name, err := fdName(fd); err == nil && strings.HasPrefix(name, "/dev/tty") {
 			p.tty = name
@@ -205,6 +209,8 @@ func (p *profile) args() []string {
 	for _, d := range p.readOnly {
 		rule("(deny file-write* file-link (subpath %s))", path("READONLY", d))
 	}
+	// Settings can name programs to run, Terminal's for example.
+	rule("(deny file-write* file-link (require-all (subpath %s) (regex #\"[.]plist[^/]*$\")))", path("SETTINGS", p.settings))
 	for _, d := range p.pins {
 		rule("(deny file-write-unlink file-clone (literal %s))", path("PIN", d))
 	}

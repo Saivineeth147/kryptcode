@@ -50,7 +50,7 @@ func cmdRefusals(args []string) error {
 		return fmt.Errorf("usage: kryptcode refusals [--agent NAME] [--limit N] [--json]")
 	}
 	logPath, err := config.AuditLogPath(*path, os.Getenv)
-	if errors.Is(err, os.ErrNotExist) {
+	if configGone(err) {
 		return noConfig(scan.Clean(*path))
 	}
 	if err != nil {
