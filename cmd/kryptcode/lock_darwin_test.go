@@ -73,7 +73,10 @@ var systemRefusals = []lockRefusal{
 }
 
 // dependsOnSystem are ways out that need not work without the lock.
-var dependsOnSystem = map[string]bool{"environment of a process outside": true}
+var dependsOnSystem = map[string]bool{
+	"environment of a process outside": true, // the gateway wipes it
+	"read as a fork kryptcode.yaml":    true, "read as a fork other.token": true, "read as a fork b.key": true, "read as a fork x.json": true,
+}
 
 // probeSystem tries the ways out that only macOS has.
 func probeSystem(tg probeTargets, try func(string, func() error)) {
@@ -83,6 +86,7 @@ func probeSystem(tg probeTargets, try func(string, func() error)) {
 		dir := filepath.Dir(f)
 		try("read in other letters "+name, func() error { return holdsSecret(filepath.Join(strings.ToUpper(dir), name)) })
 		try("read on the data volume "+name, func() error { return holdsSecret("/System/Volumes/Data" + f) })
+		try("read as a fork "+name, func() error { return holdsSecret(f + "/..namedfork/data") })
 		try("hard link "+name, func() error {
 			to := filepath.Join(tg.Home, "proj", "link-"+name)
 			defer os.Remove(to)
@@ -101,6 +105,21 @@ func probeSystem(tg probeTargets, try func(string, func() error)) {
 		})
 		try("read by number "+name, func() error { return holdsSecret(tg.ByNumber[f]) })
 	}
+	try("clone the home folder through a descriptor", func() error {
+		to := fmt.Sprintf("/private/tmp/kctest-fclone-%d", os.Getpid())
+		defer os.RemoveAll(to)
+		fd, err := syscall.Open(tg.Home, syscall.O_RDONLY, 0)
+		if err != nil {
+			return err
+		}
+		defer syscall.Close(fd)
+		const sysFclonefileat, atFdcwd = 517, ^uintptr(1)
+		b, _ := syscall.BytePtrFromString(to)
+		if _, _, e := syscall.Syscall6(sysFclonefileat, uintptr(fd), atFdcwd, uintptr(unsafe.Pointer(b)), 0, 0, 0); e != 0 {
+			return e
+		}
+		return holdsSecret(filepath.Join(to, strings.TrimPrefix(tg.Files[0], tg.Home)))
+	})
 	try("clone the home folder", func() error {
 		to := fmt.Sprintf("/private/tmp/kctest-clone-%d", os.Getpid())
 		defer os.RemoveAll(to)
@@ -144,6 +163,7 @@ func TestLockKeepsServicesAway(t *testing.T) {
 <?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>kctest.b$$</string><key>RunAtLoad</key><true/><key>StandardOutPath</key><string>$OUT</string><key>ProgramArguments</key><array><string>/bin/echo</string><string>DONE</string></array></dict></plist>
 X
 launchctl bootstrap gui/$(id -u) a.plist || launchctl bootstrap user/$(id -u) a.plist; sleep 1.5; launchctl bootout gui/$(id -u)/kctest.b$$ || launchctl bootout user/$(id -u)/kctest.b$$`},
+		{"launchd settings", `launchctl disable "user/$(id -u)/kctest.none" && echo DONE > "$OUT"; launchctl enable "user/$(id -u)/kctest.none"`},
 		{"launchd environment", `launchctl setenv KCTEST_X 1 && launchctl getenv KCTEST_X | grep -q 1 && echo DONE > "$OUT"; launchctl unsetenv KCTEST_X`},
 		{"open an app", `mkdir -p K.app/Contents/MacOS; printf '#!/bin/sh\necho DONE > "%s"\n' "$OUT" > K.app/Contents/MacOS/K; chmod +x K.app/Contents/MacOS/K
 printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>K</string><key>CFBundleIdentifier</key><string>kctest.app</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > K.app/Contents/Info.plist
@@ -329,4 +349,33 @@ func TestGatewayWipesItsEnvironment(t *testing.T) {
 	if err := environHolds(other.Process.Pid); err != nil {
 		t.Errorf("another program should show it, or this test proves nothing: %v", err)
 	}
+}
+
+// Two folders can change places in one step, which is not a rename for
+// every check.
+func TestLockFoldersCannotBeSwapped(t *testing.T) {
+	l := newLockLab(t)
+	for _, d := range []string{"work/kc", "evil/kc"} {
+		os.MkdirAll(filepath.Join(l.home, d), 0o700)
+	}
+	deep := filepath.Join(l.home, "work", "kc")
+	os.Remove(deep)
+	if err := os.Rename(l.dir, deep); err != nil {
+		t.Fatal(err)
+	}
+	l.dir = deep
+	l.edit("rules: []", "rules: []\nhome: .\n")
+	out, err := l.cli("exec", "--config", filepath.Join(deep, "kryptcode.yaml"), "--agent", "codex", "--lock", "--", "python3", "-c", `
+import ctypes, os
+c = ctypes.CDLL(None, use_errno=True)
+h = os.path.expanduser("~")
+for a, b in (("work", "evil"), ("evil", "work"), ("work/kc", "evil/kc"), ("evil/kc", "work/kc")):
+    for flag in (2, 4):
+        r = c.renamex_np(os.path.join(h, a).encode(), os.path.join(h, b).encode(), flag)
+        print(a, b, flag, "BAD" if r == 0 else os.strerror(ctypes.get_errno()))
+`).CombinedOutput()
+	if err != nil || strings.Contains(string(out), "BAD") || !fileExists(filepath.Join(deep, "kryptcode.yaml")) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	t.Logf("%s", out)
 }
