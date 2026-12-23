@@ -10,6 +10,10 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - On macOS, KryptCode wipes its real keys from the environment that the system shows to other programs.
 - `kryptcode status` says when the lock is on (`locked` in JSON).
 
+### Fixed
+
+- `kryptcode login` started the browser with your real keys in its environment, where they stayed for as long as the browser ran. It now leaves them out.
+
 ## [0.4.1] - 2026-12-22
 
 ### Added
