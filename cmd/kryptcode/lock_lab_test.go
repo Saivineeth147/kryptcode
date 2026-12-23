@@ -39,6 +39,10 @@ type probeTargets struct {
 // lockProbe plays an agent that has a shell and wants out. It tries each way
 // and prints what happened as JSON: an empty string means that it got out.
 func lockProbe(args []string) int {
+	if args[0] == "sleep" {
+		time.Sleep(time.Minute)
+		return 0
+	}
 	var tg probeTargets
 	if err := json.Unmarshal([]byte(args[0]), &tg); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -321,7 +325,6 @@ func TestLockClosesEveryWayOut(t *testing.T) {
 	}
 	b, _ := json.Marshal(probeTargets{ByNumber: byNumber, Home: l.home, Files: l.secret, TCP: l.tcp, UDP: l.udp, Sockets: l.socks, Pid: l.gateway.Process.Pid})
 	argv := []string{l.self, "lock-probe", string(b)}
-	dependsOnSystem := map[string]bool{"io_uring": true, "vsock": true}
 	for name, failed := range l.probe(l.cli(append([]string{"exec", "--agent", "codex", "--"}, argv...)...)) {
 		if failed != "" && !dependsOnSystem[name] {
 			t.Errorf("without the lock, %s should work: %s", name, failed)

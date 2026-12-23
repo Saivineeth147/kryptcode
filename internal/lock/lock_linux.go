@@ -35,6 +35,9 @@ import (
 // The new network namespace has no way out at all. This process, outside,
 // takes the connections made to the listener and joins each to the gateway.
 
+// WipeEnv does nothing: only macOS needs it.
+func WipeEnv(func(name string) bool) {}
+
 // OwnLoopback says whether the agent gets a loopback network of its own.
 const OwnLoopback = true
 

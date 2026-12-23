@@ -11,6 +11,9 @@ import (
 	"runtime"
 )
 
+// WipeEnv does nothing: only macOS needs it.
+func WipeEnv(func(name string) bool) {}
+
 // OwnLoopback says whether the agent gets a loopback network of its own.
 const OwnLoopback = false
 

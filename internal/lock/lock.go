@@ -29,6 +29,11 @@ type Options struct {
 	// in a folder that is hidden, or New fails.
 	Private []string
 
+	// Reveals names the secret of KryptCode's that a text gives away, such as
+	// a variable of another program (NAME=value), or returns "". It is asked
+	// where the system shows such texts even inside the lock: on macOS.
+	Reveals func(text string) string
+
 	Gateway    string // host:port where the gateway listens
 	LocalPorts []int  // ports on this machine's localhost the agent may also reach
 }

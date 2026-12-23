@@ -558,6 +558,7 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
+	lock.WipeEnv(credentialVars(c))
 	caDir := filepath.Dir(*path)
 	authority, created, err := ca.LoadOrCreate(caDir)
 	if err != nil {
@@ -814,7 +815,7 @@ func childEnv(c *config.Config, set map[string]string, agent string, environ []s
 func cmdExec(args []string) error {
 	fs, path := flags("exec")
 	agent := fs.String("agent", "", "agent name from the config")
-	locked := fs.Bool("lock", false, "let the agent reach the network only through KryptCode and hide KryptCode's files from it (Linux)")
+	locked := fs.Bool("lock", false, "let the agent reach the network only through KryptCode and hide KryptCode's files from it (Linux, macOS)")
 	ports := portList{}
 	fs.Var(&ports, "lock-allow-port", "with --lock, a `PORT` on this machine's localhost that the agent may also reach (can be repeated)")
 	if err := parse(fs, args); err != nil {
@@ -841,6 +842,7 @@ func cmdExec(args []string) error {
 			return err
 		}
 		ask = knowsLocked(c)
+		lock.WipeEnv(credentialVars(c))
 	}
 	child, drop := childEnv(c, env, *agent, os.Environ(), os.Getenv)
 	rest, note, err := ownProcess(rest, child, ask)
@@ -886,7 +888,7 @@ func cmdExec(args []string) error {
 		return err
 	}
 	if *locked {
-		fmt.Fprintln(os.Stderr, "kryptcode: lock on: the agent reaches the network only through KryptCode, and cannot see KryptCode's files or other processes")
+		fmt.Fprintln(os.Stderr, "kryptcode: lock on: the agent reaches the network only through KryptCode, and cannot see KryptCode's files")
 	}
 	done := make(chan struct{})
 	defer close(done)

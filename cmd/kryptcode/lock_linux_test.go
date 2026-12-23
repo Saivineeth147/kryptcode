@@ -58,6 +58,9 @@ func labHome(t *testing.T) string {
 
 func abstractSockets() []string { return []string{"@kctest-" + strconv.Itoa(os.Getpid())} }
 
+// dependsOnSystem are ways out that need not work without the lock.
+var dependsOnSystem = map[string]bool{"io_uring": true, "vsock": true}
+
 // probeSystem tries the ways out that only Linux has.
 func probeSystem(tg probeTargets, try func(string, func() error)) {
 	for _, f := range tg.Files {

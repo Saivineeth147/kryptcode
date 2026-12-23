@@ -53,7 +53,27 @@ var systemRefusals = []lockRefusal{
 		port, _, _ = strings.Cut(port, "\n")
 		l.edit("listen: 127.0.0.1:"+port, "allow_non_loopback_listen: true\nlisten: 192.0.2.1:"+port)
 	}, "on this machine's loopback address"},
+	{"another program shows a secret", func(t *testing.T, l *lockLab, _ *exec.Cmd) {
+		other := exec.Command(l.self, "lock-probe", "sleep")
+		other.Env = []string{"REAL_A=" + probeSecret}
+		if err := other.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { other.Process.Kill(); other.Wait() })
+		time.Sleep(200 * time.Millisecond)
+	}, "has REAL_A in its environment"},
+	{"another program shows the secret of a file", func(t *testing.T, l *lockLab, _ *exec.Cmd) {
+		other := exec.Command(l.self, "lock-probe", "sleep", "--key", probeSecret)
+		if err := other.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { other.Process.Kill(); other.Wait() })
+		time.Sleep(200 * time.Millisecond)
+	}, "in its command line"},
 }
+
+// dependsOnSystem are ways out that need not work without the lock.
+var dependsOnSystem = map[string]bool{"environment of a process outside": true}
 
 // probeSystem tries the ways out that only macOS has.
 func probeSystem(tg probeTargets, try func(string, func() error)) {

@@ -171,7 +171,6 @@ func (p *profile) args() []string {
 	rule("(allow process-exec* process-fork)")
 	rule("(allow signal process-info* (target same-sandbox))")
 	rule("(allow sysctl-read)")
-	rule("(deny sysctl-read (sysctl-name-prefix \"kern.procargs\"))") // environments of other processes
 	rule("(allow ipc-posix-sem ipc-posix-shm)")
 	rule("(allow user-preference-read iokit-get-properties)")
 	for _, s := range machServices {
@@ -255,16 +254,4 @@ func fdName(fd uintptr) (string, error) {
 	}
 	name, _, _ := bytes.Cut(buf[:], []byte{0})
 	return string(name), nil
-}
-
-const sysSysctl = 202
-
-func syscallSysctl(mib []int32, buf []byte) error {
-	n := uintptr(len(buf))
-	_, _, e := syscall.Syscall6(sysSysctl, uintptr(unsafe.Pointer(&mib[0])), uintptr(len(mib)), //nolint:gosec // as sysctl(3) wants it
-		uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)), 0, 0) //nolint:gosec // same
-	if e != 0 {
-		return e
-	}
-	return nil
 }
