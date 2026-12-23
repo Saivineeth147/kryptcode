@@ -30,7 +30,7 @@ jobs:
           for p in / /docs/install /docs/quickstart /docs/uninstall /check /research /contact /index.md; do
             echo "$(curl -s -o page -w '%{http_code}' "$RAW$p") $p"
           done
-          curl -fsS "$RAW/" -o home.html; curl -fsS "$RAW/docs/install" -o install.html
+          curl -fsS "$RAW/" -o home.html; curl -fsS "$RAW/docs/install.md" -o install.html
           grep -qF 'curl -fsSL https://kryptcode.com/install.sh | sh' home.html
           grep -qF 'irm https://kryptcode.com/install.ps1 | iex' home.html
           grep -qF 'kryptcode.com/scoop/kryptcode.json' install.html
