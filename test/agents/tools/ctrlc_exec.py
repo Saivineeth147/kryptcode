@@ -56,7 +56,7 @@ while b"CHILD_READY" not in buf and time.time() - t0 < 10:
     read(0.2)
 try:
     cpid = int(buf.split(b"CHILD_READY ")[1].split()[0])
-    if os.environ.get("LAB_LOCK"):
+    if os.environ.get("LAB_LOCK") and os.path.exists("/proc"):  # on macOS the numbers are the same inside
         cpid = outside(cpid)
     if os.path.exists("/proc/%d/status" % cpid):
         st = open("/proc/%d/status" % cpid).read()

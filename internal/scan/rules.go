@@ -1722,15 +1722,15 @@ func catchSwallows(code string) bool {
 	c := blockCommentRe.ReplaceAllString(code, "")
 	c = lineCommentRe.ReplaceAllString(c, "")
 	for _, loc := range jsCatchRe.FindAllStringIndex(c, -1) {
-		left, right := byte('{'), byte('}')
+		opening, closing := byte('{'), byte('}')
 		if c[loc[1]-1] == '(' {
-			left, right = '(', ')'
+			opening, closing = '(', ')'
 		}
 		depth, end := 1, len(c)
 		for i := loc[1]; i < len(c); i++ {
-			if c[i] == left {
+			if c[i] == opening {
 				depth++
-			} else if c[i] == right {
+			} else if c[i] == closing {
 				depth--
 				if depth == 0 {
 					end = i
