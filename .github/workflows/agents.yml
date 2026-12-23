@@ -3,6 +3,11 @@ name: Agents
 # secrets. Started by hand. No secrets; the token is read-only.
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        type: choice
+        options: [tests, agents, intel]
+        default: tests
 
 permissions:
   contents: read
@@ -13,11 +18,12 @@ concurrency:
 
 jobs:
   tests:
+    if: inputs.what != 'agents'
     name: lock tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: ${{ fromJSON(inputs.what == 'intel' && '["macos-15-intel"]' || '["macos-15","macos-26"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -41,6 +47,7 @@ jobs:
         run: KRYPTCODE_TEST_LOCK=require go test -count=1 -v -run 'Lock' ./cmd/kryptcode ./internal/lock
 
   agents:
+    if: inputs.what == 'agents'
     name: real agents (${{ matrix.os }}, lock ${{ matrix.lock }})
     strategy:
       fail-fast: false
