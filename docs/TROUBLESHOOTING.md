@@ -36,9 +36,15 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 
 ## Requests are refused
 
+To see which rule decided, ask about the same request. Nothing is sent:
+
+```sh
+kryptcode why --agent codex --method DELETE https://api.github.com/repos/me/app
+```
+
 | `reason` | Why | Fix |
 |---|---|---|
-| `host_not_allowed` (on connect) or `policy` | No rule allows this host, path or method for this agent (default deny), or a deny rule matched. | `kryptcode check` shows the rules. Add an allow rule. |
+| `host_not_allowed` (on connect) or `policy` | No rule allows this host, path or method for this agent (default deny), or a deny rule matched. | `kryptcode why` names the rule, and `kryptcode check` shows them all. Add an allow rule. |
 | `needs_approval`, `not_approved` | An `ask` rule matched and nobody answered `y` in the terminal running `kryptcode run`, or the wait ran out. | Answer in that terminal, or raise `--approval-timeout`. |
 | `mcp_tool_denied` | The MCP tool policy does not allow this tool for this agent. | See [MCP.md](MCP.md). |
 | `placeholder_not_allowed_here` | An OAuth placeholder was sent somewhere other than the whole `Authorization` credential. | Send it as `Authorization: Bearer kcp_oauth_NAME`. |
@@ -57,6 +63,23 @@ The server answers 401 and the audit line has `unbound_placeholders` instead of 
 - The placeholder must be in an allowed part of the request (`in`, by default the auth headers) and, if set, one of its `headers`.
 
 `kryptcode check` shows each secret's bindings. `kryptcode doctor` shows which hosts get the real value. If the gateway has no value for a secret, set its `from_env` variable in the shell that runs `kryptcode run` and restart.
+
+## Keys from the keychain or 1Password
+
+`kryptcode run` and `kryptcode check` read these. When one cannot be read, they say why and stop. After a store fails in a way that would repeat (locked, signed out, no answer), its other secrets are not tried.
+
+| What you see | Why | Fix |
+|---|---|---|
+| `the keychain has no such item` | No generic password item has exactly this service and account. | Compare with `security find-generic-password -s SERVICE -a ACCOUNT` (without `-g` or `-w` it does not print the key). |
+| `the keychain is locked and macOS cannot ask here` | Usually SSH or a background job. | `security unlock-keychain`, or start KryptCode from a terminal on the Mac's own screen. |
+| `security did not answer within 1m0s`, `op did not answer within 1m0s` | A prompt was waiting for someone. | Start it again and answer the prompt. |
+| `the keychain exists only on macOS` | `from_keychain` on Linux or Windows. | Use `from_1password`, `from_env` or `from_file` there. |
+| `op, is not in ... or ...` | `op` is not installed, or is in another place. KryptCode does not search `PATH`. | Install it, or set `op_path`. |
+| `every user of this machine can change ...` | The tool, or a folder it is in, is writable by everyone. | Fix the permissions (`chmod o-w`), or install `op` elsewhere. |
+| `1Password's op says: ...` | What `op` reported. | If it is about signing in: unlock the 1Password app and turn on its command line integration, or run `op signin`. If it names an item or field, copy the secret reference from the 1Password app. |
+| `the value there has more than one line` | The item holds a note or a private key, not a single key. | Put the key alone in its own field. |
+| The API says the key is wrong, and `check` warns about 128 characters | macOS cut the key when it was typed at `security`'s prompt. | Add it again in the Keychain Access app. |
+| The API says the key is wrong after you changed it in the store | Keys are read once, at start. | Restart `kryptcode run`. |
 
 ## OAuth
 

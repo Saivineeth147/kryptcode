@@ -15,6 +15,7 @@ kryptcode COMMAND [FLAGS] [ARGS]
 | [`env`](#env) | Print shell exports for an agent |
 | [`exec`](#exec) | Run an agent with KryptCode set up |
 | [`status`](#status) | Say whether this session runs behind KryptCode |
+| [`why`](#why) | Say which rule allows, asks about or blocks a request |
 | [`refusals`](#refusals) | List recently refused requests from the audit log |
 | [`login`](#login) | Sign in to an OAuth connection in your browser |
 | [`logout`](#logout) | Forget an OAuth sign-in |
@@ -51,7 +52,7 @@ A missing `--agent` and a wrong number of arguments return 1, not 2.
 
 Only `run` and `check` read keys from the macOS keychain and 1Password (`from_keychain`, `from_1password`), so only they can make either of those ask you to approve. They say on stderr which secret they are about to read, and wait up to 60 seconds for each.
 
-`env`, `exec` and `doctor` run where the agent runs. They read placeholders and agent tokens, but not secret values or OAuth client credentials, so those variables do not need to be set there. Secrets written as `value:` in the config are still read.
+`env`, `exec`, `doctor` and `why` run where the agent runs. They read placeholders and agent tokens, but not secret values or OAuth client credentials, so those variables do not need to be set there. Secrets written as `value:` in the config are still read.
 
 `init` and `ca` only use the config's folder. `scan` uses no config.
 
@@ -225,6 +226,47 @@ It sends one request through the proxy that its own environment names, and accep
 It also warns about variables that look like real credentials, by name and never by value, and about settings that let some traffic around the gateway (`NO_PROXY` hosts, a different `ALL_PROXY`, tool proxy settings). The credential check goes by common key formats and names, so it can miss one or name one that is harmless.
 
 `on` means that programs using the proxy settings go through KryptCode. It does not make KryptCode a sandbox: see the [threat model](THREAT_MODEL.md). The exit code is 0 for `on` with no warnings, otherwise 1.
+
+## why
+
+Say which rule allows, asks about or blocks a request, before an agent sends it or after one was refused.
+
+```
+kryptcode why --agent NAME [--method METHOD] [--tool NAME | --graphql TEXT] [--json] [--config PATH] URL
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--agent` | `$KRYPTCODE_AGENT` | The agent that sends the request. Required when `require_agent_auth` is on. |
+| `--method` | `GET`, or `POST` with `--tool` or `--graphql` | HTTP method, in upper case as the gateway wants it. |
+| `--tool` | none | An MCP tool to call. URL is then the MCP server's URL, or its `name` in the config. |
+| `--graphql` | none | A GraphQL document to send to an endpoint under `graphql:`. |
+| `--json` | `false` | Print the answer as JSON. |
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+
+URL without `https://` in front is taken as https. Flags may also come after it.
+
+The answer starts with `ALLOWED`, `ASKS FIRST` or `REFUSED`, with the `reason` an agent would get. Then come the rule that decided, with its position in the config, earlier rules for the same host that did not match and what was different (agent, method or path), and, unless the request is refused, where each secret's placeholder would be swapped or why it would not be.
+
+```
+$ kryptcode why --agent codex --method DELETE https://api.github.com/repos/me/app
+REFUSED: DELETE https://api.github.com as agent codex (policy)
+  Rule 3 "github-no-delete": deny DELETE to api.github.com.
+```
+
+- The request goes through the same code as in the gateway, with the network cut off. Nothing is sent, nobody is asked for approval, and nothing is written to the audit log.
+- It reads the config file. A gateway that is already running uses the config it started with, and an approval answered with `a` (always) holds only in that gateway.
+- It looks at the agent, method, URL, and the tool or GraphQL document you give. Headers and other bodies can still get a request refused, for example a `X-HTTP-Method-Override` header or, with `unbound_placeholder: deny`, a placeholder in the wrong place.
+- For OAuth connections it says where the token would go, not whether you are signed in. `kryptcode doctor` checks that.
+- It never prints a key. It does not repeat the path or query you typed, and it refuses a request that holds the real value of a secret it can see (`from_env` in this shell, `from_file`, `value`). It does not read the keychain or 1Password.
+
+The exit code is 0 for any answer, and 1 if the question could not be answered. For scripts, use `decision` in the JSON.
+
+```sh
+kryptcode why --agent codex https://api.github.com/user
+kryptcode why --agent claude-code --tool notion-create-pages notion
+kryptcode why --agent codex --json https://example.com | jq -r .decision
+```
 
 ## refusals
 

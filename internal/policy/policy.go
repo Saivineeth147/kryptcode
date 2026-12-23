@@ -77,6 +77,7 @@ type Request struct {
 type Decision struct {
 	Action Action
 	Rule   string // rule name, or "default"
+	Index  int    // the rule's position in its list, from 1; 0 for the default
 }
 
 func (r *Rule) matchHost(host string, port int) bool {
@@ -188,10 +189,45 @@ func (p *Policy) Decide(req Request) Decision {
 	for i := range p.Rules {
 		r := &p.Rules[i]
 		if r.matchAgent(req.Agent) && r.matchHost(req.Host, req.Port) && r.matchMethod(req.Method) && r.matchPath(req.Path, loose) {
-			return Decision{Action: r.Action, Rule: r.Name}
+			return Decision{Action: r.Action, Rule: r.Name, Index: i + 1}
 		}
 	}
 	return Decision{Action: p.Default, Rule: "default"}
+}
+
+// Miss is a rule that names a request's host but does not match the request.
+type Miss struct {
+	Index   int      // the rule's position, from 1
+	Because []string // what differs: "agent", "method", "path"
+}
+
+// Misses lists the rules before the one that decided (all of them, if the
+// default did) that name the request's host and were passed over, using the
+// same matching as Decide.
+func (p *Policy) Misses(req Request, decided int) []Miss {
+	loose := Loosen(req.Path)
+	var out []Miss
+	for i := range p.Rules {
+		if i+1 == decided {
+			break
+		}
+		r := &p.Rules[i]
+		if len(r.Hosts) == 0 || !r.matchHost(req.Host, req.Port) {
+			continue
+		}
+		m := Miss{Index: i + 1}
+		if !r.matchAgent(req.Agent) {
+			m.Because = append(m.Because, "agent")
+		}
+		if !r.matchMethod(req.Method) {
+			m.Because = append(m.Because, "method")
+		}
+		if !r.matchPath(req.Path, loose) {
+			m.Because = append(m.Because, "path")
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // HostReachable reports whether any request to host:port could be allowed

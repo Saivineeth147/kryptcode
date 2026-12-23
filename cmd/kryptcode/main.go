@@ -64,6 +64,7 @@ var commands = []struct{ name, args, summary, example string }{
 	{"env", "--agent NAME", "print shell exports for an agent", "eval \"$(kryptcode env --agent codex)\""},
 	{"exec", "--agent NAME -- CMD", "run an agent with KryptCode set up", "kryptcode exec --agent claude-code -- claude"},
 	{"status", "", "say whether this session runs behind KryptCode", "kryptcode status"},
+	{"why", "URL", "say which rule allows, asks about or blocks a request", "kryptcode why --agent codex --method DELETE https://api.github.com/repos/me/app"},
 	{"refusals", "", "list recently refused requests from the audit log", "kryptcode refusals --agent claude-code"},
 	{"login", "NAME", "sign in to an OAuth connection in your browser", "kryptcode login github"},
 	{"logout", "NAME", "forget an OAuth sign-in", "kryptcode logout github"},
@@ -142,6 +143,8 @@ func runMain(cmd string, args []string) int {
 		err = cmdExec(args)
 	case "status":
 		err = cmdStatus(args)
+	case "why":
+		err = cmdWhy(args)
 	case "refusals":
 		err = cmdRefusals(args)
 	case "hook":

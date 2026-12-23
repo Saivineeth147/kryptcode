@@ -262,7 +262,8 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	}
 	fullURL := tgt.scheme + "://" + tgt.authority() + r.URL.EscapedPath()
 	rc := &RequestContext{Agent: agent, Scheme: tgt.scheme, Host: tgt.host, Port: tgt.port, Method: r.Method, Path: cleaned, URL: fullURL, Event: ev}
-	d := s.cfg.Policy.Decide(policy.Request{Agent: agent, Method: r.Method, Host: tgt.host, Port: tgt.port, Path: cleaned})
+	asked := policy.Request{Agent: agent, Method: r.Method, Host: tgt.host, Port: tgt.port, Path: cleaned}
+	d := s.cfg.Policy.Decide(asked)
 	// A method override (header or _method parameter) can make the server
 	// run another method: the rules must hold for that method too.
 	var overrides []string
@@ -285,6 +286,9 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 		}
 	}
 	ev.Rule = d.Rule
+	if s.onHost != nil {
+		s.onHost(asked, d)
+	}
 	switch d.Action {
 	case policy.Deny:
 		s.deny(w, ev, http.StatusForbidden, "policy", d.Rule)
@@ -334,7 +338,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 	// bound to this host, allowed for this agent, and allowed in this part
 	// of the request. Anywhere else it is left as it is and noted, or the
 	// request is refused if the config says unbound_placeholder: deny.
-	secure := tgt.scheme == "https" || s.cfg.SecretsOverPlainHTTP
+	secure := s.carriesSecrets(tgt)
 	empty := secrets.NewReplacer(nil)
 	repFor := func(loc secrets.Location, header string) *secrets.Replacer {
 		if !secure {

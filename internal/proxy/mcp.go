@@ -77,6 +77,9 @@ func (s *Server) mcpCheck(w http.ResponseWriter, r *http.Request, rc *RequestCon
 		}
 		ev.MCPTools = append(ev.MCPTools, s.cfg.Secrets.RedactString(clip(c.Tool, 128)))
 		d := srv.Decide(rc.Agent, c.Tool)
+		if s.onTool != nil {
+			s.onTool(srv.Name, d)
+		}
 		reason := "mcp_tool_denied"
 		switch d.Action {
 		case policy.Allow:
