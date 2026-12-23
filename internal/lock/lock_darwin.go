@@ -92,8 +92,10 @@ func New(o Options) (*Lock, error) {
 		if port < 1 || port > 65535 {
 			return nil, fmt.Errorf("%d is not a port", port)
 		}
+		if port != p.gateway { // which the agent must not take over
+			p.ports = append(p.ports, port)
+		}
 	}
-	p.ports = o.LocalPorts
 	program, err := exec.LookPath(o.Argv[0])
 	if err != nil {
 		return nil, err

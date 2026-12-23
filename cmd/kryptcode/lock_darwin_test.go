@@ -321,10 +321,13 @@ func TestLockKeepsToolsWorking(t *testing.T) {
 func TestLockListen(t *testing.T) {
 	l := newLockLab(t)
 	port, other := freePort(t), freePort(t)
+	b, _ := os.ReadFile(filepath.Join(l.dir, "kryptcode.yaml"))
+	_, gateway, _ := strings.Cut(string(b), "listen: 127.0.0.1:")
+	gateway, _, _ = strings.Cut(gateway, "\n")
 	script := `python3 -c 'import socket,sys
 s=socket.socket(); s.bind(("127.0.0.1",int(sys.argv[1]))); s.listen(); c=socket.create_connection(("127.0.0.1",int(sys.argv[1]))); print("lis"+"tened")' `
-	for p, want := range map[string]bool{port: true, other: false} {
-		out, _ := l.cli("exec", "--agent", "codex", "--lock", "--lock-allow-port", port, "--", "sh", "-c", script+p).CombinedOutput()
+	for p, want := range map[string]bool{port: true, other: false, gateway: false} {
+		out, _ := l.cli("exec", "--agent", "codex", "--lock", "--lock-allow-port", port, "--lock-allow-port", gateway, "--", "sh", "-c", script+p).CombinedOutput()
 		if got := strings.Contains(string(out), "listened"); got != want {
 			t.Errorf("port %s: %v, want %v\n%s", p, got, want, out)
 		}
