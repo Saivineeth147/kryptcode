@@ -125,10 +125,6 @@ type Config struct {
 	// agentSide: loaded for an agent's environment, without real secrets.
 	agentSide bool
 
-	// OnePassword: a secret comes from 1Password, so the credentials of its
-	// command line tool must not reach an agent either.
-	OnePassword bool
-
 	// NotRead maps the secrets whose key was left in a key store to the
 	// store's name.
 	NotRead map[string]string
@@ -151,6 +147,10 @@ type Options struct {
 	Reading func(secret, store string)
 
 	stores keyReader // tests; nil means the real ones
+	// allow1Password is for tests. from_1password and op_path are refused
+	// until they have been tried with the real app, and only this package
+	// can say otherwise.
+	allow1Password bool
 }
 
 // keyReader is a keystore.Reader, or a fake one in tests.
@@ -304,6 +304,9 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 		bad("unbound_placeholder must be deny or pass, not %q", f.UnboundPlaceholder)
 	}
 	c.SecretsOverPlainHTTP = f.SecretsOverPlainHTTP
+	if f.OpPath != "" && !o.allow1Password {
+		bad("op_path is not available yet, and neither is from_1password; remove it")
+	}
 	if f.UpstreamProxy != "" {
 		u, err := url.Parse(f.UpstreamProxy)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -422,7 +425,7 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 			}
 		}
 		if sources != 1 {
-			bad("%s: set exactly one of from_env, from_file, from_keychain, from_1password or value", where)
+			bad("%s: set exactly one of from_env, from_file, from_keychain or value", where)
 		}
 		if k := s.FromKeychain; k != nil {
 			if err := keystore.CheckName(k.Service); err != nil {
@@ -433,8 +436,9 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 			}
 			reads = append(reads, storeRead{len(list), "the keychain", keyReader.KeychainReady, func(r keyReader) ([]byte, error) { return r.Keychain(k.Service, k.Account) }})
 		}
-		if s.From1Password != "" {
-			c.OnePassword = true
+		if s.From1Password != "" && !o.allow1Password {
+			bad("%s: from_1password is not available yet; use from_keychain, from_env or from_file", where)
+		} else if s.From1Password != "" {
 			if err := keystore.CheckRef(s.From1Password); err != nil {
 				bad("%s: from_1password %w", where, err)
 			}
@@ -572,10 +576,6 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 	c.Policy = pol
 	parseMCP(f.MCP, c, bad, checkAgents)
 	parseGraphQL(f.GraphQL, c, bad)
-	if agentSide && c.OnePassword {
-		// These open the vault itself. exec and env keep them from the agent.
-		c.PrivateEnv = append(c.PrivateEnv, "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN")
-	}
 	if len(errs) == 0 && !agentSide && !o.SkipStores && len(reads) > 0 {
 		r := o.stores
 		if r == nil {

@@ -83,7 +83,7 @@ func cmdWhy(args []string) error {
 	if keyShapes.MatchString(rest[0]) || keyShapes.MatchString(*tool) {
 		return errors.New("that looks like a key, not a request; " + whyUsage)
 	}
-	c, err := config.LoadAgentSide(*path, os.Getenv) // reads no keychain and no 1Password
+	c, err := config.LoadAgentSide(*path, os.Getenv) // reads no key store
 	if err != nil {
 		if noConfig(*path, err) {
 			return fmt.Errorf("no config at %s; run: kryptcode init", *path)

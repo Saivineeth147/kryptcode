@@ -64,20 +64,17 @@ The server answers 401 and the audit line has `unbound_placeholders` instead of 
 
 `kryptcode check` shows each secret's bindings. `kryptcode doctor` shows which hosts get the real value. If the gateway has no value for a secret, set its `from_env` variable in the shell that runs `kryptcode run` and restart.
 
-## Keys from the keychain or 1Password
+## Keys from the macOS keychain
 
-`kryptcode run` reads these, and so does `kryptcode check --read-keys`. Run both in a window where you start no agents. When a key cannot be read, they say why and stop. After a store fails in a way that would repeat (locked, signed out, no answer), its other secrets are not tried.
+`kryptcode run` reads these, and so does `kryptcode check --read-keys`. When a key cannot be read, they say why and stop. After a store fails in a way that would repeat (locked, refused, no answer), its other secrets are not tried.
 
 | What you see | Why | Fix |
 |---|---|---|
 | `the keychain has no such item` | No generic password item has exactly this service and account. | Compare with `security find-generic-password -s SERVICE -a ACCOUNT` (without `-g` or `-w` it does not print the key). A job that the system starts (a LaunchDaemon) does not see your keychains at all: start KryptCode from your own session. |
 | `macOS cannot ask you here` | Over SSH, macOS shows no prompts. The keychain is locked there, even if it is open on the Mac's screen, or the item was added with `-T ""`. | `security unlock-keychain` in that SSH session is enough for items without `-T ""`. For the others, start KryptCode from a terminal on the Mac's own screen. |
 | `security did not answer within 5m0s` | A prompt was waiting for someone. | If the prompt is still on the screen, press Deny there first, also after you stopped KryptCode with Ctrl-C. Then start it again. Asking again while a prompt is open can leave macOS unable to show any more keychain prompts, so every start ends like this. Restart the Mac then. |
-| `op did not answer within 1m0s` | A prompt was waiting for someone. | Start it again and answer the prompt. |
-| `the keychain exists only on macOS` | `from_keychain` on Linux or Windows. | Use `from_1password`, `from_env` or `from_file` there. |
-| `op, is not in ... or ...` | `op` is not installed, or is in another place. KryptCode does not search `PATH`. | Install it, or set `op_path`. |
-| `every user of this machine can change ...` | The tool, or a folder it is in, is writable by everyone. | Fix the permissions (`chmod o-w`), or install `op` elsewhere. |
-| `1Password's op says: ...` | What `op` reported. | If it is about signing in: unlock the 1Password app and turn on its command line integration, or run `op signin`. If it names an item or field, copy the secret reference from the 1Password app. |
+| `the keychain exists only on macOS` | `from_keychain` on Linux or Windows. | Use `from_env` or `from_file` there. |
+| `from_1password is not available yet`, `op_path is not available yet` | KryptCode does not read from 1Password yet. | Use `from_keychain`, `from_env` or `from_file`. |
 | `the value there has more than one line` | The item holds a note or a private key, not a single key. | Put the key alone in its own field. |
 | The API says the key is wrong, and `run` warns about 128 characters | macOS cut the key when it was typed at `security`'s prompt. | Add it again in the Keychain Access app. |
 | The API says the key is wrong after you changed it in the store | Keys are read once, at start. | Restart `kryptcode run`. |

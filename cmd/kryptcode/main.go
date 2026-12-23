@@ -247,7 +247,7 @@ func parse(fs *flag.FlagSet, args []string) error {
 }
 
 func load(path string) (*config.Config, error) {
-	return loadWith(path, config.Options{Reading: sayReading()})
+	return loadWith(path, config.Options{Reading: sayReading})
 }
 
 // loadForSignIn is for login and logout. They need the OAuth settings, not
@@ -256,40 +256,23 @@ func loadForSignIn(path string) (*config.Config, error) {
 	return loadWith(path, config.Options{SkipStores: true})
 }
 
-// sayReading announces each read from a key store. 1Password's app approves
-// op for a whole terminal window, and exec cannot take that away from an
-// agent that is started there later.
-func sayReading() func(secret, store string) {
-	told := os.Getenv("OP_SERVICE_ACCOUNT_TOKEN") != "" || os.Getenv("OP_CONNECT_TOKEN") != "" // no approval then
-	return func(secret, store string) {
-		if store == "1Password" && !told {
-			told = true
-			fmt.Fprintln(os.Stderr, "kryptcode: approving 1Password lets every program in this terminal window use op for a while; start your agents in another window")
-		}
-		fmt.Fprintf(os.Stderr, "kryptcode: reading secret %q from %s; approve it if you are asked\n", secret, store)
-	}
+// sayReading announces each read from a key store.
+func sayReading(secret, store string) {
+	fmt.Fprintf(os.Stderr, "kryptcode: reading secret %q from %s; approve it if you are asked\n", secret, store)
 }
 
 // loadAgentSide is for env and exec, which run where the agent runs: the
 // real secrets are not in that shell, and are not needed.
 func loadAgentSide(path string) (*config.Config, error) {
-	c, err := loadWith(path, config.Options{AgentSide: true})
-	if err == nil && c.OnePassword {
-		c.PrivateEnv = append(c.PrivateEnv, opSessions(os.Environ())...)
-	}
-	return c, err
+	return loadWith(path, config.Options{AgentSide: true})
 }
 
-// opSessions names the variables in which op signin keeps a session, one per
-// account. Like the tokens in config.PrivateEnv, they open the vault.
-func opSessions(environ []string) []string {
-	var out []string
-	for _, kv := range environ {
-		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "OP_SESSION_") {
-			out = append(out, k)
-		}
-	}
-	return out
+// opensVault names the variables that open 1Password for its command line
+// tool: tokens, and the sessions of op signin, one per account. An agent
+// that has one can read every key there.
+func opensVault(name string) bool {
+	name = strings.ToUpper(name) // Windows does not tell case apart
+	return name == "OP_SERVICE_ACCOUNT_TOKEN" || name == "OP_CONNECT_TOKEN" || strings.HasPrefix(name, "OP_SESSION_")
 }
 
 func loadWith(path string, o config.Options) (*config.Config, error) {
@@ -509,15 +492,15 @@ func buildCheck(path string, c *config.Config) checkReport {
 func cmdCheck(args []string) error {
 	fs, path := flags("check")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
-	readKeys := fs.Bool("read-keys", false, "also read the keys in the keychain and 1Password, which may ask you to approve; not in a window where you start agents")
+	readKeys := fs.Bool("read-keys", false, "also read the keys in the keychain, which may ask you to approve")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	// This runs in any window, the agent's too, so it asks for no approval
-	// that an agent could use after it.
+	// No prompt, and no approval that something else could use, without
+	// being told to read.
 	o := config.Options{Getenv: os.Getenv, CheckStores: true}
 	if *readKeys {
-		o.CheckStores, o.Reading = false, sayReading()
+		o.CheckStores, o.Reading = false, sayReading
 	}
 	var c *config.Config
 	var err error
@@ -552,7 +535,7 @@ func cmdCheck(args []string) error {
 		fmt.Printf("  %-14s placeholder %-28s only to %s%s\n", s.Name, s.Placeholder, strings.Join(s.Hosts, ", "), state)
 	}
 	if len(c.NotRead) > 0 {
-		fmt.Println("  To test reading the keys too: kryptcode check --read-keys, in the window for kryptcode run, not one where you start agents.")
+		fmt.Println("  To test reading the keys too: kryptcode check --read-keys")
 	}
 	if len(r.OAuth) > 0 {
 		fmt.Println("OAuth connections:")
@@ -848,6 +831,8 @@ func childEnv(c *config.Config, set map[string]string, agent string, environ []s
 		switch {
 		case private[k]:
 			why = "KryptCode reads a credential from it"
+		case opensVault(k):
+			why = "it opens 1Password"
 		case bypassVars[strings.ToLower(k)]:
 			why = "proxy setting that could bypass KryptCode"
 		default:

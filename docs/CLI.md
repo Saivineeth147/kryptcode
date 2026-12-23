@@ -50,7 +50,7 @@ A missing `--agent` and a wrong number of arguments return 1, not 2.
 
 `run`, `check`, `login` and `logout` read the whole config, so every `from_env` and `from_file` secret, every agent token and every OAuth client setting (`client_id_env`, `client_secret_env`) must be available. Run them in the shell that holds the real secrets.
 
-Only `run` and `check --read-keys` read keys from the macOS keychain and 1Password (`from_keychain`, `from_1password`), so only they can make either of those ask you to approve. Run them in a window where you start no agents: see [the limits](CONFIG.md#keys-from-the-keychain-and-1password). They say on stderr which secret they are about to read, and wait for you: up to 5 minutes for the keychain and 60 seconds for 1Password.
+Only `run` and `check --read-keys` read keys from the macOS keychain (`from_keychain`), so only they can make macOS ask you to approve. They say on stderr which secret they are about to read, and wait up to 5 minutes for you.
 
 `env`, `exec`, `doctor` and `why` run where the agent runs. They read placeholders and agent tokens, but not secret values or OAuth client credentials, so those variables do not need to be set there. Secrets written as `value:` in the config are still read.
 
@@ -119,9 +119,9 @@ kryptcode check [--config PATH] [--json] [--read-keys]
 |---|---|---|
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
 | `--json` | off | Print the summary as JSON on stdout, with warnings in a `warnings` list instead of on stderr. |
-| `--read-keys` | off | Also read the keys in the keychain and 1Password, as `run` does. |
+| `--read-keys` | off | Also read the keys in the keychain, as `run` does. |
 
-Without `--read-keys`, a key in the keychain or 1Password is not read, and neither of them asks you anything. `check` then tests the names and references, that this system has a keychain, and that `op` is where KryptCode looks for it, and says `not read` for the secret (`state` in the JSON). Use `--read-keys` only in the window where you run `kryptcode run`: approving 1Password lets every program started in that window use `op` for a while, an agent included.
+Without `--read-keys`, a key in the keychain is not read, and macOS asks you nothing. `check` then tests the names, and that this system has a keychain, and says `not read` for the secret (`state` in the JSON).
 
 `check` lists every problem in the config at once and exits 1, or prints a summary and exits 0: listen address, default action, audit log path, agents, secrets with their placeholders and hosts, OAuth connections (and whether each is signed in), MCP servers with their tool rules, and host rules in the order they are applied. Warnings are printed on stderr with a `warning:` prefix and do not fail the check.
 
@@ -261,7 +261,7 @@ REFUSED: DELETE https://api.github.com as agent codex (policy)
 - It reads the config file. A gateway that is already running uses the config it started with, and an approval answered with `a` (always) holds only in that gateway.
 - It looks at the agent, method, URL, and the tool or GraphQL document you give. Headers and other bodies can still get a request refused, for example a `X-HTTP-Method-Override` header or, with `unbound_placeholder: deny`, a placeholder in the wrong place.
 - For OAuth connections it says where the token would go, not whether you are signed in. `kryptcode doctor` checks that.
-- It never prints a key. It does not repeat the path or query you typed, and it refuses a request that holds the real value of a secret it can see (`from_env` in this shell, `from_file`, `value`). It does not read the keychain or 1Password.
+- It never prints a key. It does not repeat the path or query you typed, and it refuses a request that holds the real value of a secret it can see (`from_env` in this shell, `from_file`, `value`). It does not read the keychain.
 
 The exit code is 0 for any answer, and 1 if the question could not be answered. For scripts, use `decision` in the JSON.
 
@@ -429,7 +429,7 @@ Read because the config names them (see [CONFIG.md](CONFIG.md)):
 | Config key | Read by |
 |---|---|
 | `secrets[].from_env` | `run`, `check`, `login`, `logout` |
-| `OP_SERVICE_ACCOUNT_TOKEN` and the other `OP_` variables of 1Password's `op` | `op` itself, when `run` or `check --read-keys` starts it for a `from_1password` secret. `env` and `exec` keep `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN` and `OP_SESSION_*` from the agent when the config has such a secret. |
+| `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN`, `OP_SESSION_*` | nothing. They open 1Password, so `env` and `exec` keep them from the agent. |
 | `agents[].token_env` | every command that loads the config (all but `init`, `ca`, `version` and `help`) |
 | `oauth[].client_id_env`, `oauth[].client_secret_env` | `run`, `check`, `login`, `logout` |
 

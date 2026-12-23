@@ -22,7 +22,7 @@ secrets:
   - {name: file, from_file: file.key, hosts: [files.example.com], agents: [other]}
   - {name: inline, value: inline-FAKE-value, hosts: [files.example.com]}
   - {name: chain, from_keychain: {service: kryptcode, account: x}, hosts: [api.github.com], in: [query]}
-  - {name: vault, from_1password: op://v/i/f, hosts: [api.github.com], paths: [/user]}
+  - {name: vault, from_keychain: {service: s, account: a}, hosts: [api.github.com], paths: [/user]}
 rules:
   - {name: no-delete, hosts: [api.github.com], methods: [DELETE], action: deny}
   - {name: github, hosts: [api.github.com], action: allow}

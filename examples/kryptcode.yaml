@@ -26,9 +26,8 @@ agents:                        # `kryptcode init` writes these token files
 secrets:
   # The real value is read from KryptCode's own environment when it starts.
   # It is only ever sent to the hosts listed here.
-  # Instead of from_env, a key can come from the macOS keychain or 1Password:
+  # Instead of from_env, a key can come from the macOS keychain:
   #   from_keychain: {service: kryptcode, account: github}
-  #   from_1password: op://Private/GitHub/token
   - name: github
     from_env: GITHUB_TOKEN
     hosts: [api.github.com, uploads.github.com]
