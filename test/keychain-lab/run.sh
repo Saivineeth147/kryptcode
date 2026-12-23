@@ -126,18 +126,26 @@ must "key in check --json, output, audit log" "$( (./kryptcode check --json --co
 kill $GW $SRV; wait 2>/dev/null
 
 ;;
-unanswered)
+kill-allow|kill-deny|kill-wait|term|left)
 $S add-generic-password -s lab-ask -a acct -T "" -w "$KEY"
-conf lab-ask
-sec 'nobody answers, then a second try'
-LAB_WAIT=6s one lab-ask; sleep 1; echo "prompts left right after: $(windows)"; sleep 5; echo "5 s later: $(windows)"
-echo "second try, pressing Allow on what is there"; answer Allow "$PW" lab-ask; shot second
-echo "and a third"; answer Allow "$PW" lab-ask
-for sig in TERM INT KILL; do
-  $S find-generic-password -s lab-ask -a acct -g >/dev/null 2>&1 & P=$!; sleep 3; A=$(windows); kill -$sig $P; wait $P 2>/dev/null; sleep 2; echo "security stopped with $sig: prompts before $A, after $(windows)"
-done
-while [ "$(windows)" -gt 0 ] 2>/dev/null; do click Deny ""; sleep 1; [ $((N2=${N2:-0}+1)) -gt 8 ] && break; done; echo "prompts after Deny on each: $(windows)"
-
+raw() { $S find-generic-password -s lab-ask -a acct -w >"$1" 2>&1 & P=$!; }
+state() { echo "$1: prompts $(windows); SecurityAgent $(pgrep -x SecurityAgent | tr '\n' ' ')"; }
+sec "a prompt nobody answers: $1"
+raw e2e/first; sleep 3; state "prompt open"
+case "$1" in
+  kill*) kill -KILL $P;; term) kill -TERM $P;; left) echo "security stays";;
+esac
+sleep 3; state "3 s later"
+[ "$1" = kill-allow ] && echo "Allow on the old prompt: $(click Allow "$PW")"
+[ "$1" = kill-deny ] && echo "Deny on the old prompt: $(click Deny "")"
+[ "$1" = kill-wait ] && { sleep 60; state "60 s later"; }
+sleep 1; state "before the next read"
+echo "next read:"; LAB_WAIT=15s one lab-ask & sleep 3; state "during it"; shot "$1"
+echo "Allow: $(click Allow "$PW")"; sleep 2; state "after Allow"
+[ "$1" = left ] && { echo "Allow again: $(click Allow "$PW")"; sleep 2; state "after the second Allow"; echo "first security printed the key: $(grep -c "$KEY" e2e/first)"; }
+sleep 9; state "end of it"
+echo "one more read:"; LAB_WAIT=12s one lab-ask & sleep 2; echo "Allow: $(click Allow "$PW")"; sleep 11
+echo "after ending SecurityAgent:"; sudo killall SecurityAgent; sleep 2; LAB_WAIT=12s one lab-ask & sleep 2; echo "Allow: $(click Allow "$PW")"; sleep 9
 ;;
 locked)
 $S add-generic-password -s lab-ask -a acct -T "" -w "$KEY"
@@ -167,6 +175,9 @@ $S unlock-keychain -p "$PW" "$KC"
 $S add-generic-password -s lab-ask4 -a acct -T "" -w "$KEY"
 echo "unlocked on the screen, item that must ask:"; conf lab-ask4; over "$S find-generic-password -s lab-ask4 -a acct -g >/dev/null 2>&1; echo security exit \$?; ./kryptcode check --read-keys --config e2e/k.yaml"
 echo "unlocked, plain item:"; conf lab-short; over "./kryptcode check --read-keys --config e2e/k.yaml"
+echo "unlocked in that SSH session, plain item, then one that must ask:"
+conf lab-short; over "$S unlock-keychain -p $PW '$KC'; ./kryptcode check --read-keys --config e2e/k.yaml | grep -v allow"
+conf lab-ask4; over "$S unlock-keychain -p $PW '$KC'; ./kryptcode check --read-keys --config e2e/k.yaml | grep -v allow"
 echo "wrong password for unlock-keychain:"; $S lock-keychain "$KC"; $S unlock-keychain -p wrong "$KC"; echo "exit $?"; $S unlock-keychain -p "$PW" "$KC"
 
 sec 'a background job started by the system'
