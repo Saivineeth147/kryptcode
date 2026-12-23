@@ -51,15 +51,12 @@ jobs:
           X
           PY=$(python3 -c 'import sys;print(sys.executable)')
           cp /bin/sleep /tmp/mysleep; codesign -f -s - /tmp/mysleep; X=KCSECRET /tmp/mysleep 100 & X=KCSECRET $PY -c 'import time;time.sleep(100)' & sleep 1
-          t() { for k in $(jobs -p); do printf '%-80s ' "$1"; /usr/bin/sandbox-exec -p "(version 1)(deny default)(allow process-exec* process-fork file-read* mach-lookup)$1" $PY /tmp/pa.py $k 2>&1 | tail -1; done; }
-          t '(allow sysctl-read)'
-          t '(allow sysctl-read)(deny sysctl-read (sysctl-name-prefix "kern.procargs"))'
-          t '(allow sysctl-read)(deny sysctl-read (sysctl-name "kern.procargs2"))'
-          t '(allow sysctl-read)(deny sysctl-read (sysctl-name-regex #"procargs"))'
-          t '(allow sysctl-read (sysctl-name-prefix "hw."))'
-          t '(allow sysctl-read (sysctl-name-prefix "hw.")(sysctl-name-prefix "kern.proc."))'
-          t '(allow sysctl-read)(deny process-info*)(allow process-info* (target same-sandbox))'
-          t '(allow sysctl-read)(allow process-info*)'
+          t() { for k in $(jobs -p); do printf '%-80s ' "$1"; /usr/bin/sandbox-exec -p "(version 1)(deny default)(allow process-exec* process-fork file-read* mach-lookup)$1" $PY /tmp/pa.py $k 2>&1 | tail -1 | cut -c1-300; echo; done; }
+          t '(allow sysctl-read (sysctl-name-regex #"."))'
+          t '(allow sysctl-read (sysctl-name-prefix ""))'
+          t '(allow sysctl-read (sysctl-name-prefix "hw.")(sysctl-name-prefix "machdep.")(sysctl-name-prefix "kern."))'
+          t '(allow sysctl-read (sysctl-name-prefix "hw.")(sysctl-name-prefix "machdep.")(sysctl-name-prefix "vm.")(sysctl-name-prefix "net.")(sysctl-name-prefix "user.")(sysctl-name-prefix "security.")(sysctl-name-prefix "sysctl.")(sysctl-name-prefix "kern."))(deny sysctl-read (sysctl-name-prefix "kern.procargs"))'
+          t '(allow sysctl-read (sysctl-name-prefix "hw.")(sysctl-name-prefix "machdep.")(sysctl-name-prefix "vm.")(sysctl-name "kern.osrelease")(sysctl-name "kern.osversion")(sysctl-name "kern.argmax")(sysctl-name "kern.ostype")(sysctl-name "kern.version")(sysctl-name "kern.hostname"))'
           t ''
           kill $(jobs -p)
       - name: Lock tests
