@@ -211,6 +211,7 @@ echo x > ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/
 					exec.Command("launchctl", "submit", "-l", job, "--", "/bin/sleep", "60").Run()
 					defer exec.Command("launchctl", "remove", job).Run()
 				}
+				cmd.WaitDelay = time.Second // what a killed script leaves behind may hold its output open
 				late := time.AfterFunc(40*time.Second, func() { cmd.Process.Kill() })
 				defer late.Stop()
 				log, _ := cmd.CombinedOutput()
