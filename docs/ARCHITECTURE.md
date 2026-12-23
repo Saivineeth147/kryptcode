@@ -7,6 +7,7 @@ cmd/kryptcode        CLI: init, run, check, env, exec, ca
 internal/config     reads and checks kryptcode.yaml; every error is reported at once
 internal/policy     host and path matching, first-match rules, path cleaning
 internal/secrets    secret store and a streaming multi-string replacer
+internal/keystore   reads keys from the macOS keychain and 1Password, through their own tools
 internal/ca         local CA (key 0600) and 24-hour leaf certificates
 internal/audit      JSON-lines audit log, redacted line by line
 internal/proxy      the gateway

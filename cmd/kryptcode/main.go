@@ -244,17 +244,44 @@ func parse(fs *flag.FlagSet, args []string) error {
 }
 
 func load(path string) (*config.Config, error) {
-	return loadWith(path, config.Load)
+	return loadWith(path, config.Options{Reading: sayReading})
+}
+
+// loadForSignIn is for login and logout. They need the OAuth settings, not
+// the keys, so nobody is asked to unlock a key store.
+func loadForSignIn(path string) (*config.Config, error) {
+	return loadWith(path, config.Options{SkipStores: true})
+}
+
+func sayReading(secret, store string) {
+	fmt.Fprintf(os.Stderr, "kryptcode: reading secret %q from %s; approve it if you are asked\n", secret, store)
 }
 
 // loadAgentSide is for env and exec, which run where the agent runs: the
 // real secrets are not in that shell, and are not needed.
 func loadAgentSide(path string) (*config.Config, error) {
-	return loadWith(path, config.LoadAgentSide)
+	c, err := loadWith(path, config.Options{AgentSide: true})
+	if err == nil && c.OnePassword {
+		c.PrivateEnv = append(c.PrivateEnv, opSessions(os.Environ())...)
+	}
+	return c, err
 }
 
-func loadWith(path string, loader func(string, func(string) string) (*config.Config, error)) (*config.Config, error) {
-	c, err := loader(path, os.Getenv)
+// opSessions names the variables in which op signin keeps a session, one per
+// account. Like the tokens in config.PrivateEnv, they open the vault.
+func opSessions(environ []string) []string {
+	var out []string
+	for _, kv := range environ {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "OP_SESSION_") {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func loadWith(path string, o config.Options) (*config.Config, error) {
+	o.Getenv = os.Getenv
+	c, err := config.LoadWith(path, o)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("no config at %s; run: kryptcode init", path)
@@ -464,7 +491,7 @@ func cmdCheck(args []string) error {
 	var c *config.Config
 	var err error
 	if *asJSON {
-		c, err = config.Load(*path, os.Getenv) // warnings go in the JSON, not stderr
+		c, err = config.LoadWith(*path, config.Options{Getenv: os.Getenv, Reading: sayReading}) // warnings go in the JSON, not stderr
 		if errors.Is(err, os.ErrNotExist) {
 			err = fmt.Errorf("no config at %s; run: kryptcode init", *path)
 		}
@@ -895,7 +922,7 @@ func cmdLogin(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: kryptcode login NAME")
 	}
-	c, err := load(*path)
+	c, err := loadForSignIn(*path)
 	if err != nil {
 		return err
 	}
@@ -961,7 +988,7 @@ func cmdLogout(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: kryptcode logout NAME")
 	}
-	c, err := load(*path)
+	c, err := loadForSignIn(*path)
 	if err != nil {
 		return err
 	}

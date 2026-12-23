@@ -22,6 +22,7 @@ import (
 
 	"github.com/Saivineeth147/kryptcode/internal/fsutil"
 	"github.com/Saivineeth147/kryptcode/internal/graphql"
+	"github.com/Saivineeth147/kryptcode/internal/keystore"
 	"github.com/Saivineeth147/kryptcode/internal/mcp"
 	"github.com/Saivineeth147/kryptcode/internal/policy"
 	"github.com/Saivineeth147/kryptcode/internal/secrets"
@@ -39,6 +40,7 @@ type File struct {
 	SecretsOverPlainHTTP   bool          `yaml:"secrets_over_plain_http"`
 	AllowNonLoopbackListen bool          `yaml:"allow_non_loopback_listen"`
 	UpstreamProxy          string        `yaml:"upstream_proxy"`
+	OpPath                 string        `yaml:"op_path"`
 	Agents                 []AgentFile   `yaml:"agents"`
 	Secrets                []SecretFile  `yaml:"secrets"`
 	Rules                  []RuleFile    `yaml:"rules"`
@@ -56,17 +58,25 @@ type AgentFile struct {
 
 // SecretFile is one entry under secrets: in the YAML.
 type SecretFile struct {
-	Name        string   `yaml:"name"`
-	Placeholder string   `yaml:"placeholder"`
-	FromEnv     string   `yaml:"from_env"`
-	FromFile    string   `yaml:"from_file"`
-	Value       string   `yaml:"value"`
-	Hosts       []string `yaml:"hosts"`
-	Agents      []string `yaml:"agents"`
-	ExportAs    []string `yaml:"export_as"`
-	In          []string `yaml:"in"`
-	Headers     []string `yaml:"headers"`
-	Paths       []string `yaml:"paths"`
+	Name          string        `yaml:"name"`
+	Placeholder   string        `yaml:"placeholder"`
+	FromEnv       string        `yaml:"from_env"`
+	FromFile      string        `yaml:"from_file"`
+	FromKeychain  *KeychainFile `yaml:"from_keychain"`
+	From1Password string        `yaml:"from_1password"`
+	Value         string        `yaml:"value"`
+	Hosts         []string      `yaml:"hosts"`
+	Agents        []string      `yaml:"agents"`
+	ExportAs      []string      `yaml:"export_as"`
+	In            []string      `yaml:"in"`
+	Headers       []string      `yaml:"headers"`
+	Paths         []string      `yaml:"paths"`
+}
+
+// KeychainFile names an item in the macOS keychain.
+type KeychainFile struct {
+	Service string `yaml:"service"`
+	Account string `yaml:"account"`
 }
 
 // RuleFile is one entry under rules: in the YAML.
@@ -114,6 +124,39 @@ type Config struct {
 
 	// agentSide: loaded for an agent's environment, without real secrets.
 	agentSide bool
+
+	// OnePassword: a secret comes from 1Password, so the credentials of its
+	// command line tool must not reach an agent either.
+	OnePassword bool
+}
+
+// Options say how much of a config to load.
+type Options struct {
+	Getenv func(string) string
+	// AgentSide: for an agent's environment. No secret value and no OAuth
+	// client credential is read.
+	AgentSide bool
+	// SkipStores: do not read the keychain or 1Password, which may ask the
+	// user. Those secrets have no value then.
+	SkipStores bool
+	// Reading, if set, is told before each read from a store, so that a
+	// prompt does not come as a surprise.
+	Reading func(secret, store string)
+
+	stores keyReader // tests; nil means the real ones
+}
+
+// keyReader is a keystore.Reader, or a fake one in tests.
+type keyReader interface {
+	Keychain(service, account string) ([]byte, error)
+	OnePassword(ref string) ([]byte, error)
+}
+
+// storeRead is a secret to be read from a key store.
+type storeRead struct {
+	secret int // its place in the list
+	store  string
+	get    func(keyReader) ([]byte, error)
 }
 
 var (
@@ -131,22 +174,23 @@ const MinSecretLen = 8
 // Load reads and checks a config file. Environment lookups go through
 // getenv so tests can control them.
 func Load(path string, getenv func(string) string) (*Config, error) {
-	return load(path, getenv, false)
+	return LoadWith(path, Options{Getenv: getenv})
 }
 
 // LoadAgentSide reads a config to set up an agent's environment. It does
 // not read secret values or OAuth client credentials: the agent's shell
 // should not hold them, and the agent only needs placeholders.
 func LoadAgentSide(path string, getenv func(string) string) (*Config, error) {
-	return load(path, getenv, true)
+	return LoadWith(path, Options{Getenv: getenv, AgentSide: true})
 }
 
-func load(path string, getenv func(string) string, agentSide bool) (*Config, error) {
+// LoadWith reads and checks a config file as the options say.
+func LoadWith(path string, o Options) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	c, err := parse(b, filepath.Dir(path), getenv, agentSide)
+	c, err := parse(b, filepath.Dir(path), o)
 	if c != nil {
 		c.Path = path
 	}
@@ -186,10 +230,11 @@ func homeAndLog(home, auditLog, baseDir string, getenv func(string) string) (hom
 
 // Parse checks config bytes. baseDir resolves relative file paths.
 func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error) {
-	return parse(b, baseDir, getenv, false)
+	return parse(b, baseDir, Options{Getenv: getenv})
 }
 
-func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool) (*Config, error) {
+func parse(b []byte, baseDir string, o Options) (*Config, error) {
+	getenv, agentSide := o.Getenv, o.AgentSide
 	var f File
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
@@ -304,6 +349,7 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 
 	// Secrets.
 	var list []secrets.Secret
+	var reads []storeRead
 	names := map[string]bool{}
 	for i, s := range f.Secrets {
 		where := fmt.Sprintf("secrets[%d]", i)
@@ -360,15 +406,33 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 			bad("%s: headers is set but in does not include header", where)
 		}
 		sources := 0
-		for _, v := range []string{s.FromEnv, s.FromFile, s.Value} {
-			if v != "" {
+		for _, set := range []bool{s.FromEnv != "", s.FromFile != "", s.FromKeychain != nil, s.From1Password != "", s.Value != ""} {
+			if set {
 				sources++
 			}
 		}
 		if sources != 1 {
-			bad("%s: set exactly one of from_env, from_file or value", where)
+			bad("%s: set exactly one of from_env, from_file, from_keychain, from_1password or value", where)
+		}
+		if k := s.FromKeychain; k != nil {
+			if err := keystore.CheckName(k.Service); err != nil {
+				bad("%s: from_keychain: service %w", where, err)
+			}
+			if err := keystore.CheckName(k.Account); err != nil {
+				bad("%s: from_keychain: account %w", where, err)
+			}
+			reads = append(reads, storeRead{len(list), "the keychain", func(r keyReader) ([]byte, error) { return r.Keychain(k.Service, k.Account) }})
+		}
+		if s.From1Password != "" {
+			c.OnePassword = true
+			if err := keystore.CheckRef(s.From1Password); err != nil {
+				bad("%s: from_1password %w", where, err)
+			}
+			reads = append(reads, storeRead{len(list), "1Password", func(r keyReader) ([]byte, error) { return r.OnePassword(s.From1Password) }})
 		}
 		switch {
+		case s.FromKeychain != nil, s.From1Password != "":
+			// Read at the end, once the rest of the config is known to be good.
 		case agentSide && s.Value == "":
 			// Placeholders only; the values stay with kryptcode run.
 			if s.FromFile != "" {
@@ -392,12 +456,7 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 			sec.Value = []byte(s.Value)
 			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: value is written in the config file; prefer from_env or from_file", where))
 		}
-		if len(sec.Value) > 0 && len(sec.Value) < MinSecretLen {
-			bad("%s: value is shorter than %d characters, too short to keep out of responses and logs safely", where, MinSecretLen)
-		}
-		if bytes.ContainsAny(sec.Value, "\r\n") {
-			bad("%s: value contains a line break", where)
-		}
+		checkValue(where, sec.Value, bad)
 		if len(s.Hosts) == 0 {
 			bad("%s: hosts is empty; say where this secret may be sent", where)
 		}
@@ -434,13 +493,8 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 			} else if a.Placeholder != b.Placeholder && strings.Contains(a.Placeholder, b.Placeholder) {
 				bad("placeholder of %q contains the placeholder of %q; set placeholder: on one of them so neither is part of the other", a.Name, b.Name)
 			}
-			if len(a.Value) > 0 && bytes.Contains(a.Value, []byte(b.Placeholder)) {
-				bad("secret %q's value contains the placeholder of %q", a.Name, b.Name)
-			}
 		}
-		if len(list[i].Value) > 0 && bytes.Contains(list[i].Value, []byte(list[i].Placeholder)) {
-			bad("secret %q's value contains its own placeholder", list[i].Name)
-		}
+		checkPlaceholders(list, i, bad)
 	}
 	exported := map[string]string{}
 	for _, sec := range list {
@@ -508,10 +562,97 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 	c.Policy = pol
 	parseMCP(f.MCP, c, bad, checkAgents)
 	parseGraphQL(f.GraphQL, c, bad)
+	if agentSide && c.OnePassword {
+		// These open the vault itself. exec and env keep them from the agent.
+		c.PrivateEnv = append(c.PrivateEnv, "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN")
+	}
+	if len(errs) == 0 && !agentSide && !o.SkipStores && len(reads) > 0 {
+		c.readStores(list, reads, o, expandIfSet(f.OpPath, baseDir, getenv), bad)
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return c, nil
+}
+
+// readStores fills in the values that come from key stores.
+func (c *Config) readStores(list []secrets.Secret, reads []storeRead, o Options, opPath string, bad func(string, ...any)) {
+	r := o.stores
+	if r == nil {
+		if opPath != "" {
+			// Relative when the config was named by a relative path.
+			if abs, err := filepath.Abs(opPath); err == nil {
+				opPath = abs
+			}
+		}
+		r = &keystore.Reader{OpPath: opPath, Environ: c.withoutOwnSecrets(os.Environ())}
+	}
+	for _, rd := range reads {
+		sec := &list[rd.secret]
+		where := fmt.Sprintf("secret %q", sec.Name)
+		if o.Reading != nil {
+			o.Reading(sec.Name, rd.store)
+		}
+		v, err := rd.get(r)
+		if err != nil {
+			bad("%s: %w", where, err)
+			continue
+		}
+		sec.Value = v
+		checkValue(where, v, bad)
+		checkPlaceholders(list, rd.secret, bad)
+		if rd.store == "the keychain" && len(v) == keychainPromptMax {
+			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: the keychain value is exactly %d characters long. The security command cuts longer keys to that length when it asks for one, so check that the key is whole", where, keychainPromptMax))
+		}
+	}
+	c.Secrets = secrets.NewStore(list)
+}
+
+// keychainPromptMax is the longest value that security takes at its own
+// prompt. It drops the rest without a word.
+const keychainPromptMax = 128
+
+// withoutOwnSecrets is environ without the variables this config reads
+// credentials from: the tools of a key store have no use for them.
+func (c *Config) withoutOwnSecrets(environ []string) []string {
+	own := map[string]bool{}
+	for _, k := range c.PrivateEnv {
+		own[k] = true
+	}
+	for _, s := range c.Secrets.List() {
+		if s.FromEnv != "" {
+			own[s.FromEnv] = true
+		}
+	}
+	out := []string{} // not nil, which would mean all of it
+	for _, kv := range environ {
+		if k, _, _ := strings.Cut(kv, "="); !own[k] {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+func checkValue(where string, v []byte, bad func(string, ...any)) {
+	if len(v) > 0 && len(v) < MinSecretLen {
+		bad("%s: value is shorter than %d characters, too short to keep out of responses and logs safely", where, MinSecretLen)
+	}
+	if bytes.ContainsAny(v, "\r\n") {
+		bad("%s: value contains a line break", where)
+	}
+}
+
+// checkPlaceholders reports placeholders inside the value of list[i].
+func checkPlaceholders(list []secrets.Secret, i int, bad func(string, ...any)) {
+	for j := range list {
+		switch {
+		case len(list[i].Value) == 0 || !bytes.Contains(list[i].Value, []byte(list[j].Placeholder)):
+		case i == j:
+			bad("secret %q's value contains its own placeholder", list[i].Name)
+		default:
+			bad("secret %q's value contains the placeholder of %q", list[i].Name, list[j].Name)
+		}
+	}
 }
 
 // PrivateValue is a real credential an agent must not inherit, with a
@@ -572,6 +713,13 @@ func readSecretFile(path string) (string, error) {
 		return "", fmt.Errorf("%s is empty", path)
 	}
 	return v, nil
+}
+
+func expandIfSet(p, baseDir string, getenv func(string) string) string {
+	if p == "" {
+		return ""
+	}
+	return expand(p, baseDir, getenv)
 }
 
 func expand(p, baseDir string, getenv func(string) string) string {

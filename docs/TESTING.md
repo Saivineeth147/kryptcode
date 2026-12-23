@@ -41,6 +41,7 @@ The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with 
 | MCP sign-in: discovery from the 401 hint and from the well-known path, client registration, sign-in, refresh and revocation with the saved client, resource sent on every token request; metadata for another resource or issuer refused, non-https resources refused | `internal/oauth` `TestMCP*`, `internal/config` |
 | Echoed secrets in base64 (standard, URL-safe, padded or not, every offset) and hex, plain and gzip; 2,000 random secrets at every alignment; no false matches in 4 MB of random base64 and hex | `internal/secrets` `TestEncoded*`, `internal/proxy` `TestEncodedEchoesAreScrubbed` |
 | WebSocket: server messages scrubbed (text, binary, a secret split across fragments with a ping between them, sent on as one frame, 64-bit lengths, close frame kept); compression offer removed; compressed, reserved, or out-of-order frames close the connection | `internal/proxy` `TestWebSocket*` |
+| Keys from the keychain and 1Password, with stand-ins for `security` and `op`: empty, multi-line, binary, oversized and hex-looking values; locked, signed out, refused, missing, hanging and chatty tools; one prompt per key; no key in arguments or errors; `op` on `PATH` not run; tools others can change refused; prompts only after the rest of the config is valid, and never for `login`, `logout`, `env`, `exec` or `doctor` | `internal/keystore`, `internal/config` `TestKeyStore*`, `cmd/kryptcode` `TestSignIn*`, `TestVault*` |
 | Starter config parses; `exec` removes real secrets from the agent's environment | `cmd/kryptcode` |
 
 Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort`, `FuzzCleanPath` and `FuzzParse` (MCP messages: whatever KryptCode accepts, a case-insensitive reader that keeps the last duplicate must read the same method and tool). Fuzzing found two bugs, both fixed with regression tests: IPv6 addresses ending in `::` were rejected, and a double-encoded path (`%252e%252e`) got past the `..` check.
@@ -59,5 +60,6 @@ Checked by hand on a lab machine with a fake model API, the reference MCP server
 
 ## Not covered yet
 
+- A real macOS keychain and a real 1Password account. The stand-in for `security` prints values the way Apple's published source does; the one for `op` follows 1Password's documentation. On Windows, starting `op` is not tested at all.
 - Cursor and OpenClaw end to end, and hosted MCP servers that need a real account (for example GitHub or Notion).
 - Memory use under many large concurrent streams.

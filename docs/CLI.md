@@ -49,6 +49,8 @@ A missing `--agent` and a wrong number of arguments return 1, not 2.
 
 `run`, `check`, `login` and `logout` read the whole config, so every `from_env` and `from_file` secret, every agent token and every OAuth client setting (`client_id_env`, `client_secret_env`) must be available. Run them in the shell that holds the real secrets.
 
+Only `run` and `check` read keys from the macOS keychain and 1Password (`from_keychain`, `from_1password`), so only they can make either of those ask you to approve. They say on stderr which secret they are about to read, and wait up to 60 seconds for each.
+
 `env`, `exec` and `doctor` run where the agent runs. They read placeholders and agent tokens, but not secret values or OAuth client credentials, so those variables do not need to be set there. Secrets written as `value:` in the config are still read.
 
 `init` and `ca` only use the config's folder. `scan` uses no config.
@@ -382,6 +384,7 @@ Read because the config names them (see [CONFIG.md](CONFIG.md)):
 | Config key | Read by |
 |---|---|
 | `secrets[].from_env` | `run`, `check`, `login`, `logout` |
+| `OP_SERVICE_ACCOUNT_TOKEN` and the other `OP_` variables of 1Password's `op` | `op` itself, when `run` or `check` starts it for a `from_1password` secret. `env` and `exec` keep `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN` and `OP_SESSION_*` from the agent when the config has such a secret. |
 | `agents[].token_env` | every command that loads the config (all but `init`, `ca`, `version` and `help`) |
 | `oauth[].client_id_env`, `oauth[].client_secret_env` | `run`, `check`, `login`, `logout` |
 

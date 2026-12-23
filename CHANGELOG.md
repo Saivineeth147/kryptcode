@@ -4,6 +4,14 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- `from_keychain` and `from_1password` on a secret: `kryptcode run` reads the key from the macOS keychain or from 1Password when it starts, so it is in no file and no environment variable. `op_path` says where 1Password's `op` is, if not in the usual places. See [docs/CONFIG.md](docs/CONFIG.md#keys-from-the-keychain-and-1password), also for what this does not protect against.
+
+### Changed
+
+- `kryptcode env` and `kryptcode exec` keep `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN` and `OP_SESSION_*` from the agent when a secret comes from 1Password.
+
 ## [0.4.1] - 2026-12-22
 
 ### Added
