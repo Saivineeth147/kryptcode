@@ -75,7 +75,7 @@ def run_env(agent: str, *, config: Optional[str], binary: Optional[str], timeout
     path = find_binary(binary)
     if path is None:
         raise GatewayNotFound(
-            "kryptcode is not on PATH. Install it (go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest), "
+            "kryptcode is not on PATH. Install it (https://kryptcode.com/docs/install), "
             "pass binary=..., or set KRYPTCODE_BIN.")
     args = [path, "env", "--agent", agent]
     if config:
