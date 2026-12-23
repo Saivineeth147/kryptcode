@@ -33,7 +33,7 @@ In WSL, use the Linux command.
 ## What the installer does
 
 1. Finds the latest release and downloads the archive for your system and CPU.
-2. Checks it against the release's `checksums.txt`, and refuses to install on a mismatch. When [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) is installed, it also checks the release's signature.
+2. Checks it against the release's `checksums.txt`, and refuses to install on a mismatch. When [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) is installed, it also checks the release's signature, and installs nothing if that check fails or cannot reach Sigstore.
 3. Tries the new program, then puts it in place. A copy that is running keeps running until you restart it.
 4. Asks whether to run `kryptcode init`, if there is no setup yet and you are at a terminal.
 
@@ -47,6 +47,7 @@ You can read the scripts first: [install.sh](https://kryptcode.com/install.sh) a
 | `--dir ~/bin` | `-Dir C:\tools` | `KRYPTCODE_INSTALL_DIR` | Installs to another folder |
 | `--no-init` | `-NoInit` | `KRYPTCODE_NO_INIT=1` | Does not ask about `kryptcode init` |
 | | `-NoPath` | `KRYPTCODE_NO_PATH=1` | Leaves your `PATH` alone |
+| `--no-cosign` | `-NoCosign` | `KRYPTCODE_NO_COSIGN=1` | Checks the SHA-256 only, also when `cosign` is installed. For networks that cannot reach Sigstore |
 | `--dry-run` | `-DryRun` | | Shows what it would do and changes nothing |
 
 ```sh

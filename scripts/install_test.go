@@ -214,7 +214,7 @@ func newBox(t *testing.T, r *release) *box {
 		"KRYPTCODE_INSTALL_DIR":   b.dir,
 		"KRYPTCODE_DOWNLOAD_BASE": r.URL,
 		"KRYPTCODE_VERSION":       "", "KRYPTCODE_NO_INIT": "1", "KRYPTCODE_NO_PATH": "1",
-		"CI": "", "SUDO_USER": "", "ZDOTDIR": "",
+		"KRYPTCODE_NO_COSIGN": "", "CI": "", "SUDO_USER": "", "ZDOTDIR": "", "CDPATH": "",
 	}
 	return b
 }
@@ -388,7 +388,7 @@ func TestInstall(t *testing.T) {
 		out = b.install()
 		b.version("1.0.0")
 		b.clean(name)
-		b.has(out, "Updated kryptcode 1.1.0 to 1.0.0")
+		b.has(out, "Replaced kryptcode 1.1.0 with 1.0.0")
 
 		out = b.install()
 		b.has(out, "Installed kryptcode 1.0.0")
@@ -419,7 +419,7 @@ func TestInstallOverRunningCopy(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 
 		r.add(t, "1.1.0", buildStub(t, "1.1.0"))
-		b.has(b.install(), "Updated kryptcode 1.0.0 to 1.1.0")
+		b.has(b.install(), "Replaced kryptcode 1.0.0 with 1.1.0")
 		b.version("1.1.0")
 		select {
 		case <-stopped:
@@ -564,21 +564,100 @@ func TestInstallCosign(t *testing.T) {
 			t.Fatal(err)
 		}
 		b.env["PATH"] = tools + string(os.PathListSeparator) + os.Getenv("PATH")
-		fake := func(code int) {
-			name, text := "cosign", fmt.Sprintf("#!/bin/sh\necho noise >&2\nexit %d\n", code)
+		// Messages of cosign 3.1.7 for this release.
+		const (
+			warning = `WARNING: Could not fetch trusted_root.json from the TUF repository. Continuing with individual targets. Error from TUF: tuf refresh failed: Get "https://tuf-repo-cdn.sigstore.dev/17.root.json": dial tcp: lookup tuf-repo-cdn.sigstore.dev: no such host`
+			tuf     = `Error: setting up clients and keys: getting rekor public keys: updating local metadata and targets: error updating to TUF remote mirror: tuf: failed to download 13.root.json: Get "https://tuf-repo-cdn.sigstore.dev/13.root.json": dial tcp: lookup tuf-repo-cdn.sigstore.dev: no such host`
+			rekor   = `Error: searching log query: Post "https://rekor.sigstore.dev/api/v1/log/entries/retrieve": giving up after 4 attempt(s): dial tcp: i/o timeout`
+			badSig  = `Error: invalid signature when validating ASN.1 encoded signature`
+			badID   = `Error: none of the expected identities matched what was in the certificate, got subjects [https://github.com/someone/else/.github/workflows/release.yml@refs/tags/v1] with issuer https://token.actions.githubusercontent.com`
+		)
+		fake := func(code int, lines ...string) {
+			said := filepath.Join(tools, "said.txt")
+			if err := os.WriteFile(said, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			name, text := "cosign", fmt.Sprintf("#!/bin/sh\ncat '%s' >&2\nexit %d\n", said, code)
 			if windows {
-				name, text = "cosign.bat", fmt.Sprintf("@echo noise 1>&2\r\n@exit /b %d\r\n", code)
+				name, text = "cosign.bat", fmt.Sprintf("@type \"%%~dp0said.txt\" 1>&2\r\n@exit /b %d\r\n", code)
 			}
 			if err := os.WriteFile(filepath.Join(tools, name), []byte(text), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}
-		fake(1)
-		b.refuses("the signature on checksums.txt does not verify")
-		b.clean()
-		fake(0)
+		for _, c := range []struct {
+			said []string
+			want string
+			out  bool // offers the way to skip cosign
+		}{
+			{[]string{badSig}, "does not verify", false},
+			{[]string{warning, "", badSig}, "does not verify", false},
+			{[]string{badID}, "does not verify", false},
+			{[]string{""}, "does not verify", false},
+			{[]string{warning, tuf}, "could not check the signature", true},
+			{[]string{rekor}, "could not check the signature", true},
+			{[]string{"Error: unknown flag: --certificate"}, "could not check the signature", true},
+		} {
+			fake(1, c.said...)
+			out, err := b.run()
+			if err == nil {
+				t.Errorf("installed although cosign said %q", c.said)
+			}
+			b.has(out, append(c.said, c.want)...)
+			if strings.Contains(out, "KRYPTCODE_NO_COSIGN") != c.out {
+				t.Errorf("mentions KRYPTCODE_NO_COSIGN: %v, want %v\n%s", !c.out, c.out, out)
+			}
+			b.clean()
+		}
+		b.env["KRYPTCODE_NO_COSIGN"] = "1"
+		b.has(b.install(), "Not checking the release signature", "SHA-256 matches")
+		b.env["KRYPTCODE_NO_COSIGN"] = ""
+		flag := "--no-cosign"
+		if windows {
+			flag = "-NoCosign"
+		}
+		b.has(b.install(flag), "Not checking the release signature")
+		fake(0, warning)
 		b.has(b.install(), "Signature on checksums.txt verified with cosign")
 		b.version("1.0.0")
+	})
+}
+
+// Releases come over https, or from this computer in a test.
+func TestInstallDownloadBase(t *testing.T) {
+	each(t, func(t *testing.T, setup func(*box)) {
+		b := newBox(t, newRelease(t, "1.0.0"))
+		setup(b)
+		for _, bad := range []string{"http://example.com", "http://127.0.0.1:80@example.com", "http://localhost.example.com:80", "ftp://example.com", "file:///tmp"} {
+			b.env["KRYPTCODE_DOWNLOAD_BASE"] = bad
+			b.refuses("KRYPTCODE_DOWNLOAD_BASE")
+		}
+		b.clean()
+	})
+}
+
+// Folders that a careless cd would look for elsewhere.
+func TestInstallRelativeDir(t *testing.T) {
+	if windows {
+		t.Skip("install.sh only")
+	}
+	each(t, func(t *testing.T, _ func(*box)) {
+		b := newBox(t, newRelease(t, "1.0.0"))
+		elsewhere := filepath.Join(b.home, "elsewhere")
+		for _, dir := range []string{"rel/bin", "-", "-P"} {
+			if err := os.MkdirAll(filepath.Join(elsewhere, dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			b.env["CDPATH"], b.env["OLDPWD"] = elsewhere, elsewhere
+			cmd := b.command(scriptPath(t), "--dir", dir)
+			cmd.Dir = b.home
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("--dir %s: %v\n%s", dir, err, out)
+			}
+			b.dir = filepath.Join(b.home, dir)
+			b.bin = filepath.Join(b.dir, "kryptcode")
+			b.version("1.0.0")
+		}
 	})
 }
 

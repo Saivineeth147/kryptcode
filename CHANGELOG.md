@@ -11,6 +11,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Fixed
 
+- `install.sh` shows cosign's own message, tells a signature it could not check from a bad one, and takes `--no-cosign` for networks that cannot reach Sigstore. A relative `--dir` works with `CDPATH` set.
 - `kryptcode init` on Windows shows the start command for PowerShell.
 
 ## [0.4.1] - 2026-12-22

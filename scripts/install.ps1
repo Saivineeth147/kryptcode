@@ -18,6 +18,7 @@ param(
     [string]$Dir,       # default: %LOCALAPPDATA%\Programs\kryptcode
     [switch]$NoPath,    # do not touch PATH
     [switch]$NoInit,    # do not offer to run "kryptcode init"
+    [switch]$NoCosign,  # check the SHA-256 only, also when cosign is installed
     [switch]$DryRun,    # show what would happen, change nothing
     [switch]$Help
 )
@@ -26,7 +27,7 @@ param(
 # not parse and does nothing. It throws and never calls exit, which would close
 # the window of someone who used iex.
 & {
-    param($Version, $Dir, $NoPath, $NoInit, $DryRun, $Help)
+    param($Version, $Dir, $NoPath, $NoInit, $NoCosign, $DryRun, $Help)
 
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # the progress bar makes 5.1 downloads crawl
@@ -43,16 +44,17 @@ param(
 
     if ($Help) {
         Write-Host @'
-Usage: & ([scriptblock]::Create((irm https://kryptcode.com/install.ps1))) [-Version vX.Y.Z] [-Dir DIR] [-NoPath] [-NoInit] [-DryRun]
+Usage: & ([scriptblock]::Create((irm https://kryptcode.com/install.ps1))) [-Version vX.Y.Z] [-Dir DIR] [-NoPath] [-NoInit] [-NoCosign] [-DryRun]
 
   -Version   release to install (default: the latest)
   -Dir       where to put kryptcode.exe (default: %LOCALAPPDATA%\Programs\kryptcode)
   -NoPath    do not add that folder to your user PATH
   -NoInit    do not offer to run "kryptcode init" afterwards
+  -NoCosign  check the SHA-256 only, also when cosign is installed
   -DryRun    show what would be downloaded and where it would go, change nothing
 
 The same as environment variables: KRYPTCODE_VERSION, KRYPTCODE_INSTALL_DIR,
-KRYPTCODE_NO_PATH=1, KRYPTCODE_NO_INIT=1.
+KRYPTCODE_NO_PATH=1, KRYPTCODE_NO_INIT=1, KRYPTCODE_NO_COSIGN=1.
 '@
         return
     }
@@ -70,8 +72,11 @@ KRYPTCODE_NO_PATH=1, KRYPTCODE_NO_INIT=1.
     if ($Version -ne 'latest' -and $Version -notmatch '^v[0-9][A-Za-z0-9.+-]*$') { Fail "version must look like v1.2.3, got: $Version" }
     if ((EnvOr '' 'KRYPTCODE_NO_PATH' '0') -ne '0') { $NoPath = $true }
     if ((EnvOr '' 'KRYPTCODE_NO_INIT' '0') -ne '0') { $NoInit = $true }
-    # For tests: where releases are served from, in GitHub's layout.
+    if ((EnvOr '' 'KRYPTCODE_NO_COSIGN' '0') -ne '0') { $NoCosign = $true }
+    # For tests: where releases are served from, in GitHub's layout. Plain http
+    # only from this computer.
     $base = EnvOr '' 'KRYPTCODE_DOWNLOAD_BASE' "https://github.com/$repo/releases"
+    if ($base -notmatch '^(https://|http://(127\.0\.0\.1|localhost):)[A-Za-z0-9.:/_-]+$') { Fail "KRYPTCODE_DOWNLOAD_BASE must be a plain https:// address, got: $base" }
 
     $Dir = EnvOr $Dir 'KRYPTCODE_INSTALL_DIR' ''
     if (-not $Dir) {
@@ -117,8 +122,11 @@ KRYPTCODE_NO_PATH=1, KRYPTCODE_NO_INIT=1.
     # program writes to stderr into errors, so they must not stop the script here.
     function Quietly([string]$Exe, [string[]]$Arguments) {
         $ErrorActionPreference = 'Continue'
-        try { $out = & $Exe @Arguments 2>$null; $code = $LASTEXITCODE } catch { $out = ''; $code = 1 }
-        return New-Object PSObject -Property @{ Ok = ($code -eq 0); Out = "$out".Trim() }
+        try { $all = @(& $Exe @Arguments 2>&1); $code = $LASTEXITCODE } catch { $all = @($_); $code = 1 }
+        $out = @($all | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] })
+        # 5.1 shows an empty line on stderr as the name of its exception type.
+        $said = @($all | ForEach-Object { "$_" } | Where-Object { $_ -and $_ -ne 'System.Management.Automation.RemoteException' })
+        return New-Object PSObject -Property @{ Ok = ($code -eq 0); Out = "$out".Trim(); Said = $said }
     }
 
     if ($Version -eq 'latest') {
@@ -156,14 +164,24 @@ KRYPTCODE_NO_PATH=1, KRYPTCODE_NO_INIT=1.
         Fetch "$dl/checksums.txt" $sums
 
         $cosign = Get-Command cosign -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($cosign) {
+        if ($NoCosign) {
+            Write-Host 'Not checking the release signature, as asked: checking the SHA-256 only'
+        } elseif ($cosign) {
             Fetch "$dl/checksums.txt.pem" "$sums.pem"
             Fetch "$dl/checksums.txt.sig" "$sums.sig"
             $check = Quietly $cosign.Path @(
                 'verify-blob', '--certificate', "$sums.pem", '--signature', "$sums.sig",
                 '--certificate-identity-regexp', "^https://github.com/$repo/\.github/workflows/release\.yml@refs/tags/v",
                 '--certificate-oidc-issuer', 'https://token.actions.githubusercontent.com', $sums)
-            if (-not $check.Ok) { Fail 'the signature on checksums.txt does not verify; not installing' }
+            if (-not $check.Ok) {
+                $check.Said | ForEach-Object { Write-Host $_ }
+                # A check that could not be made is not a bad signature. cosign also
+                # warns about the network before other errors, so warnings don't count.
+                if (@($check.Said | Where-Object { $_ -cnotmatch '^WARNING' -and $_ -cmatch '(Get|Post) "https://|unknown flag' }).Count -gt 0) {
+                    Fail 'cosign could not check the signature on checksums.txt (its message is above), so nothing was installed. It needs to reach sigstore.dev. To install with the SHA-256 check alone, set $env:KRYPTCODE_NO_COSIGN = 1 and run this again'
+                }
+                Fail "the signature on checksums.txt does not verify (cosign's message is above); not installing"
+            }
             Write-Host 'Signature on checksums.txt verified with cosign'
         } else {
             Write-Host 'cosign not found: checking the SHA-256 only (install cosign to also check the release signature)'
@@ -226,7 +244,7 @@ KRYPTCODE_NO_PATH=1, KRYPTCODE_NO_INIT=1.
         Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    if ($before -and $before -ne $ran.Out) { Write-Host "Updated $before to $($ran.Out -replace '^kryptcode ', '') in $bin" }
+    if ($before -and $before -ne $ran.Out) { Write-Host "Replaced $before with $($ran.Out -replace '^kryptcode ', '') in $bin" }
     else { Write-Host "Installed $($ran.Out) to $bin" }
 
     function SameDir([string]$A, [string]$B) {
@@ -294,4 +312,4 @@ KRYPTCODE_NO_PATH=1, KRYPTCODE_NO_INIT=1.
     Write-Host ''
     Write-Host 'Quick start: https://kryptcode.com/docs/quickstart'
     if ($failed) { Fail 'kryptcode is installed, but "kryptcode init" failed; see the message above' }
-} $Version $Dir $NoPath $NoInit $DryRun $Help
+} $Version $Dir $NoPath $NoInit $NoCosign $DryRun $Help

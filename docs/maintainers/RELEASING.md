@@ -69,7 +69,7 @@ gh attestation verify kryptcode_*_linux_amd64.tar.gz --repo Saivineeth147/kryptc
 
 `scripts/install.sh` (macOS, Linux) and `scripts/install.ps1` (Windows) download `kryptcode_VERSION_OS_ARCH.tar.gz` or `.zip` and `checksums.txt` from the release, so keep the archive `name_template` in `.goreleaser.yaml` as it is. They check the SHA-256, and the Sigstore signature when `cosign` is installed. The site serves its own copies, made by `site/scripts/sync-docs.mjs`, so a change is live only after a site deploy.
 
-`go test ./scripts` runs them against a local copy of a release. On Windows it uses Windows PowerShell 5.1 and PowerShell 7, whichever are installed, and with `CI` set it also checks the user `PATH` in the registry. To try a script by hand, serve files in GitHub's layout and set `KRYPTCODE_DOWNLOAD_BASE`.
+`go test ./scripts` runs them against a local copy of a release. On Windows it uses Windows PowerShell 5.1 and PowerShell 7, whichever are installed, and with `CI` set it also checks the user `PATH` in the registry. To try a script by hand, serve files in GitHub's layout on `http://127.0.0.1:PORT` (or over https) and set `KRYPTCODE_DOWNLOAD_BASE`.
 
 ## Package managers
 

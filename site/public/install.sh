@@ -22,14 +22,16 @@ die() { printf 'kryptcode install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
 	cat <<'USAGE'
-Usage: install.sh [--version vX.Y.Z] [--dir DIR] [--no-init] [--dry-run]
+Usage: install.sh [--version vX.Y.Z] [--dir DIR] [--no-init] [--no-cosign] [--dry-run]
 
   --version   release to install (default: the latest)
   --dir       where to put the binary (default: /usr/local/bin if writable, else ~/.local/bin)
   --no-init   do not offer to run "kryptcode init" afterwards
+  --no-cosign check the SHA-256 only, also when cosign is installed
   --dry-run   show what would be downloaded and where it would go, change nothing
 
-The same as environment variables: KRYPTCODE_VERSION, KRYPTCODE_INSTALL_DIR, KRYPTCODE_NO_INIT=1.
+The same as environment variables: KRYPTCODE_VERSION, KRYPTCODE_INSTALL_DIR, KRYPTCODE_NO_INIT=1,
+KRYPTCODE_NO_COSIGN=1.
 USAGE
 }
 
@@ -63,9 +65,16 @@ main() {
 	version="${KRYPTCODE_VERSION:-latest}"
 	dir="${KRYPTCODE_INSTALL_DIR:-}"
 	no_init="${KRYPTCODE_NO_INIT:-0}"
+	no_cosign="${KRYPTCODE_NO_COSIGN:-0}"
 	dry_run=0
-	# For tests: where releases are served from, in GitHub's layout.
+	# For tests: where releases are served from, in GitHub's layout. Plain http
+	# only from this computer.
 	base="${KRYPTCODE_DOWNLOAD_BASE:-https://github.com/$repo/releases}"
+	case "$base" in
+	*[!A-Za-z0-9.:/_-]*) die "KRYPTCODE_DOWNLOAD_BASE is not a plain address: $base" ;;
+	https://* | http://127.0.0.1:* | http://localhost:*) ;;
+	*) die "KRYPTCODE_DOWNLOAD_BASE must start with https://, got: $base" ;;
+	esac
 
 	while [ $# -gt 0 ]; do
 		case "$1" in
@@ -74,6 +83,7 @@ main() {
 		--dir) [ $# -ge 2 ] || { usage >&2; exit 2; }; dir="$2"; shift 2 ;;
 		--dir=*) dir="${1#*=}"; shift ;;
 		--no-init) no_init=1; shift ;;
+		--no-cosign) no_cosign=1; shift ;;
 		--dry-run) dry_run=1; shift ;;
 		-h | --help) usage; exit 0 ;;
 		*) printf 'unknown option: %s\n' "$1" >&2; usage >&2; exit 2 ;;
@@ -155,15 +165,27 @@ main() {
 	fetch -o "$tmp/$archive" "$dl/$archive" || die "download failed: $dl/$archive"
 	fetch -o "$tmp/checksums.txt" "$dl/checksums.txt" || die "download failed: $dl/checksums.txt"
 
-	if command -v cosign >/dev/null 2>&1; then
+	if [ "$no_cosign" != 0 ]; then
+		say "Not checking the release signature, as asked: checking the SHA-256 only"
+	elif command -v cosign >/dev/null 2>&1; then
 		fetch -o "$tmp/checksums.txt.pem" "$dl/checksums.txt.pem" || die "download failed: checksums.txt.pem"
 		fetch -o "$tmp/checksums.txt.sig" "$dl/checksums.txt.sig" || die "download failed: checksums.txt.sig"
-		cosign verify-blob \
+		if said=$(cosign verify-blob \
 			--certificate "$tmp/checksums.txt.pem" --signature "$tmp/checksums.txt.sig" \
 			--certificate-identity-regexp "^https://github.com/$repo/\.github/workflows/release\.yml@refs/tags/v" \
 			--certificate-oidc-issuer https://token.actions.githubusercontent.com \
-			"$tmp/checksums.txt" >/dev/null 2>&1 || die "the signature on checksums.txt does not verify; not installing"
-		say "Signature on checksums.txt verified with cosign"
+			"$tmp/checksums.txt" 2>&1 </dev/null); then
+			say "Signature on checksums.txt verified with cosign"
+		else
+			printf '%s\n' "$said" >&2
+			# A check that could not be made is not a bad signature. cosign also
+			# warns about the network before other errors, so warnings don't count.
+			case "$(printf '%s\n' "$said" | grep -v '^WARNING' || true)" in
+			*'Get "https://'* | *'Post "https://'* | *'unknown flag'*)
+				die "cosign could not check the signature on checksums.txt (its message is above), so nothing was installed. It needs to reach sigstore.dev. To install with the SHA-256 check alone, use --no-cosign or set KRYPTCODE_NO_COSIGN=1" ;;
+			*) die "the signature on checksums.txt does not verify (cosign's message is above); not installing" ;;
+			esac
+		fi
 	else
 		say "cosign not found: checking the SHA-256 only (install cosign to also check the release signature)"
 	fi
@@ -175,8 +197,10 @@ main() {
 	say "SHA-256 matches checksums.txt"
 
 	tar -xzf "$tmp/$archive" -C "$tmp" kryptcode || die "the archive has no kryptcode binary"
+	# With a ./ in front, cd neither searches CDPATH nor reads "-" as an option.
+	case "$dir" in /*) ;; *) dir="./$dir" ;; esac
 	mkdir -p "$dir" || die "cannot create $dir; choose another with --dir"
-	dir=$(cd "$dir" && pwd) || die "cannot open $dir"
+	dir=$(CDPATH='' cd "$dir" && pwd) || die "cannot open $dir"
 	bin="$dir/kryptcode"
 	[ ! -d "$bin" ] || die "$bin is a folder; move it, or choose another place with --dir"
 	case "$(readlink "$bin" 2>/dev/null || true)" in
@@ -192,7 +216,7 @@ main() {
 	mv -f "$new" "$bin" || die "cannot replace $bin"
 
 	if [ -n "$old" ] && [ "$old" != "$ver" ]; then
-		say "Updated $old to ${ver#kryptcode } in $bin"
+		say "Replaced $old with ${ver#kryptcode } in $bin"
 	else
 		say "Installed $ver to $bin"
 	fi
