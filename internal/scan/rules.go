@@ -635,7 +635,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			for _, c := range append([]string{j.If}, stepIfs(steps)...) {
 				for _, m := range posOutTestRe.FindAllStringSubmatch(strings.ToLower(c), -1) {
 					id, name, val := m[1]+m[4], m[2]+m[5], m[3]+m[6]
-					if id == strings.ToLower(s.ID) && posValRe.MatchString(val) && a.outputCredited(s, name, val) {
+					if strings.EqualFold(id, s.ID) && posValRe.MatchString(val) && a.outputCredited(s, name, val) {
 						gateSteps[id+"."+name+"="+val] = true
 					}
 				}
@@ -1019,12 +1019,12 @@ func coeOf(v string) coeKind {
 var (
 	// exitStopRe is an exit with a status that may be non-zero: a number
 	// other than 0 or a variable.
-	exitStopRe  = regexp.MustCompile(`\bexit[ \t]+([1-9][0-9]*|\$\{?[A-Za-z_?][\w]*\}?)`)
+	exitStopRe  = regexp.MustCompile(`\bexit[ \t]+([1-9]\d*|\$\{?[A-Za-z_?]\w*\}?)`)
 	grepQRe     = regexp.MustCompile(`\bgrep\s+-\w*q`)
 	setPlusERe  = regexp.MustCompile(`(?m)(^|[;&\s])set\s+(\+e\b|\+o\s+errexit)`)
 	shHeredocRe = regexp.MustCompile(`<<-?[ \t]*(['"]?)([A-Za-z_]\w*)(['"]?)`)
 	funcDefRe   = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+)?([A-Za-z_][\w-]*)[ \t]*(?:\([ \t]*\))?[ \t]*\{`)
-	bareVarRe   = regexp.MustCompile(`^\$\{?[A-Za-z_?][\w]*\}?$`)
+	bareVarRe   = regexp.MustCompile(`^\$\{?[A-Za-z_?]\w*\}?$`)
 	// condStartRe starts a command whose failure doesn't stop bash -e.
 	condStartRe = regexp.MustCompile(`^(if|elif|while|until|!)(\s|$)`)
 	keywordRe   = regexp.MustCompile(`^(then|do|else)\s+`)
@@ -1161,9 +1161,7 @@ func knownNoStop(s *step) bool {
 	return checks > 0
 }
 
-var (
-	scriptOutputRe = regexp.MustCompile(`setOutput\s*\(|GITHUB_OUTPUT`)
-)
+var scriptOutputRe = regexp.MustCompile(`setOutput\s*\(|GITHUB_OUTPUT`)
 
 // scriptText is the code a step runs in actions/github-script, and in
 // repository scripts it starts, as far as the scan could read them.
@@ -1582,22 +1580,17 @@ func (a *analyzer) outputCredited(s *step, name, val string) bool {
 	return false
 }
 
-var (
-	needsOutRe = regexp.MustCompile(`needs\s*\.\s*([\w-]+)\s*\.\s*outputs\s*\.\s*([\w-]+)`)
-	stepsOutRe = regexp.MustCompile(`steps\s*\.\s*([\w-]+)\s*\.\s*outputs`)
-)
-
 // outputGate reports whether cond tests an output of dep for a value
 // that a step of dep writes only when its permission check passed.
 func (a *analyzer) outputGate(dep *job, cond string) bool {
 	for _, m := range needsPosTestRe.FindAllStringSubmatch(strings.ToLower(cond), -1) {
 		depID, name, val := m[1]+m[4], m[2]+m[5], m[3]+m[6]
-		if depID != strings.ToLower(dep.ID) || !posValRe.MatchString(val) {
+		if !strings.EqualFold(depID, dep.ID) || !posValRe.MatchString(val) {
 			continue
 		}
 		var out value
 		for k, v := range dep.Outputs {
-			if strings.ToLower(k) == name {
+			if strings.EqualFold(k, name) {
 				out = v
 			}
 		}
@@ -1629,7 +1622,7 @@ var (
 
 func stepByID(j *job, id string) *step {
 	for i := range j.Steps {
-		if strings.ToLower(j.Steps[i].ID) == id {
+		if strings.EqualFold(j.Steps[i].ID, id) {
 			return &j.Steps[i]
 		}
 	}
@@ -1729,15 +1722,15 @@ func catchSwallows(code string) bool {
 	c := blockCommentRe.ReplaceAllString(code, "")
 	c = lineCommentRe.ReplaceAllString(c, "")
 	for _, loc := range jsCatchRe.FindAllStringIndex(c, -1) {
-		open, close := byte('{'), byte('}')
+		left, right := byte('{'), byte('}')
 		if c[loc[1]-1] == '(' {
-			open, close = '(', ')'
+			left, right = '(', ')'
 		}
 		depth, end := 1, len(c)
 		for i := loc[1]; i < len(c); i++ {
-			if c[i] == open {
+			if c[i] == left {
 				depth++
-			} else if c[i] == close {
+			} else if c[i] == right {
 				depth--
 				if depth == 0 {
 					end = i
