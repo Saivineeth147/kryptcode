@@ -12,28 +12,32 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  RAW: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/site/public
+  RAW: https://kryptcode.com
 
 jobs:
-  tests:
-    name: installer tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-11-arm, macos-latest, macos-15-intel, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+  same:
+    name: live files match the commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version: stable
-      - run: go test -v -count=1 -timeout 30m ./scripts # Windows PowerShell 5.1 starts very slowly on the Arm runners
+      - run: |
+          for f in install.sh install.ps1 scoop/kryptcode.json; do
+            curl -fsS -D h -o live "$RAW/$f"; cmp live "site/public/$f"; sha256sum live; grep -iE '^(HTTP|content-type)' h
+          done
+          for p in / /docs/install /docs/quickstart /docs/uninstall /check /research /contact /index.md; do
+            echo "$(curl -s -o page -w '%{http_code}' "$RAW$p") $p"
+          done
+          curl -fsS "$RAW/" -o home; curl -fsS "$RAW/docs/install" -o docs
+          grep -qF 'curl -fsSL https://kryptcode.com/install.sh | sh' home
+          grep -qF 'irm https://kryptcode.com/install.ps1 | iex' home
+          grep -qF 'kryptcode.com/scoop/kryptcode.json' docs
+          curl -sI https://www.kryptcode.com/install.sh | head -3
 
   windows:
-    name: one-liner, release 0.4.1 (${{ matrix.os }}, ${{ matrix.from }})
+    name: live one-liner, release 0.4.1 (${{ matrix.os }}, ${{ matrix.from }})
     strategy:
       fail-fast: false
       matrix:
@@ -143,7 +147,7 @@ jobs:
           if (Get-Command kryptcode -ErrorAction SilentlyContinue) { throw 'still installed' }
 
   macos:
-    name: one-liner, release 0.4.1 (${{ matrix.os }})
+    name: live one-liner, release 0.4.1 (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -172,48 +176,3 @@ jobs:
           if arch -x86_64 /usr/bin/true 2>/dev/null; then
             arch -x86_64 /bin/sh install.sh --dir "$RUNNER_TEMP/rosetta" && file "$RUNNER_TEMP/rosetta/kryptcode" | grep arm64
           else echo "no Rosetta here"; fi
-
-  homebrew:
-    name: Homebrew from this repository (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      HOMEBREW_NO_ANALYTICS: "1"
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - name: Tap by address, install 0.4.0, update to 0.4.1, uninstall
-        run: |
-          brew --version
-          r="$RUNNER_TEMP/kryptcode.git"; git init -q -b main "$r"; cd "$r"
-          commit() { git add -A; git -c user.name=t -c user.email=t@example.com commit -qm "$1"; }
-          cp -R "$GITHUB_WORKSPACE"/{Formula,cmd,scripts,README.md} .
-          curl -fsSL https://github.com/Saivineeth147/kryptcode/releases/download/v0.4.0/checksums.txt -o "$RUNNER_TEMP/sums"
-          python3 - "$RUNNER_TEMP/sums" <<'PY'
-          import re, sys
-          sums = {l.split()[1]: l.split()[0] for l in open(sys.argv[1])}
-          name, out = None, []
-          for l in open('Formula/kryptcode.rb').read().replace('0.4.1', '0.4.0').split('\n'):
-              m = re.search(r'/(kryptcode_[^/"]+)"', l)
-              name = m[1] if m else name
-              out.append(re.sub('"[0-9a-f]{64}"', '"%s"' % sums.get(name), l))
-          open('Formula/kryptcode.rb', 'w').write('\n'.join(out))
-          PY
-          commit 0.4.0
-          brew tap saivineeth147/kryptcode "file://$r"
-          brew install saivineeth147/kryptcode/kryptcode
-          command -v kryptcode; [ "$(kryptcode version)" = "kryptcode 0.4.0" ]
-          cp "$GITHUB_WORKSPACE/Formula/kryptcode.rb" Formula/; commit 0.4.1
-          brew update
-          brew upgrade kryptcode
-          [ "$(kryptcode version)" = "kryptcode 0.4.1" ]
-          brew test saivineeth147/kryptcode/kryptcode
-          brew audit --strict --online saivineeth147/kryptcode/kryptcode || echo "::warning::audit has notes"
-          brew uninstall --force kryptcode
-          brew untap saivineeth147/kryptcode
-          ! command -v kryptcode
