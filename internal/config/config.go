@@ -128,6 +128,10 @@ type Config struct {
 	// OnePassword: a secret comes from 1Password, so the credentials of its
 	// command line tool must not reach an agent either.
 	OnePassword bool
+
+	// NotRead maps the secrets whose key was left in a key store to the
+	// store's name.
+	NotRead map[string]string
 }
 
 // Options say how much of a config to load.
@@ -139,6 +143,9 @@ type Options struct {
 	// SkipStores: do not read the keychain or 1Password, which may ask the
 	// user. Those secrets have no value then.
 	SkipStores bool
+	// CheckStores: as SkipStores, but report a store that cannot work on
+	// this machine. The store's tool is looked for and not started.
+	CheckStores bool
 	// Reading, if set, is told before each read from a store, so that a
 	// prompt does not come as a surprise.
 	Reading func(secret, store string)
@@ -148,7 +155,9 @@ type Options struct {
 
 // keyReader is a keystore.Reader, or a fake one in tests.
 type keyReader interface {
+	KeychainReady() error
 	Keychain(service, account string) ([]byte, error)
+	OnePasswordReady() error
 	OnePassword(ref string) ([]byte, error)
 }
 
@@ -156,6 +165,7 @@ type keyReader interface {
 type storeRead struct {
 	secret int // its place in the list
 	store  string
+	ready  func(keyReader) error
 	get    func(keyReader) ([]byte, error)
 }
 
@@ -421,14 +431,14 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 			if err := keystore.CheckName(k.Account); err != nil {
 				bad("%s: from_keychain: account %w", where, err)
 			}
-			reads = append(reads, storeRead{len(list), "the keychain", func(r keyReader) ([]byte, error) { return r.Keychain(k.Service, k.Account) }})
+			reads = append(reads, storeRead{len(list), "the keychain", keyReader.KeychainReady, func(r keyReader) ([]byte, error) { return r.Keychain(k.Service, k.Account) }})
 		}
 		if s.From1Password != "" {
 			c.OnePassword = true
 			if err := keystore.CheckRef(s.From1Password); err != nil {
 				bad("%s: from_1password %w", where, err)
 			}
-			reads = append(reads, storeRead{len(list), "1Password", func(r keyReader) ([]byte, error) { return r.OnePassword(s.From1Password) }})
+			reads = append(reads, storeRead{len(list), "1Password", keyReader.OnePasswordReady, func(r keyReader) ([]byte, error) { return r.OnePassword(s.From1Password) }})
 		}
 		switch {
 		case s.FromKeychain != nil, s.From1Password != "":
@@ -567,7 +577,15 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 		c.PrivateEnv = append(c.PrivateEnv, "OP_SERVICE_ACCOUNT_TOKEN", "OP_CONNECT_TOKEN")
 	}
 	if len(errs) == 0 && !agentSide && !o.SkipStores && len(reads) > 0 {
-		c.readStores(list, reads, o, expandIfSet(f.OpPath, baseDir, getenv), bad)
+		r := o.stores
+		if r == nil {
+			r = c.keyReader(expandIfSet(f.OpPath, baseDir, getenv))
+		}
+		if o.CheckStores {
+			c.checkStores(list, reads, r, bad)
+		} else {
+			c.readStores(list, reads, r, o.Reading, bad)
+		}
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
@@ -575,23 +593,37 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 	return c, nil
 }
 
-// readStores fills in the values that come from key stores.
-func (c *Config) readStores(list []secrets.Secret, reads []storeRead, o Options, opPath string, bad func(string, ...any)) {
-	r := o.stores
-	if r == nil {
-		if opPath != "" {
-			// Relative when the config was named by a relative path.
-			if abs, err := filepath.Abs(opPath); err == nil {
-				opPath = abs
-			}
+func (c *Config) keyReader(opPath string) keyReader {
+	if opPath != "" {
+		// Relative when the config was named by a relative path.
+		if abs, err := filepath.Abs(opPath); err == nil {
+			opPath = abs
 		}
-		r = &keystore.Reader{OpPath: opPath, Environ: c.withoutOwnSecrets(os.Environ())}
 	}
+	return &keystore.Reader{OpPath: opPath, Environ: c.withoutOwnSecrets(os.Environ())}
+}
+
+// checkStores checks the key stores as far as that goes without reading.
+func (c *Config) checkStores(list []secrets.Secret, reads []storeRead, r keyReader, bad func(string, ...any)) {
+	c.NotRead = map[string]string{}
+	told := map[string]bool{}
+	for _, rd := range reads {
+		name := list[rd.secret].Name
+		c.NotRead[name] = rd.store
+		if err := rd.ready(r); err != nil && !told[rd.store] {
+			told[rd.store] = true // the same for every secret there
+			bad("secret %q: %w", name, err)
+		}
+	}
+}
+
+// readStores fills in the values that come from key stores.
+func (c *Config) readStores(list []secrets.Secret, reads []storeRead, r keyReader, reading func(secret, store string), bad func(string, ...any)) {
 	for _, rd := range reads {
 		sec := &list[rd.secret]
 		where := fmt.Sprintf("secret %q", sec.Name)
-		if o.Reading != nil {
-			o.Reading(sec.Name, rd.store)
+		if reading != nil {
+			reading(sec.Name, rd.store)
 		}
 		v, err := rd.get(r)
 		if err != nil {

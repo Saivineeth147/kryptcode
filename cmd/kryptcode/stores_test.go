@@ -5,8 +5,10 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -33,22 +35,85 @@ func TestVaultCredentialsStayOut(t *testing.T) {
 	}
 }
 
-// login and logout must not make anyone unlock a key store.
-func TestSignInReadsNoKeyStore(t *testing.T) {
+// TestSelfHelper is kryptcode itself, for runSelf.
+func TestSelfHelper(t *testing.T) {
+	if os.Getenv("KRYPTCODE_TEST_SELF") == "" {
+		t.Skip("only as a child process")
+	}
+	i := slices.Index(os.Args, "--")
+	os.Args = append(os.Args[:1:1], os.Args[i+1:]...)
+	main()
+	os.Exit(0)
+}
+
+// runSelf runs kryptcode in a process of its own and returns all it prints.
+func runSelf(t *testing.T, args []string) string {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], append([]string{"-test.run=^TestSelfHelper$", "--"}, args...)...)
+	cmd.Env = append(os.Environ(), "KRYPTCODE_TEST_SELF=1", "OP_SERVICE_ACCOUNT_TOKEN=", "OP_CONNECT_TOKEN=")
+	out, _ := cmd.CombinedOutput()
+	return string(out)
+}
+
+// Only run and check --read-keys may start op: 1Password approves it for the
+// whole terminal window, and an agent may be started there next (F-90).
+func TestWhichCommandsReadKeyStores(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in tool is a shell script")
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "op"), []byte("#!/bin/sh\ntouch "+dir+"/ran\n"), 0o755)
+	ran := filepath.Join(dir, "ran")
+	os.WriteFile(filepath.Join(dir, "op"), []byte("#!/bin/sh\necho x >> "+ran+"\nprintf sk-FAKE-from-op\n"), 0o755)
 	p := filepath.Join(dir, "kryptcode.yaml")
-	os.WriteFile(p, []byte("op_path: op\nsecrets:\n  - {name: x, from_1password: op://v/i/f, hosts: [a.com]}\n"), 0o600)
-	if err := cmdLogout([]string{"--config", p, "none"}); err == nil || !strings.Contains(err.Error(), "no oauth connection") {
-		t.Fatal(err)
+	os.WriteFile(p, []byte("require_agent_auth: false\nop_path: op\nagents:\n  - name: a\nsecrets:\n  - {name: x, from_1password: op://v/i/f, hosts: [a.com], export_as: [K]}\n"), 0o600)
+	for _, args := range [][]string{
+		{"check"},
+		{"check", "--json"},
+		{"doctor"},
+		{"env", "--agent", "a"},
+		{"exec", "--agent", "a", "--", "true"},
+		{"why", "https://a.com/"},
+		{"login", "none"},
+		{"logout", "none"},
+		{"ca"},
+		{"init"},
+	} {
+		out := runSelf(t, append([]string{args[0], "--config", p}, args[1:]...))
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("%v started op: %s", args, out)
+		}
+		if args[0] == "check" && !strings.Contains(out, "not read from 1Password") {
+			t.Errorf("%v does not say that the key was not read: %s", args, out)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
-		t.Fatal("logout read 1Password")
+	for _, args := range [][]string{{"check", "--read-keys"}, {"check", "--read-keys", "--json"}} {
+		os.Remove(ran)
+		out := runSelf(t, append([]string{args[0], "--config", p}, args[1:]...))
+		if _, err := os.Stat(ran); err != nil || strings.Contains(out, "not read") || strings.Contains(out, "sk-FAKE") ||
+			strings.Count(out, "start your agents in another window") != 1 {
+			t.Errorf("%v: op ran: %v; %s", args, err == nil, out)
+		}
 	}
-	if err := cmdCheck([]string{"--config", p}); err == nil || !strings.Contains(err.Error(), "is empty") {
-		t.Fatal(err)
+	// Without op, check still says what run would trip over.
+	os.Remove(filepath.Join(dir, "op"))
+	if out := runSelf(t, []string{"check", "--config", p}); !strings.Contains(out, "cannot be used") {
+		t.Error(out)
+	}
+}
+
+// A missing file that the config names is not a missing config.
+func TestMissingFileIsNotMissingConfig(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "kryptcode.yaml")
+	os.WriteFile(p, []byte("agents:\n  - {name: a, token_file: gone}\n"), 0o600)
+	for _, args := range [][]string{{"check"}, {"check", "--json"}, {"doctor"}, {"why", "https://a.com/"}} {
+		out := runSelf(t, append([]string{args[0], "--config", p}, args[1:]...))
+		if strings.Contains(out, "no config at") || !strings.Contains(out, "gone") {
+			t.Errorf("%v: %s", args, out)
+		}
+		os.Rename(p, p+".x")
+		if out := runSelf(t, append([]string{args[0], "--config", p}, args[1:]...)); !strings.Contains(out, "no config at") {
+			t.Errorf("%v without a config: %s", args, out)
+		}
+		os.Rename(p+".x", p)
 	}
 }

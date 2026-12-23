@@ -19,6 +19,8 @@ import (
 type fakeStores struct {
 	values map[string]string
 	read   []string
+
+	notReady error
 }
 
 func (f *fakeStores) get(id string) ([]byte, error) {
@@ -31,6 +33,8 @@ func (f *fakeStores) get(id string) ([]byte, error) {
 
 func (f *fakeStores) Keychain(s, a string) ([]byte, error)   { return f.get(s + "|" + a) }
 func (f *fakeStores) OnePassword(ref string) ([]byte, error) { return f.get(ref) }
+func (f *fakeStores) KeychainReady() error                   { return f.notReady }
+func (f *fakeStores) OnePasswordReady() error                { return f.notReady }
 
 const storesConfig = `
 secrets:
@@ -183,5 +187,30 @@ func TestOpPathAndEnvironment(t *testing.T) {
 	seen, _ := os.ReadFile(filepath.Join(dir, "seen"))
 	if s := string(seen); strings.Contains(s, "ghp_1234567890") || strings.Contains(s, "agent-token-value") || !strings.Contains(s, "OP_SERVICE_ACCOUNT_TOKEN=ops_FAKE") {
 		t.Fatalf("op's environment:\n%s", s)
+	}
+}
+
+// kryptcode check: the stores are looked at and not read.
+func TestKeyStoresAreCheckedWithoutReading(t *testing.T) {
+	f := &fakeStores{}
+	o := Options{Getenv: goodEnv, stores: f, CheckStores: true, Reading: func(string, string) { t.Error("announced a read") }}
+	c, err := parse([]byte(storesConfig), t.TempDir(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.read) != 0 || len(c.NotRead) != 2 || c.NotRead["github"] != "the keychain" || c.NotRead["openai"] != "1Password" {
+		t.Fatalf("read %v, not read %v", f.read, c.NotRead)
+	}
+	// A store that cannot work is an error, told once per store.
+	f.notReady = errors.New("cannot work here")
+	twice := storesConfig + "  - {name: again, from_1password: op://a/b/c, hosts: [b.com]}\n"
+	_, err = parse([]byte(twice), t.TempDir(), o)
+	if err == nil || strings.Count(err.Error(), "cannot work here") != 2 || len(f.read) != 0 {
+		t.Fatalf("%v, read %v", err, f.read)
+	}
+	// Bad references are still found, before the stores are looked at.
+	_, err = parse([]byte(strings.Replace(storesConfig, "op://", "", 1)), t.TempDir(), o)
+	if err == nil || !strings.Contains(err.Error(), "must look like op://") || strings.Contains(err.Error(), "cannot work") {
+		t.Fatal(err)
 	}
 }

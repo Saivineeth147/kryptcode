@@ -66,7 +66,7 @@ The server answers 401 and the audit line has `unbound_placeholders` instead of 
 
 ## Keys from the keychain or 1Password
 
-`kryptcode run` and `kryptcode check` read these. When one cannot be read, they say why and stop. After a store fails in a way that would repeat (locked, signed out, no answer), its other secrets are not tried.
+`kryptcode run` reads these, and so does `kryptcode check --read-keys`. Run both in a window where you start no agents. When a key cannot be read, they say why and stop. After a store fails in a way that would repeat (locked, signed out, no answer), its other secrets are not tried.
 
 | What you see | Why | Fix |
 |---|---|---|
@@ -78,7 +78,7 @@ The server answers 401 and the audit line has `unbound_placeholders` instead of 
 | `every user of this machine can change ...` | The tool, or a folder it is in, is writable by everyone. | Fix the permissions (`chmod o-w`), or install `op` elsewhere. |
 | `1Password's op says: ...` | What `op` reported. | If it is about signing in: unlock the 1Password app and turn on its command line integration, or run `op signin`. If it names an item or field, copy the secret reference from the 1Password app. |
 | `the value there has more than one line` | The item holds a note or a private key, not a single key. | Put the key alone in its own field. |
-| The API says the key is wrong, and `check` warns about 128 characters | macOS cut the key when it was typed at `security`'s prompt. | Add it again in the Keychain Access app. |
+| The API says the key is wrong, and `run` warns about 128 characters | macOS cut the key when it was typed at `security`'s prompt. | Add it again in the Keychain Access app. |
 | The API says the key is wrong after you changed it in the store | Keys are read once, at start. | Restart `kryptcode run`. |
 
 ## OAuth

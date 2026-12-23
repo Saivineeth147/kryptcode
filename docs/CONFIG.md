@@ -123,7 +123,7 @@ Two ways to add a key:
   security add-generic-password -s kryptcode -a github -T "" -w
   ```
 
-  At that prompt macOS silently cuts a key after 128 characters, and some API keys are longer. `run` and `check` warn when a value is exactly 128 long.
+  At that prompt macOS silently cuts a key after 128 characters, and some API keys are longer. `run` warns when a value is exactly 128 long.
 
 `-T ""` means that no program may read the item without asking you. When macOS asks, choose **Allow**, not **Always Allow**: see the limits below.
 
@@ -134,7 +134,7 @@ KryptCode looks for `op` only in these places, never on `PATH`, so another progr
 **Limits.** An agent runs as you, and can start `security` and `op` itself. A key store does not change that:
 
 - **Keychain:** an item added without `-T ""`, or one for which you once chose Always Allow, can be read by any program you run, the agent included, without a prompt. That is no safer than a file.
-- **1Password:** once you approve `op` in a terminal window, 1Password lets everything in that window use it for a while (10 minutes after the last use, 12 hours at most). Run `kryptcode run` in a window of its own and start agents in another. A service account token opens everything that account can read, for anyone who has it: give it only to `kryptcode run`. `kryptcode exec` keeps it out of the agent's environment.
+- **1Password:** once you approve `op` in a terminal window, 1Password lets everything in that window use it for a while (10 minutes after the last use, 12 hours at most). KryptCode cannot take that away from an agent. So never approve `op` in a window where you start agents, for KryptCode or for anything else: run `kryptcode run` (and `kryptcode check --read-keys`) in a window of its own, and start no agent there afterwards. Plain `kryptcode check` does not start `op`. A service account token opens everything that account can read, for anyone who has it: give it only to `kryptcode run`. `kryptcode exec` keeps it out of the agent's environment.
 - **Prompts:** if macOS or 1Password asks for approval when you have not just started KryptCode, refuse. The agent may be asking.
 - **Copies:** `exec` finds copies of `from_env` and `from_file` keys under other names in your environment and removes them. It cannot do that for these keys, because it does not read them.
 

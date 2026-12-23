@@ -79,7 +79,7 @@ func doctor(path, only string, timeout time.Duration) []check {
 
 	c, err := config.LoadAgentSide(path, os.Getenv)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if noConfig(path, err) {
 			add("config", "fail", "no config at "+path, "kryptcode init")
 		} else {
 			add("config", "fail", err.Error(), "kryptcode check")
