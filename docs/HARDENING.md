@@ -4,7 +4,7 @@ On its own, KryptCode keeps secrets out of what an agent reads and sends through
 
 There are three ways to get there.
 
-## The lock (Linux)
+## The lock (Linux and macOS)
 
 ```sh
 kryptcode exec --agent claude-code --lock -- claude
@@ -12,7 +12,11 @@ kryptcode exec --agent claude-code --lock -- claude
 
 The operating system then keeps the agent, and every program it starts, behind KryptCode. No container, no second user and no `sudo` is needed. If the lock cannot be put in place, the agent is not started. [CLI.md](CLI.md#the-lock) says what works differently inside, and [THREAT_MODEL.md](THREAT_MODEL.md#the-lock) what the lock covers and what it does not.
 
-It needs Linux 5.12 or later and user namespaces.
+It needs Linux 5.12 or later and user namespaces, or macOS (checked on 15 and 26).
+
+### macOS
+
+Nothing needs to be installed. Run `kryptcode run` in a terminal window of its own, and set the variables with your real keys only there: macOS shows the environment of a program to all your other programs. KryptCode wipes its own, and `exec --lock` refuses to start while another program shows one of the keys.
 
 ### Ubuntu
 
@@ -29,7 +33,7 @@ The first line stops if `kryptcode` is not on your `PATH`. The profile restricts
 
 ## Containers
 
-Use this on macOS and Windows, or where the lock does not work.
+Use this on Windows, or where the lock does not work.
 
 [`examples/docker/`](../examples/docker/) runs KryptCode and an agent in two containers:
 

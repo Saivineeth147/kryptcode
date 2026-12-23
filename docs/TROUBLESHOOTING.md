@@ -31,9 +31,11 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 |---|---|---|
 | `cannot put the lock in place: ... Add one for kryptcode` | Ubuntu 23.10 and later limits user namespaces. | Add the AppArmor profile from [HARDENING.md](HARDENING.md#ubuntu). |
 | `is private to KryptCode, but the lock can only hide it in a folder of its own` | A `from_file` secret, a token file or the audit log is outside KryptCode's folder. | Move it there and change the path in the config. |
-| The agent cannot reach a local database or server | Inside the lock, `localhost` is the agent's own. | `--lock-allow-port PORT` for each port it needs. |
-| `Read-only file system` for `.bashrc`, `.gitconfig` or similar | The lock protects files that run by themselves later. | Make that change yourself, outside. |
-| A program is not found, or a file in `/tmp` is missing | The lock replaces `/tmp` and `/run`. | Install the program in your home folder, and keep files for the agent in the project. |
+| `has ... in its environment, which macOS shows to every program of yours` | Another program was started with one of KryptCode's keys, for example from a terminal where it is exported. | End that program, and set the variable only in the terminal that runs `kryptcode run`. |
+| The agent cannot reach a local database or server, or cannot listen on a port (macOS) | The lock keeps `localhost` from it. | `--lock-allow-port PORT` for each port it needs. |
+| `sandbox_apply: Operation not permitted` (macOS) | The agent's own sandbox cannot run inside the lock. | Switch that sandbox off for this session. The lock still holds the agent. |
+| `Read-only file system` or `Operation not permitted` for `.bashrc`, `.gitconfig` or similar | The lock protects files that run by themselves later. | Make that change yourself, outside. |
+| A program is not found, or a file in `/tmp` is missing | On Linux, the lock replaces `/tmp` and `/run`. | Install the program in your home folder, and keep files for the agent in the project. |
 
 ## TLS errors
 
