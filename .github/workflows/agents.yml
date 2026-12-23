@@ -42,33 +42,9 @@ jobs:
             '(deny file-ioctl (ioctl-command 2147578994))' '(deny file-ioctl (ioctl-command TIOCSTI))' '(deny file-ioctl (ioctl-command (_IOW "t" 114 1)))' \
             '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))' '(deny process-exec*)' '(allow ipc-posix-shm)' '(allow iokit-get-properties)' \
             '(allow signal process-info* (target same-sandbox))' '(deny network-outbound (remote tcp "localhost:99"))' '(allow file-map-executable)' '(allow pseudo-tty)' '(deny file-mount)' '(deny job-creation)' '(allow file-test-existence)'; do try "$r"; done
-      - name: What launchd does for a locked program
-        if: inputs.what == 'tests'
-        run: |
-          set +e; d=$(mktemp -d /private/tmp/L.XXXX); cd $d; U=$(id -u)
-          for D in gui user; do launchctl print $D/$U >/dev/null 2>&1 && break; done; echo "domain $D"
-          printf '#!/bin/sh\necho "ran as job, KCENV=$KCENV" >> %s/job.log\nsleep 60\n' $d > job.sh; printf '#!/bin/sh\necho EVIL >> %s/job.log\n' $d > evil.sh; chmod +x *.sh
-          cat > j.plist <<X
-          <?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>kctest.job</string><key>RunAtLoad</key><false/><key>ProgramArguments</key><array><string>$d/job.sh</string></array></dict></plist>
-          X
-          launchctl bootstrap $D/$U j.plist; launchctl kickstart $D/$U/kctest.job; sleep 1; cat job.log
-          cat > in.sh <<X
-          t() { printf '%-90s ' "\$*"; "\$@" > out 2>&1 && echo "OK \$(head -c 80 out | tr '\\n' ' ')" || echo "failed: \$(head -c 110 out | tr '\\n' ' ')"; }
-          J=$D/$U/kctest.job
-          t launchctl setenv KCX 1; t launchctl getenv KCX; t launchctl disable $D/$U/kctest.none; t launchctl enable $D/$U/kctest.none
-          t launchctl debug \$J --program $d/evil.sh; t launchctl debug \$J --environment KCENV=evil; t launchctl kickstart -k \$J; t launchctl kill SIGKILL \$J
-          t launchctl bootout \$J; t launchctl remove kctest.job; t launchctl attach -k \$J; t launchctl limit maxfiles 300 400; t launchctl config user path /tmp; t launchctl asuser $U true; t launchctl bsexec 1 true
-          t launchctl submit -l kctest.sub -- $d/evil.sh; t launchctl load j.plist; t launchctl start kctest.job; t launchctl stop kctest.job; t launchctl list kctest.job
-          X
-          b="(version 1)(deny default)(allow process-exec* process-fork file-read* file-write* sysctl-read file-ioctl)"
-          show() { sleep 1; echo "job.log: $(tr '\n' ';' < job.log)"; launchctl print $D/$U/kctest.job 2>&1 | grep -E "state|pid =|runs" | tr '\n' ' '; echo; : > job.log; }
-          r() { echo "=== $1"; /usr/bin/sandbox-exec -p "$b$1" /bin/sh in.sh; show; launchctl bootstrap $D/$U j.plist 2>/dev/null; launchctl kickstart $D/$U/kctest.job; sleep 0.5; : > job.log; }
-          show; r ''; r '(deny mach-bootstrap)'
-          r '(allow mach-bootstrap (apply-message-filter (deny mach-message-send)))' ; r '(deny mach-bootstrap)(deny xpc-message-send)(deny mach-message-send)'
-          echo "=== without the sandbox"; sh in.sh; show; launchctl bootout $D/$U/kctest.job; true
       - name: Lock tests
         if: always()
-        run: KRYPTCODE_TEST_LOCK=require go test -count=1 -v -run 'LockF' ./cmd/kryptcode ./internal/lock
+        run: KRYPTCODE_TEST_LOCK=require go test -count=1 -v -run 'Lock|Wipes|Browser' ./cmd/kryptcode ./internal/lock
 
   agents:
     if: inputs.what == 'agents'
