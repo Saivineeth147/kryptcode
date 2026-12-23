@@ -100,10 +100,11 @@ printf '#!/bin/sh\ntouch %s/e2e/op-ran\nprintf sk-FAKE-from-op-1234\n' "$PWD" > 
 sed -e 's/from_keychain: {[^}]*}/from_1password: "op:\/\/v\/i\/f"/' -e '1i\
 op_path: op
 ' e2e/k.yaml > e2e/op.yaml
-./kryptcode check --config e2e/op.yaml | grep 'not read'; must "check started op" "$(ls e2e | grep -c op-ran)" 0
-ENVOUT=$(OP_SERVICE_ACCOUNT_TOKEN=ops_FAKE OP_CONNECT_TOKEN=ops_FAKE OP_SESSION_x=ops_FAKE ./kryptcode exec --config e2e/op.yaml --agent codex -- env); must "1Password credentials in the agent's environment" "$(echo "$ENVOUT" | grep -c 'ops_FAKE')" 0
-./kryptcode check --read-keys --config e2e/op.yaml 2>&1 | grep 'another window'; must "check --read-keys started op" "$(ls e2e | grep -c op-ran)" 1
-
+sudo mkdir -p /usr/local/bin; [ -e /usr/local/bin/op ] || sudo cp e2e/op /usr/local/bin/op
+for a in run check "check --json" "check --read-keys" doctor "login gh"; do OUT=$(PATH="$PWD/e2e:$PATH" limit 20 ./kryptcode ${a%% *} --config e2e/op.yaml $(echo "$a" | cut -s -d' ' -f2-) 2>&1); must "$a refuses 1Password" "$(echo "$OUT" | grep -c 'from_1password is not available yet')" 1; done
+must "op was started" "$(ls e2e | grep -c op-ran)" 0
+ENVOUT=$(OP_SERVICE_ACCOUNT_TOKEN=ops_FAKE OP_CONNECT_TOKEN=ops_FAKE OP_SESSION_x=ops_FAKE ./kryptcode exec --config e2e/k.yaml --agent codex -- env 2>/dev/null); must "1Password credentials in the agent's environment" "$(echo "$ENVOUT" | grep -c 'ops_FAKE')" 0
+must "the agent did start" "$(echo "$ENVOUT" | grep -c '^GITHUB_TOKEN=kcp_gh')" 1
 ;;
 answer)
 $S add-generic-password -s lab-ask -a acct -T "" -w "$KEY"
