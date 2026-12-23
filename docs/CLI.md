@@ -50,7 +50,7 @@ A missing `--agent` and a wrong number of arguments return 1, not 2.
 
 `run`, `check`, `login` and `logout` read the whole config, so every `from_env` and `from_file` secret, every agent token and every OAuth client setting (`client_id_env`, `client_secret_env`) must be available. Run them in the shell that holds the real secrets.
 
-Only `run` and `check --read-keys` read keys from the macOS keychain and 1Password (`from_keychain`, `from_1password`), so only they can make either of those ask you to approve. Run them in a window where you start no agents: see [the limits](CONFIG.md#keys-from-the-keychain-and-1password). They say on stderr which secret they are about to read, and wait up to 60 seconds for each.
+Only `run` and `check --read-keys` read keys from the macOS keychain and 1Password (`from_keychain`, `from_1password`), so only they can make either of those ask you to approve. Run them in a window where you start no agents: see [the limits](CONFIG.md#keys-from-the-keychain-and-1password). They say on stderr which secret they are about to read, and wait for you: up to 5 minutes for the keychain and 60 seconds for 1Password.
 
 `env`, `exec`, `doctor` and `why` run where the agent runs. They read placeholders and agent tokens, but not secret values or OAuth client credentials, so those variables do not need to be set there. Secrets written as `value:` in the config are still read.
 

@@ -157,7 +157,7 @@ func TestHangingToolIsGivenUp(t *testing.T) {
 		r.Timeout = 300 * time.Millisecond
 		start := time.Now()
 		_, err := r.OnePassword(ref)
-		if err == nil || !strings.Contains(err.Error(), "did not answer within 300ms") {
+		if err == nil || !strings.Contains(err.Error(), "did not answer within 300ms; is it waiting for you") {
 			t.Fatalf("%s: %v", script, err)
 		}
 		if _, err = r.OnePassword("op://a/b/c"); err == nil || !strings.Contains(err.Error(), "not read either") {
@@ -255,7 +255,7 @@ func TestReferences(t *testing.T) {
 }
 
 func TestKeychainFailures(t *testing.T) {
-	for code, want := range map[int]string{44: "no such item", 36: "is locked", 51: "did not accept", 128: "was refused", 1: "exit code 1"} {
+	for code, want := range map[int]string{44: "no such item", 36: "cannot ask you here", 51: "did not accept", 128: "was refused", 1: "exit code 1"} {
 		r := keychain(t, fmt.Sprintf(`echo 'password: %q' >&2; exit %d`, fakeKey, code))
 		_, err := r.Keychain("kryptcode", "github")
 		check(t, nil, err, "", want)
@@ -263,7 +263,9 @@ func TestKeychainFailures(t *testing.T) {
 	r := keychain(t, "sleep 30")
 	r.Timeout = 200 * time.Millisecond
 	_, err := r.Keychain("kryptcode", "github")
-	check(t, nil, err, "", "did not answer within")
+	check(t, nil, err, "", "did not answer within 200ms. If macOS still shows a prompt, press Deny there")
+	_, err = r.Keychain("kryptcode", "gitlab") // never a second prompt on top of the first
+	check(t, nil, err, "", "not read either")
 	for _, system := range []string{"linux", "windows"} {
 		_, err := (&Reader{goos: system}).Keychain("kryptcode", "github")
 		check(t, nil, err, "", "only on macOS")
