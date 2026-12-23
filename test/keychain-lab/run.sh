@@ -42,15 +42,15 @@ Y
 }
 conf lab-short
 cat > e2e/srv.py <<'P'
-import http.server
+import http.server, socketserver
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         a=s.headers.get('Authorization',''); open('e2e/seen','a').write(a+'\n')
         b=('you sent '+a).encode(); s.send_response(200); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b)
     def log_message(*a): pass
-http.server.HTTPServer(('127.0.0.1',18080),H).serve_forever()
+socketserver.TCPServer(('127.0.0.1',18080),H).serve_forever()
 P
-python3 e2e/srv.py & SRV=$!
+python3 e2e/srv.py & SRV=$!; for i in $(seq 1 60); do nc -z 127.0.0.1 18080 && break; sleep 0.5; done
 ./kryptcode run --config e2e/k.yaml >e2e/run.log 2>&1 </dev/null & GW=$!
 sleep 4
 OUT=$(./kryptcode exec --config e2e/k.yaml --agent codex -- sh -c 'echo "$GITHUB_TOKEN"; curl -s --noproxy "" -H "Authorization: Bearer $GITHUB_TOKEN" http://127.0.0.1:18080/' 2>/dev/null)
@@ -61,48 +61,103 @@ ps -axwwE -o command > e2e/ps; grep -c "kryptcode run" e2e/ps
 must "key in any process argument or environment" "$(grep -c "$KEY" e2e/ps)" 0
 must "key in gateway output and audit log" "$(cat e2e/run.log e2e/audit.jsonl | grep -c "$KEY")" 0
 cat e2e/run.log; kill $GW $SRV; wait 2>/dev/null
-conf lab-long; ./kryptcode check --config e2e/k.yaml 2>&1 | grep -i warning | grep 128
-conf lab-missing; ./kryptcode check --config e2e/k.yaml; echo "exit $?"
+conf lab-long; ./kryptcode check --read-keys --config e2e/k.yaml 2>&1 | grep -i warning | grep 128
+conf lab-missing; ./kryptcode check --read-keys --config e2e/k.yaml; echo "exit $?"
 
-sec 'an item with -T "": who can read it without a prompt'
-prompted lab-ask "$KEY" '-T ""'
-echo "plain item, read by another program through security: $($S find-generic-password -s lab-short -a acct -w | grep -c "$KEY") (1 = silently)"
-( sleep 7; shot ask; osascript -e 'tell application "System Events" to get name of every process whose background only is false' ; osascript -e 'tell application "System Events" to tell process "SecurityAgent" to get entire contents of window 1' ) 2>&1 & 
-one lab-ask; wait
-echo "security's own exit code when nobody answers for 5 s:"; perl -e 'alarm 5; exec @ARGV' $S find-generic-password -s lab-ask -a acct -g >/dev/null 2>e2e/err; echo "exit $?; key printed: $(grep -c "$KEY" e2e/err)"
+
+sec 'check without --read-keys starts neither tool'
+$S add-generic-password -s lab-ask -a acct -T "" -w "$KEY"
 conf lab-ask
-for c in "why --agent codex http://127.0.0.1:18080/" "env --agent codex"; do T=$(date +%s); perl -e 'alarm 15; exec @ARGV' ./kryptcode ${c%% *} --config e2e/k.yaml ${c#* } >/dev/null 2>&1; echo "kryptcode ${c%% *}: exit $?, $(( $(date +%s) - T )) s, no prompt expected"; done
+T=$(date +%s); ./kryptcode check --config e2e/k.yaml | grep 'not read'; echo "exit ${PIPESTATUS[0]}, $(( $(date +%s) - T )) s"
+must "prompts on screen after check" "$(osascript -e 'tell application "System Events" to count (every process whose name is "SecurityAgent")')" 0
+echo "with a program op that only leaves a trace:"
+printf '#!/bin/sh\ntouch %s/e2e/op-ran\nprintf sk-FAKE-from-op-1234\n' "$PWD" > e2e/op; chmod 755 e2e/op
+sed -e 's/from_keychain: {[^}]*}/from_1password: "op:\/\/v\/i\/f"/' -e '1i\
+op_path: op
+' e2e/k.yaml > e2e/op.yaml
+./kryptcode check --config e2e/op.yaml | grep 'not read'; must "check started op" "$(ls e2e | grep -c op-ran)" 0
+ENVOUT=$(OP_SERVICE_ACCOUNT_TOKEN=ops_FAKE OP_CONNECT_TOKEN=ops_FAKE OP_SESSION_x=ops_FAKE ./kryptcode exec --config e2e/op.yaml --agent codex -- env); must "1Password credentials in the agent's environment" "$(echo "$ENVOUT" | grep -c 'ops_FAKE')" 0
+./kryptcode check --read-keys --config e2e/op.yaml 2>&1 | grep 'another window'; must "check --read-keys started op" "$(ls e2e | grep -c op-ran)" 1
 
-sec 'answering the prompt'
+windows() { osascript -e 'tell application "System Events" to if exists process "SecurityAgent" then return count windows of process "SecurityAgent"' 2>&1; }
+# click BUTTON PASSWORD: answers the prompt as a person would.
 click() { osascript <<A 2>&1
-tell application "System Events" to tell process "SecurityAgent"
-  repeat 20 times
-    if exists window 1 then exit repeat
+tell application "System Events"
+  repeat 24 times
+    if exists process "SecurityAgent" then
+      if exists window 1 of process "SecurityAgent" then exit repeat
+    end if
     delay 0.5
   end repeat
-  set w to window 1
-  try
-    set value of text field 1 of w to "$2"
-  end try
-  click button "$1" of w
+  tell process "SecurityAgent"
+    set w to window 1
+    if "$2" is not "" then
+      set value of text field 1 of w to "$2"
+    end if
+    click button "$1" of w
+  end tell
 end tell
 A
 }
-for b in Deny Allow Allow "Always Allow"; do ( sleep 3; echo "click $b: $(click "$b" "$PW")" ) & one lab-ask; wait; done
-echo "after Always Allow, any program: "; perl -e 'alarm 8; exec @ARGV' $S find-generic-password -s lab-ask -a acct -w 2>/dev/null | grep -c "$KEY"
+answer() { ( sleep 2; echo "  pressed $1: $(click "$1" "$2")" ) & one "$3"; wait; echo "  prompts left: $(windows)"; }
+
+sec 'answering the prompt, one read each'
+echo "Deny";                      answer Deny "" lab-ask
+echo "Allow, right password";     answer Allow "$PW" lab-ask
+echo "again: it asks again after Allow"; answer Deny "" lab-ask
+echo "Allow, wrong password three times"; ( sleep 2; for i in 1 2 3; do echo "  pressed: $(click Allow wrong)"; sleep 2; done; windows; shot wrong; click Deny "" ) & one lab-ask; wait; echo "  prompts left: $(windows)"
+
+sec 'the gateway with a real prompt'
+rm -f e2e/seen; python3 e2e/srv.py & SRV=$!; for i in $(seq 1 60); do nc -z 127.0.0.1 18080 && break; sleep 0.5; done
+( sleep 2; echo "pressed Allow: $(click Allow "$PW")" ) & CL=$!
+./kryptcode run --config e2e/k.yaml >e2e/run2.log 2>&1 </dev/null & GW=$!; wait $CL; sleep 4
+./kryptcode doctor --config e2e/k.yaml --agent codex; echo "doctor exit $?"
+OUT=$(./kryptcode exec --config e2e/k.yaml --agent codex -- sh -c 'curl -s --noproxy "" -H "Authorization: Bearer $GITHUB_TOKEN" http://127.0.0.1:18080/' 2>/dev/null)
+must "agent's reply" "$OUT" "you sent Bearer kcp_gh"; must "server got the key" "$(cat e2e/seen)" "Bearer $KEY"
+ps -axwwE -o command > e2e/ps; must "key in any process" "$(grep -c "$KEY" e2e/ps)" 0
+must "key in check --json, output, audit log" "$( (./kryptcode check --json --config e2e/k.yaml; cat e2e/run2.log e2e/audit.jsonl) 2>&1 | grep -c "$KEY")" 0
+kill $GW $SRV; wait 2>/dev/null
+
+sec 'nobody answers, then a second try'
+LAB_WAIT=6s one lab-ask; sleep 1; echo "prompts left right after: $(windows)"; sleep 5; echo "5 s later: $(windows)"
+echo "second try, pressing Allow on what is there"; answer Allow "$PW" lab-ask; shot second
+echo "and a third"; answer Allow "$PW" lab-ask
+for sig in TERM INT KILL; do
+  $S find-generic-password -s lab-ask -a acct -g >/dev/null 2>&1 & P=$!; sleep 3; A=$(windows); kill -$sig $P; wait $P 2>/dev/null; sleep 2; echo "security stopped with $sig: prompts before $A, after $(windows)"
+done
+while [ "$(windows)" -gt 0 ] 2>/dev/null; do click Deny ""; sleep 1; [ $((N2=${N2:-0}+1)) -gt 8 ] && break; done; echo "prompts after Deny on each: $(windows)"
+
+sec 'Always Allow'
+answer "Always Allow" "$PW" lab-ask
+echo "now without a click:"; LAB_WAIT=8s one lab-ask
+echo "any program through security: $(perl -e 'alarm 6; exec @ARGV' $S find-generic-password -s lab-ask -a acct -w 2>/dev/null | grep -c "$KEY") (1 = silently)"
 
 sec 'locked keychain, with a screen'
-$S lock-keychain "$KC"; ( sleep 6; shot locked ) & one lab-short; wait
-sec 'no screen: a background job of the same user'
-bg() { cat > job.plist <<X
-<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>lab.$1</string><key>UserName</key><string>$(whoami)</string><key>RunAtLoad</key><true/>
+$S lock-keychain "$KC"
+( sleep 3; osascript -e 'tell application "System Events" to tell process "SecurityAgent" to get name of every button of window 1' 2>&1; shot locked; for b in Cancel Deny; do click "$b" "" ; break; done ) & one lab-short; wait
+( sleep 3; for b in OK Unlock; do R=$(click "$b" "$PW"); echo "$b: $R"; echo "$R" | grep -q error || break; done ) & one lab-short; wait
+
+sec 'over SSH, where macOS cannot ask'
+ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/k"; mkdir -p ~/.ssh; cat "$RUNNER_TEMP/k.pub" >> ~/.ssh/authorized_keys; chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys
+nc -z 127.0.0.1 22 || { sudo launchctl enable system/com.openssh.sshd; sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist; sleep 2; }
+over() { ssh -i "$RUNNER_TEMP/k" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 127.0.0.1 "cd '$PWD'; $1" > e2e/ssh 2>&1; echo "exit $?"; cat e2e/ssh; must "key printed over SSH" "$(grep -c "$KEY" e2e/ssh)" 0; }
+$S lock-keychain "$KC"
+over "launchctl managername; $S list-keychains; $S find-generic-password -s lab-short -a acct -g >/dev/null 2>&1; echo security exit \$?"
+conf lab-short; over "./kryptcode check --read-keys --config e2e/k.yaml | grep -v allow"
+$S unlock-keychain -p "$PW" "$KC"
+$S add-generic-password -s lab-ask4 -a acct -T "" -w "$KEY"
+echo "unlocked on the screen, item that must ask:"; conf lab-ask4; over "$S find-generic-password -s lab-ask4 -a acct -g >/dev/null 2>&1; echo security exit \$?; ./kryptcode check --read-keys --config e2e/k.yaml"
+echo "unlocked, plain item:"; conf lab-short; over "./kryptcode check --read-keys --config e2e/k.yaml"
+echo "wrong password for unlock-keychain:"; $S lock-keychain "$KC"; $S unlock-keychain -p wrong "$KC"; echo "exit $?"; $S unlock-keychain -p "$PW" "$KC"
+
+sec 'a background job started by the system'
+cat > job.plist <<X
+<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>lab.job</string><key>UserName</key><string>$(whoami)</string><key>RunAtLoad</key><true/>
 <key>EnvironmentVariables</key><dict><key>HOME</key><string>$HOME</string></dict><key>WorkingDirectory</key><string>$PWD</string>
-<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>launchctl managername; $S find-generic-password -s $2 -a acct -g >/dev/null 2>$PWD/bg.err; echo "security exit \$?"; ./kryptcode check --config e2e/k.yaml; echo "kryptcode exit \$?"</string></array>
-<key>StandardOutPath</key><string>$PWD/bg.$1</string><key>StandardErrorPath</key><string>$PWD/bg.$1</string></dict></plist>
+<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>launchctl managername; $S list-keychains; $S find-generic-password -s lab-short -a acct -g >/dev/null 2>&1; echo "security exit \$?"</string></array>
+<key>StandardOutPath</key><string>$PWD/bg</string><key>StandardErrorPath</key><string>$PWD/bg</string></dict></plist>
 X
-conf "$2"; sudo cp job.plist /Library/LaunchDaemons/lab.$1.plist; sudo chown root:wheel /Library/LaunchDaemons/lab.$1.plist; sudo launchctl bootstrap system /Library/LaunchDaemons/lab.$1.plist; for i in $(seq 1 75); do grep -q 'kryptcode exit' "bg.$1" 2>/dev/null && break; sleep 1; done; cat "bg.$1"; echo "(after $i s)"; must "key in what the job printed" "$(grep -c "$KEY" "bg.$1")" 0; }
-bg locked lab-short
-$S unlock-keychain -p "$PW" "$KC"; prompted lab-ask2 "$KEY" '-T ""'
-bg ask lab-ask2
-bg open lab-short
+sed -i '' 's/>\/dev\/null 2>&1/\&gt;\/dev\/null 2\&gt;\&amp;1/' job.plist
+sudo cp job.plist /Library/LaunchDaemons/lab.job.plist; sudo chown root:wheel /Library/LaunchDaemons/lab.job.plist; sudo launchctl bootstrap system /Library/LaunchDaemons/lab.job.plist
+for i in 1 2 3 4 5 6 7 8 9 10; do grep -q 'security exit' bg 2>/dev/null && break; sleep 1; done; cat bg
 sec done; exit $FAIL

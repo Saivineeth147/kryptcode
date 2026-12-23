@@ -109,7 +109,11 @@ func TestLabOneRead(t *testing.T) {
 		t.Skip("only on request")
 	}
 	start := time.Now()
-	v, err := (&Reader{Timeout: 20 * time.Second}).Keychain(s, "acct")
+	wait, _ := time.ParseDuration(os.Getenv("LAB_WAIT"))
+	if wait == 0 {
+		wait = 20 * time.Second
+	}
+	v, err := (&Reader{Timeout: wait}).Keychain(s, "acct")
 	t.Logf("RESULT %s: got the right key: %v; error: %v; after %s", s, string(v) == fakeKey, err, time.Since(start).Round(100*time.Millisecond))
 	if err != nil && strings.Contains(err.Error(), fakeKey) {
 		t.Fatal("the error shows the key")
