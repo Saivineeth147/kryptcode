@@ -22,7 +22,7 @@ jobs:
       matrix:
         os: [windows-latest, windows-11-arm, macos-latest, macos-15-intel, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: stable
-      - run: go test -v -count=1 ./scripts
+      - run: go test -v -count=1 -timeout 30m ./scripts # Windows PowerShell 5.1 starts very slowly on the Arm runners
 
   windows:
     name: one-liner, release 0.4.1 (${{ matrix.os }}, ${{ matrix.from }})
@@ -214,6 +214,6 @@ jobs:
           [ "$(kryptcode version)" = "kryptcode 0.4.1" ]
           brew test saivineeth147/kryptcode/kryptcode
           brew audit --strict --online saivineeth147/kryptcode/kryptcode || echo "::warning::audit has notes"
-          brew uninstall kryptcode
+          brew uninstall --force kryptcode
           brew untap saivineeth147/kryptcode
           ! command -v kryptcode
