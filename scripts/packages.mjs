@@ -76,7 +76,6 @@ function homebrew() {
   return `class Kryptcode < Formula
   desc "${SUMMARY}"
   homepage "${HOME}"
-  version "${version}"
   license "Apache-2.0"
 
   on_macos do

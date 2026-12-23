@@ -1,7 +1,6 @@
 class Kryptcode < Formula
   desc "Secrets and permissions gateway for AI coding agents"
   homepage "https://kryptcode.com"
-  version "0.4.1"
   license "Apache-2.0"
 
   on_macos do
