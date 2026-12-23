@@ -20,6 +20,7 @@ If you installed it another way:
 
 | Installed with | Update with |
 |---|---|
+| Scoop | `scoop update kryptcode` |
 | `go install` | `go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest` |
 | Source | in the clone, `git pull`, then `make build` |
 | Docker | in the clone, `git pull`, then `docker build -t kryptcode:latest .` |
@@ -74,6 +75,7 @@ Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit 
    |---|---|
    | The installer, macOS or Linux | `rm "$(command -v kryptcode)"` |
    | The installer, Windows | `Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\kryptcode"` |
+   | Scoop | `scoop uninstall kryptcode` |
    | `go install` | `rm "$(go env GOPATH)/bin/kryptcode"` |
    | Source | delete the clone, and the copy you put on your `PATH` |
    | Docker | `docker compose down -v` in `examples/docker` (this deletes its volume too), then `docker image rm kryptcode:latest` |
