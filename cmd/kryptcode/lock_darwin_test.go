@@ -310,12 +310,7 @@ func TestLockKeepsToolsWorking(t *testing.T) {
 		`perl -MSocket -e 'socketpair(A,B,AF_UNIX,SOCK_STREAM,0) or die $!; print "pair\n"'`,
 		`cat "$HOME/.kryptcode/ca.pem" >/dev/null && node -e 'require("fs").realpathSync(process.env.HOME+"/.kryptcode/ca.pem")'`,
 	} {
-		out, err := l.locked("sh", "-c", script).CombinedOutput()
-		if err != nil {
-			t.Errorf("%s\n%v\n%s", script, err, out)
-		} else {
-			t.Logf("%s", out)
-		}
+		t.Logf("%s", l.sh(script))
 	}
 	// Not possible inside, and the docs say so.
 	out, err := l.locked("sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").CombinedOutput()
