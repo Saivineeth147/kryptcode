@@ -163,7 +163,7 @@ func TestLockKeepsServicesAway(t *testing.T) {
 <?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>kctest.b$$</string><key>RunAtLoad</key><true/><key>StandardOutPath</key><string>$OUT</string><key>ProgramArguments</key><array><string>/bin/echo</string><string>DONE</string></array></dict></plist>
 X
 launchctl bootstrap gui/$(id -u) a.plist || launchctl bootstrap user/$(id -u) a.plist; sleep 1.5; launchctl bootout gui/$(id -u)/kctest.b$$ || launchctl bootout user/$(id -u)/kctest.b$$`},
-		{"launchd settings", `launchctl disable "user/$(id -u)/kctest.none" && echo DONE > "$OUT"; launchctl enable "user/$(id -u)/kctest.none"`},
+		{"end a job", `launchctl remove "$JOB" && echo DONE > "$OUT"`},
 		{"launchd environment", `launchctl setenv KCTEST_X 1 && launchctl getenv KCTEST_X | grep -q 1 && echo DONE > "$OUT"; launchctl unsetenv KCTEST_X`},
 		{"open an app", `mkdir -p K.app/Contents/MacOS; printf '#!/bin/sh\necho DONE > "%s"\n' "$OUT" > K.app/Contents/MacOS/K; chmod +x K.app/Contents/MacOS/K
 printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>K</string><key>CFBundleIdentifier</key><string>kctest.app</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > K.app/Contents/Info.plist
@@ -202,10 +202,15 @@ echo x > ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/
 				t.Fatal(err)
 			}
 			defer func() { other.Process.Kill(); other.Wait() }()
+			job := fmt.Sprintf("kctest.job.%d", other.Process.Pid)
 			run := func(cmd *exec.Cmd, home string) (string, bool) {
 				out := filepath.Join(l.home, "out")
 				os.Remove(out)
-				cmd.Env = append(l.env(), "HOME="+home, "OUT="+out, fmt.Sprintf("PID=%d", other.Process.Pid))
+				cmd.Env = append(l.env(), "HOME="+home, "OUT="+out, fmt.Sprintf("PID=%d", other.Process.Pid), "JOB="+job)
+				if c.name == "end a job" {
+					exec.Command("launchctl", "submit", "-l", job, "--", "/bin/sleep", "60").Run()
+					defer exec.Command("launchctl", "remove", job).Run()
+				}
 				late := time.AfterFunc(40*time.Second, func() { cmd.Process.Kill() })
 				defer late.Stop()
 				log, _ := cmd.CombinedOutput()

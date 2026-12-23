@@ -954,7 +954,7 @@ func cmdLogin(args []string) error {
 	}
 	g, err := oauth.Login(ctx, lp, func(u string) error {
 		fmt.Printf("Open this link to sign in to %s:\n\n  %s\n\nWaiting for the browser...\n", oc.Name, u)
-		openBrowser(u)
+		openBrowser(u, credentialVars(c))
 		return nil
 	})
 	if err != nil {
@@ -1036,8 +1036,10 @@ func cmdLogout(args []string) error {
 	return nil
 }
 
-// openBrowser tries the platform's opener; failure is fine, the link is printed.
-func openBrowser(u string) {
+// openBrowser tries the platform's opener; failure is fine, the link is
+// printed. A browser that it starts keeps the environment for as long as it
+// runs, so the variables that hold KryptCode's credentials are left out.
+func openBrowser(u string, secret func(name string) bool) {
 	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		return
 	}
@@ -1051,6 +1053,11 @@ func openBrowser(u string) {
 		cmd = exec.CommandContext(context.Background(), "rundll32", "url.dll,FileProtocolHandler", u) //nolint:gosec // fixed program, URL argument checked above
 	default:
 		cmd = exec.CommandContext(context.Background(), "xdg-open", u) //nolint:gosec // fixed program, URL argument checked above
+	}
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); !secret(name) {
+			cmd.Env = append(cmd.Env, kv)
+		}
 	}
 	_ = cmd.Start() // the link is printed too, so a failure here is fine
 }
