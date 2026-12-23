@@ -4,6 +4,15 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- A one-line installer for Windows: `irm https://kryptcode.com/install.ps1 | iex`.
+- `install.sh` offers to run `kryptcode init` after a first install, says how to fix `PATH` in your own shell, warns when another copy comes first on `PATH`, and installs the Arm program from a Rosetta shell.
+
+### Fixed
+
+- `kryptcode init` on Windows shows the start command for PowerShell.
+
 ## [0.4.1] - 2026-12-22
 
 ### Added

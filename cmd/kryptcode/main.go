@@ -324,16 +324,20 @@ func cmdInit(args []string) error {
 		bin = found[0]
 		agent = agentBinaries[bin]
 	}
+	run := "GITHUB_TOKEN=... kryptcode run"
+	if runtime.GOOS == "windows" {
+		run = "$env:GITHUB_TOKEN = '...'; kryptcode run" // PowerShell
+	}
 	fmt.Printf(`
 Next:
   1. Edit the config: which secrets, which hosts.
   2. Start KryptCode with the real secrets in its own environment:
-       GITHUB_TOKEN=... kryptcode run
+       %s
   3. In another terminal, check the setup:
        kryptcode doctor
   4. Start your agent through it:
        %s
-`, startCommand(agent, bin))
+`, run, startCommand(agent, bin))
 	return nil
 }
 
