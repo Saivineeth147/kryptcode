@@ -23,8 +23,8 @@ import (
 )
 
 // How long one read may take, prompts included. The keychain gets more time:
-// a prompt stays on the screen after security is stopped, and the next one
-// on top of it hangs the keychain (seen on macOS 15 and 26).
+// a prompt stays on the screen after security is stopped, and asking again on
+// top of it leaves macOS unable to show any more prompts (seen on 15 and 26).
 const (
 	DefaultTimeout  = 60 * time.Second
 	KeychainTimeout = 5 * time.Minute
@@ -144,7 +144,7 @@ func (r *Reader) Keychain(service, account string) ([]byte, error) {
 		res, err := r.run(KeychainTimeout, tool, "find-generic-password", "-s", service, "-a", account, "-g")
 		if err != nil {
 			if errors.Is(err, errNoAnswer) {
-				return nil, &blockedError{err.Error() + ". If macOS still shows a prompt, press Deny there before you start KryptCode again: a second prompt on top of it can hang the keychain"}
+				return nil, &blockedError{err.Error() + ". If macOS still shows a prompt, press Deny there before you start KryptCode again: asking again while it is open can leave macOS unable to show any more prompts"}
 			}
 			return nil, err
 		}
