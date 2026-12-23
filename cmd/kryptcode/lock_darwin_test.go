@@ -51,8 +51,8 @@ var systemRefusals = []lockRefusal{
 		b, _ := os.ReadFile(filepath.Join(l.dir, "kryptcode.yaml"))
 		_, port, _ := strings.Cut(string(b), "listen: 127.0.0.1:")
 		port, _, _ = strings.Cut(port, "\n")
-		l.edit("listen: 127.0.0.1:"+port, "listen: 192.0.2.1:"+port)
-	}, "loopback"},
+		l.edit("listen: 127.0.0.1:"+port, "allow_non_loopback_listen: true\nlisten: 192.0.2.1:"+port)
+	}, "on this machine's loopback address"},
 }
 
 // probeSystem tries the ways out that only macOS has.
