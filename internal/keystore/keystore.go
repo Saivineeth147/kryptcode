@@ -122,7 +122,7 @@ func CheckName(s string) error {
 // KeychainReady says whether this system has a keychain. It starts nothing.
 func (r *Reader) KeychainReady() error {
 	if r.system() != "darwin" {
-		return &blockedError{"the keychain exists only on macOS; use from_1password, from_env or from_file on this system"}
+		return &blockedError{"the keychain exists only on macOS; use from_env or from_file on this system"}
 	}
 	return nil
 }

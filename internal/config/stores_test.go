@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -21,6 +20,7 @@ type fakeStores struct {
 	read   []string
 
 	notReady error
+	looked   int // for op
 }
 
 func (f *fakeStores) get(id string) ([]byte, error) {
@@ -34,7 +34,7 @@ func (f *fakeStores) get(id string) ([]byte, error) {
 func (f *fakeStores) Keychain(s, a string) ([]byte, error)   { return f.get(s + "|" + a) }
 func (f *fakeStores) OnePassword(ref string) ([]byte, error) { return f.get(ref) }
 func (f *fakeStores) KeychainReady() error                   { return f.notReady }
-func (f *fakeStores) OnePasswordReady() error                { return f.notReady }
+func (f *fakeStores) OnePasswordReady() error                { f.looked++; return f.notReady }
 
 const storesConfig = `
 secrets:
@@ -52,7 +52,7 @@ secrets:
 func TestKeyStoresAreRead(t *testing.T) {
 	f := &fakeStores{values: map[string]string{"kryptcode|github": "ghp_fromkeychain", "op://Private/OpenAI/credential": "sk-from-1password"}}
 	var told []string
-	c, err := parse([]byte(storesConfig), t.TempDir(), Options{Getenv: goodEnv, stores: f, Reading: func(s, w string) { told = append(told, s+" from "+w) }})
+	c, err := parse([]byte(storesConfig), t.TempDir(), Options{Getenv: goodEnv, stores: f, allow1Password: true, Reading: func(s, w string) { told = append(told, s+" from "+w) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,20 +77,15 @@ func TestKeyStoresAreRead(t *testing.T) {
 func TestKeyStoresAreNotReadWithoutNeed(t *testing.T) {
 	for name, o := range map[string]Options{"agent side": {AgentSide: true}, "sign-in": {SkipStores: true}} {
 		f := &fakeStores{}
-		o.Getenv, o.stores = goodEnv, f
-		c, err := parse([]byte(storesConfig), t.TempDir(), o)
+		o.Getenv, o.stores, o.allow1Password = goodEnv, f, true
+		_, err := parse([]byte(storesConfig), t.TempDir(), o)
 		if err != nil || len(f.read) != 0 {
 			t.Fatalf("%s: read %q, %v", name, f.read, err)
-		}
-		// Only the agent side hides the vault's own credentials: kryptcode
-		// run has to hand them to op.
-		if got := slices.Contains(c.PrivateEnv, "OP_SERVICE_ACCOUNT_TOKEN") && slices.Contains(c.PrivateEnv, "OP_CONNECT_TOKEN"); got != o.AgentSide {
-			t.Errorf("%s: PrivateEnv %q", name, c.PrivateEnv)
 		}
 	}
 	// A mistake elsewhere is reported before anyone is asked for anything.
 	f := &fakeStores{}
-	_, err := parse([]byte(storesConfig+"rules:\n  - hosts: [a.com]\n    action: maybe\n"), t.TempDir(), Options{Getenv: goodEnv, stores: f})
+	_, err := parse([]byte(storesConfig+"rules:\n  - hosts: [a.com]\n    action: maybe\n"), t.TempDir(), Options{Getenv: goodEnv, stores: f, allow1Password: true})
 	if err == nil || len(f.read) != 0 {
 		t.Fatalf("read %q, %v", f.read, err)
 	}
@@ -115,7 +110,7 @@ func TestKeyStoreValuesAreChecked(t *testing.T) {
 			if name == "every error is shown" {
 				delete(f.values, "op://Private/OpenAI/credential")
 			}
-			cfg, err := parse([]byte(storesConfig), t.TempDir(), Options{Getenv: goodEnv, stores: f})
+			cfg, err := parse([]byte(storesConfig), t.TempDir(), Options{Getenv: goodEnv, stores: f, allow1Password: true})
 			if c.err != "" {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
 					t.Fatalf("error %v, want %q", err, c.err)
@@ -141,13 +136,13 @@ func TestKeyStoreConfigErrors(t *testing.T) {
 		"must look like op://":        "from_1password: Private/GitHub/token",
 		"one-time passwords":          `from_1password: "op://v/i/f?attribute=otp"`,
 		"exactly one of from_env":     "from_1password: op://v/i/f\n    from_env: GH",
-		"from_1password or value":     "from_keychain: {service: s, account: a}\n    from_1password: op://v/i/f",
+		"from_keychain or value":      "from_keychain: {service: s, account: a}\n    from_1password: op://v/i/f",
 		"set exactly one of from_env": "from_1password: \"\"",
 	} {
 		// The agent side does not read the value, but finds the mistake.
 		for _, agentSide := range []bool{false, true} {
 			f := &fakeStores{}
-			_, err := parse([]byte("secrets:\n  - name: github\n    hosts: [a.com]\n    "+from+"\n"), "/", Options{Getenv: goodEnv, AgentSide: agentSide, stores: f})
+			_, err := parse([]byte("secrets:\n  - name: github\n    hosts: [a.com]\n    "+from+"\n"), "/", Options{Getenv: goodEnv, AgentSide: agentSide, stores: f, allow1Password: true})
 			if err == nil || !strings.Contains(err.Error(), want) || len(f.read) != 0 {
 				t.Errorf("%s: %v (read %q)", from, err, f.read)
 			}
@@ -174,10 +169,11 @@ func TestOpPathAndEnvironment(t *testing.T) {
 	os.WriteFile(p, []byte("op_path: bin/op\nagents:\n  - name: a\n    token_env: ATOK\nsecrets:\n"+
 		"  - {name: env, from_env: GH, hosts: [a.com]}\n  - {name: one, from_1password: op://v/i/f, hosts: [b.com]}\n"), 0o600)
 	t.Chdir(dir)
-	if _, err := Load("kryptcode.yaml", os.Getenv); err != nil {
+	o := Options{Getenv: os.Getenv, allow1Password: true}
+	if _, err := LoadWith("kryptcode.yaml", o); err != nil {
 		t.Fatalf("a config named by a relative path: %v", err)
 	}
-	c, err := Load(p, os.Getenv)
+	c, err := LoadWith(p, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +189,7 @@ func TestOpPathAndEnvironment(t *testing.T) {
 // kryptcode check: the stores are looked at and not read.
 func TestKeyStoresAreCheckedWithoutReading(t *testing.T) {
 	f := &fakeStores{}
-	o := Options{Getenv: goodEnv, stores: f, CheckStores: true, Reading: func(string, string) { t.Error("announced a read") }}
+	o := Options{Getenv: goodEnv, stores: f, allow1Password: true, CheckStores: true, Reading: func(string, string) { t.Error("announced a read") }}
 	c, err := parse([]byte(storesConfig), t.TempDir(), o)
 	if err != nil {
 		t.Fatal(err)
@@ -212,5 +208,37 @@ func TestKeyStoresAreCheckedWithoutReading(t *testing.T) {
 	_, err = parse([]byte(strings.Replace(storesConfig, "op://", "", 1)), t.TempDir(), o)
 	if err == nil || !strings.Contains(err.Error(), "must look like op://") || strings.Contains(err.Error(), "cannot work") {
 		t.Fatal(err)
+	}
+}
+
+// 1Password is off until it has been tried with the real app: whatever the
+// config says and however it is loaded, its reader is not asked for anything.
+func TestOnePasswordIsNotAvailable(t *testing.T) {
+	const sec = "secrets:\n  - {name: x, hosts: [a.com], "
+	for name, yaml := range map[string]string{
+		"reference":           sec + "from_1password: op://v/i/f}\n",
+		"bad reference":       sec + "from_1password: x}\n",
+		"with op_path":        "op_path: /opt/op\n" + sec + "from_1password: op://v/i/f}\n",
+		"op_path alone":       "op_path: /opt/op\n",
+		"op_path, other key":  "op_path: /opt/op\n" + sec + "from_env: GH}\n",
+		"next to another":     sec + "from_env: GH, from_1password: op://v/i/f}\n",
+		"next to a good one":  sec + "from_keychain: {service: s, account: a}}\n  - {name: y, hosts: [b.com], from_1password: op://v/i/f}\n",
+		"quoted key":          sec + "\"from_1password\": op://v/i/f}\n",
+		"escaped key":         sec + "\"from_1p\\x61ssword\": op://v/i/f}\n",
+		"through a merge key": "secrets:\n  - &a {name: x, hosts: [a.com], from_1password: op://v/i/f}\n  - {<<: *a, name: y}\n",
+	} {
+		for how, o := range map[string]Options{
+			"run": {}, "check": {CheckStores: true}, "login": {SkipStores: true}, "exec": {AgentSide: true},
+		} {
+			f := &fakeStores{values: map[string]string{"s|a": "value-from-keychain", "op://v/i/f": "value-from-1password"}}
+			o.Getenv, o.stores = goodEnv, f
+			_, err := parse([]byte(yaml), t.TempDir(), o)
+			if err == nil || !strings.Contains(err.Error(), "not available yet") {
+				t.Errorf("%s, %s: %v", name, how, err)
+			}
+			if len(f.read) != 0 || f.looked != 0 {
+				t.Errorf("%s, %s: read %q, looked for op %d times", name, how, f.read, f.looked)
+			}
+		}
 	}
 }
