@@ -61,7 +61,7 @@ type profile struct {
 
 func makeProfile(o *Options, cwd string) (*profile, error) {
 	home, err := realName(o.Home)
-	if err != nil || o.Home == "" {
+	if st, serr := os.Stat(o.Home); err != nil || serr != nil || !st.IsDir() {
 		return nil, fmt.Errorf("the lock needs to know your home folder: %q does not exist", o.Home)
 	}
 	if cwd, err = realName(cwd); err != nil {
@@ -166,9 +166,9 @@ func (p *profile) args() []string {
 	rule("(version 1)")
 	rule("(deny default)")
 
-	// Programs, but none that changes user (setuid), such as sudo.
+	// Programs. Those that change user (setuid), such as sudo, are not among
+	// them: that would need a rule of its own.
 	rule("(allow process-exec* process-fork)")
-	rule("(deny forbidden-exec-sugid)")
 	rule("(allow signal process-info* (target same-sandbox))")
 	rule("(allow sysctl-read)")
 	rule("(deny sysctl-read (sysctl-name-prefix \"kern.procargs\"))") // environments of other processes
