@@ -108,6 +108,11 @@ func New(o Options) (*Lock, error) {
 	if err != nil {
 		return nil, err
 	}
+	if o.Reveals != nil {
+		if err := exposed(o.Reveals); err != nil {
+			return nil, err
+		}
+	}
 	l := &Lock{check: checkPlan{Pid: os.Getpid(), Gateway: o.Gateway, Program: program, Argv: o.Argv}}
 	l.check.Files = slices.Concat(o.Private, []string{o.Dir})
 	l.Cmd = exec.CommandContext(context.Background(), sandboxExec, append(p.args(), self, stageCheck)...) //nolint:gosec // starting the user's agent is what this is for
@@ -227,10 +232,6 @@ func (c *checkPlan) run() error {
 			}
 			return broken("other programs can be reached")
 		}
-	}
-	const ctlKern, kernProcargs2 = 1, 49
-	if syscallSysctl([]int32{ctlKern, kernProcargs2, int32(c.Pid)}, make([]byte, 1<<20)) == nil { //nolint:gosec // a process id
-		return broken("the environment of other processes can be read")
 	}
 	if syscall.Kill(c.Pid, 0) == nil {
 		return broken("other processes can be signaled")

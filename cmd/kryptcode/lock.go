@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -69,8 +70,44 @@ func newLock(c *config.Config, argv, env []string, ports []int) (*lock.Lock, err
 		Dir: filepath.Dir(c.Path), Show: []string{"ca.pem", "ca-bundle.pem"},
 		Hide:    []string{c.Home, filepath.Dir(homeConfigPath())},
 		Private: append([]string{c.Path, c.AuditLog}, c.PrivateFiles...),
+		Reveals: revealer(c),
 		Gateway: dialAddr(c.Listen), LocalPorts: ports,
 	})
+}
+
+// credentialVars reports which variables of this process hold a credential
+// of KryptCode's: those named in the config, and copies under other names.
+func credentialVars(c *config.Config) func(name string) bool {
+	reveals := revealer(c)
+	return func(name string) bool { return reveals(name+"="+os.Getenv(name)) != "" }
+}
+
+// revealer returns a function that names the credential that a text, such as
+// NAME=value, gives away. The tokens of agents are left out: every agent has
+// its own in its environment.
+func revealer(c *config.Config) func(text string) string {
+	named, placeholders := map[string]bool{}, map[string]bool{"": true}
+	for _, k := range c.PrivateEnv {
+		named[k] = true
+	}
+	for _, s := range c.Secrets.List() {
+		placeholders[s.Placeholder] = true
+		if s.FromEnv != "" {
+			named[s.FromEnv] = true
+		}
+	}
+	vals := slices.DeleteFunc(c.PrivateValues(os.Getenv, ""), func(v config.PrivateValue) bool { return strings.HasPrefix(v.Label, "token of agent ") })
+	return func(text string) string {
+		if k, v, ok := strings.Cut(text, "="); ok && named[k] && !placeholders[v] {
+			return k
+		}
+		for _, v := range vals {
+			if strings.Contains(text, v.Value) {
+				return "the " + v.Label
+			}
+		}
+		return ""
+	}
 }
 
 // knowsLocked is knows for a locked start: an agent may have changed its own
