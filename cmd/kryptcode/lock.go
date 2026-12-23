@@ -38,8 +38,12 @@ func (l *portList) Set(v string) error {
 }
 
 // insideLock changes the proxy settings to the address where the lock offers
-// the gateway to the agent: its own loopback, whatever the config listens on.
+// the gateway to the agent: its own loopback, if it has one, whatever the
+// config listens on.
 func insideLock(env map[string]string) error {
+	if !lock.OwnLoopback {
+		return nil
+	}
 	u, err := url.Parse(env["HTTPS_PROXY"])
 	if err != nil {
 		return err

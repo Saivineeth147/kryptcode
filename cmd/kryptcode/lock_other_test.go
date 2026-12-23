@@ -1,7 +1,7 @@
 // Copyright 2026 Sai Vineeth Arumalla
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !linux || (!amd64 && !arm64)
+//go:build !darwin && (!linux || (!amd64 && !arm64))
 
 package main
 

@@ -166,23 +166,23 @@ func TestResolve(t *testing.T) {
 		}
 	}
 	p := &plan{}
-	if got, err := p.resolve(filepath.Join(folder, "in", "..", "new")); err != nil || got != filepath.Join(folder, "new") {
+	if got, err := resolve(filepath.Join(folder, "in", "..", "new"), p.gone); err != nil || got != filepath.Join(folder, "new") {
 		t.Errorf("a file not there yet: %q, %v", got, err)
 	}
-	if _, err := p.resolve(filepath.Join(top, "none", "new")); err == nil {
+	if _, err := resolve(filepath.Join(top, "none", "new"), p.gone); err == nil {
 		t.Error("a folder that is not there was accepted")
 	}
 	if os.Geteuid() != 0 {
-		if got, err := p.resolve(filepath.Join(top, "link", "in")); err == nil {
+		if got, err := resolve(filepath.Join(top, "link", "in"), p.gone); err == nil {
 			t.Errorf("a link the agent can change was followed to %q", got)
 		}
 	}
 	// In a hidden folder the agent cannot change it.
 	p.Hidden = []hiddenDir{{Path: top}}
-	if got, err := p.resolve(filepath.Join(top, "link", "in")); err != nil || got != filepath.Join(folder, "in") {
+	if got, err := resolve(filepath.Join(top, "link", "in"), p.gone); err != nil || got != filepath.Join(folder, "in") {
 		t.Errorf("a link in a hidden folder: %q, %v", got, err)
 	}
-	if _, err := p.resolve(filepath.Join(top, "loop")); err == nil {
+	if _, err := resolve(filepath.Join(top, "loop"), p.gone); err == nil {
 		t.Error("a loop was accepted")
 	}
 }

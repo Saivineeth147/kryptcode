@@ -35,6 +35,9 @@ import (
 // The new network namespace has no way out at all. This process, outside,
 // takes the connections made to the listener and joins each to the gateway.
 
+// OwnLoopback says whether the agent gets a loopback network of its own.
+const OwnLoopback = true
+
 // Lock is an agent to be started inside the lock.
 type Lock struct {
 	// Cmd is the process to start with Start and wait for as usual. Set its
@@ -69,11 +72,8 @@ func New(o Options) (*Lock, error) {
 	if !kernelAtLeast(release, 5, 12) {
 		return nil, fmt.Errorf("the lock needs Linux 5.12 or later, and this is %s", release)
 	}
-	for fd := range 3 {
-		var st syscall.Stat_t
-		if err := syscall.Fstat(fd, &st); err == nil && st.Mode&syscall.S_IFMT == syscall.S_IFDIR {
-			return nil, fmt.Errorf("standard stream %d is a folder, through which the agent could leave the lock", fd)
-		}
+	if err := noFolders(); err != nil {
+		return nil, err
 	}
 	cwd, err := os.Getwd()
 	if err != nil {

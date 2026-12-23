@@ -10,14 +10,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // plan is what the setup step has to do, worked out beforehand by exec,
@@ -54,14 +52,6 @@ var socketDirs = []string{
 	".docker/run", ".docker/desktop", ".colima", ".lima", ".rd", ".1password", ".config/op", ".op", ".codex/app-server-control",
 }
 
-// startupFiles below the home folder run by themselves outside the lock,
-// at the next login, shell or git command.
-var startupFiles = []string{
-	".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".bash_aliases", ".profile", ".pam_environment",
-	".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout", ".xprofile", ".xinitrc", ".xsession", ".xsessionrc",
-	".config/fish", ".config/autostart", ".config/systemd", ".config/environment.d", ".gitconfig", ".config/git", ".ssh",
-}
-
 // makePlan works out the plan. scratch is an empty folder on disk for the
 // agent's temporary files.
 func makePlan(o *Options, cwd, scratch string) (*plan, error) {
@@ -82,7 +72,9 @@ func makePlan(o *Options, cwd, scratch string) (*plan, error) {
 			return nil, err
 		}
 	}
-	if err := p.hideOwn(o, home, realCwd); err != nil {
+	if err := hideOwn(o, p.gone, func(dir string, files map[string][]byte) error {
+		return p.hide(dir, files, home, realCwd)
+	}); err != nil {
 		return nil, err
 	}
 	var dirs []string
@@ -208,49 +200,6 @@ func (p *plan) keep(dir string) error {
 	return fmt.Errorf("inside the lock, %s is replaced by an empty folder, so the agent cannot work there. Start it from your project's folder", dir)
 }
 
-// hideOwn hides KryptCode's own folders and makes sure that nothing private
-// is left outside them.
-func (p *plan) hideOwn(o *Options, home, cwd string) error {
-	for i, d := range append([]string{o.Dir}, o.Hide...) {
-		if _, err := os.Stat(d); i > 0 && errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		realPath, err := p.resolve(d)
-		if err != nil {
-			return err
-		}
-		if slices.ContainsFunc(p.Hidden, func(h hiddenDir) bool { return h.Path == realPath }) {
-			continue
-		}
-		files := map[string][]byte{}
-		if i == 0 {
-			for _, name := range o.Show {
-				b, err := os.ReadFile(filepath.Join(d, name))
-				if err != nil {
-					return err
-				}
-				files[name] = b
-			}
-		}
-		if err := noHardLinks(realPath, files); err != nil {
-			return err
-		}
-		if err := p.hide(realPath, files, home, cwd); err != nil {
-			return err
-		}
-	}
-	for _, f := range o.Private {
-		realPath, err := p.resolve(f)
-		if err != nil {
-			return err
-		}
-		if !p.gone(realPath) {
-			return fmt.Errorf("%s is private to KryptCode, but the lock can only hide it in a folder of its own. Move it into %s and change its path in the config", realPath, p.Hidden[0].Path)
-		}
-	}
-	return nil
-}
-
 // hide hides dir, wherever else it is mounted too, and keeps the folders
 // above it from being renamed, which would leave the way free for another
 // folder in its place.
@@ -308,86 +257,6 @@ func (p *plan) readOnly(home, cwd string) {
 		p.ReadOnly = append(p.ReadOnly, realPath)
 		p.pinAbove(realPath)
 	}
-}
-
-// resolve returns the real path of path, whose last part may not exist yet.
-// It refuses a symbolic link that the agent could point elsewhere, because
-// the next kryptcode run would follow it.
-func (p *plan) resolve(path string) (string, error) {
-	path, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	parts := strings.Split(path[1:], "/")
-	at := "/"
-	for links := 0; len(parts) > 0; {
-		part := parts[0]
-		parts = parts[1:]
-		switch part {
-		case "", ".":
-			continue
-		case "..":
-			at = filepath.Dir(at)
-			continue
-		}
-		next := filepath.Join(at, part)
-		st, err := os.Lstat(next)
-		if errors.Is(err, os.ErrNotExist) && len(parts) == 0 {
-			return next, nil
-		}
-		if err != nil {
-			return "", err
-		}
-		if st.Mode()&os.ModeSymlink == 0 {
-			at = next
-			continue
-		}
-		if !p.gone(at) && writable(at) {
-			return "", fmt.Errorf("%s is a symbolic link that the agent could change. Put the real folder there, or name the real path with --config", next)
-		}
-		links++
-		if links > 40 {
-			return "", fmt.Errorf("%s: too many symbolic links", path)
-		}
-		target, err := os.Readlink(next)
-		if err != nil {
-			return "", err
-		}
-		if filepath.IsAbs(target) {
-			at = "/"
-		}
-		parts = append(strings.Split(target, "/"), parts...)
-	}
-	return at, nil
-}
-
-// noHardLinks refuses files that also exist under another name, which would
-// stay readable there.
-func noHardLinks(dir string, except map[string][]byte) error {
-	return filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !e.Type().IsRegular() {
-			return nil
-		}
-		if rel, err := filepath.Rel(dir, path); err == nil {
-			if _, shown := except[rel]; shown {
-				return nil
-			}
-		}
-		info, err := e.Info()
-		if errors.Is(err, os.ErrNotExist) {
-			return nil // a temporary file of a running gateway
-		}
-		if err != nil {
-			return err
-		}
-		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Nlink > 1 {
-			return fmt.Errorf("%s has a second name somewhere else (a hard link), which the lock cannot hide. Replace it with a copy: cp FILE FILE.new && mv FILE.new FILE", path)
-		}
-		return nil
-	})
 }
 
 // otherPaths returns the other places where dir can be reached because its
@@ -460,15 +329,6 @@ func boundSockets(list []byte) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
-}
-
-// within reports whether path is dir or lies in it. Both are clean.
-func within(path, dir string) bool {
-	return path == dir || dir == "/" || strings.HasPrefix(path, dir+"/")
-}
-
-func writable(dir string) bool {
-	return syscall.Access(dir, 2) == nil // W_OK
 }
 
 // visibleEnv changes PATH entries that lie in a private folder, but are

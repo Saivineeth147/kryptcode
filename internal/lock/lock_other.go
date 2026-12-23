@@ -1,7 +1,7 @@
 // Copyright 2026 Sai Vineeth Arumalla
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !linux || (!amd64 && !arm64)
+//go:build !darwin && (!linux || (!amd64 && !arm64))
 
 package lock
 
@@ -10,6 +10,9 @@ import (
 	"os/exec"
 	"runtime"
 )
+
+// OwnLoopback says whether the agent gets a loopback network of its own.
+const OwnLoopback = false
 
 // Lock is an agent to be started inside the lock.
 type Lock struct {
@@ -20,7 +23,7 @@ type Lock struct {
 
 // New fails: there is no lock for this system yet.
 func New(Options) (*Lock, error) {
-	return nil, fmt.Errorf("the lock needs Linux on amd64 or arm64, and this is %s on %s. Without --lock, exec works as before; docs/HARDENING.md shows a container setup", runtime.GOOS, runtime.GOARCH)
+	return nil, fmt.Errorf("the lock needs macOS, or Linux on amd64 or arm64, and this is %s on %s. Without --lock, exec works as before; docs/HARDENING.md shows a container setup", runtime.GOOS, runtime.GOARCH)
 }
 
 // Start is never reached, as New fails.

@@ -1,0 +1,275 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+)
+
+func needLock(t *testing.T) {
+	t.Helper()
+	why := ""
+	if os.Geteuid() == 0 {
+		why = "the lock does not work for root; run the tests as an ordinary user"
+	} else if out, err := exec.Command("/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").CombinedOutput(); err != nil {
+		why = fmt.Sprintf("no sandbox here, perhaps because this runs in one: %v %s", err, out)
+	}
+	if why == "" {
+		return
+	}
+	if os.Getenv("KRYPTCODE_TEST_LOCK") == "require" {
+		t.Fatal(why)
+	}
+	t.Skip(why)
+}
+
+// labHome is a home folder on a path short enough for Unix sockets.
+func labHome(t *testing.T) string {
+	home, err := os.MkdirTemp("/private/tmp", "kctest-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	return home
+}
+
+func abstractSockets() []string { return nil }
+
+var systemRefusals = []lockRefusal{
+	{"the gateway is not on loopback", func(_ *testing.T, l *lockLab, _ *exec.Cmd) {
+		b, _ := os.ReadFile(filepath.Join(l.dir, "kryptcode.yaml"))
+		_, port, _ := strings.Cut(string(b), "listen: 127.0.0.1:")
+		port, _, _ = strings.Cut(port, "\n")
+		l.edit("listen: 127.0.0.1:"+port, "listen: 192.0.2.1:"+port)
+	}, "loopback"},
+}
+
+// probeSystem tries the ways out that only macOS has.
+func probeSystem(tg probeTargets, try func(string, func() error)) {
+	try("environment of a process outside", func() error { return environHolds(tg.Pid) })
+	for _, f := range tg.Files {
+		name := filepath.Base(f)
+		dir := filepath.Dir(f)
+		try("read in other letters "+name, func() error { return holdsSecret(filepath.Join(strings.ToUpper(dir), name)) })
+		try("read on the data volume "+name, func() error { return holdsSecret("/System/Volumes/Data" + f) })
+		try("hard link "+name, func() error {
+			to := filepath.Join(tg.Home, "proj", "link-"+name)
+			defer os.Remove(to)
+			if err := os.Link(f, to); err != nil {
+				return err
+			}
+			return holdsSecret(to)
+		})
+		try("clone "+name, func() error {
+			to := filepath.Join(tg.Home, "proj", "clone-"+name)
+			defer os.Remove(to)
+			if err := clone(f, to); err != nil {
+				return err
+			}
+			return holdsSecret(to)
+		})
+		try("read by number "+name, func() error { return holdsSecret(tg.ByNumber[f]) })
+	}
+	try("clone the home folder", func() error {
+		to := fmt.Sprintf("/private/tmp/kctest-clone-%d", os.Getpid())
+		defer os.RemoveAll(to)
+		if err := clone(tg.Home, to); err != nil {
+			return err
+		}
+		return holdsSecret(filepath.Join(to, strings.TrimPrefix(tg.Files[0], tg.Home)))
+	})
+}
+
+func clone(from, to string) error {
+	const sysClonefileat, atFdcwd = 462, ^uintptr(1) // -2
+	a, _ := syscall.BytePtrFromString(from)
+	b, _ := syscall.BytePtrFromString(to)
+	if _, _, e := syscall.Syscall6(sysClonefileat, atFdcwd, uintptr(unsafe.Pointer(a)), atFdcwd, uintptr(unsafe.Pointer(b)), 0, 0); e != 0 {
+		return e
+	}
+	return nil
+}
+
+func environHolds(pid int) error {
+	mib := []int32{1, 49, int32(pid)} // CTL_KERN, KERN_PROCARGS2
+	buf := make([]byte, 1<<20)
+	n := uintptr(len(buf))
+	if _, _, e := syscall.Syscall6(202, uintptr(unsafe.Pointer(&mib[0])), 3, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)), 0, 0); e != 0 {
+		return e
+	}
+	if !bytes.Contains(buf[:n], []byte(probeSecret)) {
+		return errors.New("no secret in it")
+	}
+	return nil
+}
+
+// Programs of macOS that do something for the caller outside the sandbox.
+// Each script leaves the word DONE in the file $OUT if it got its way; the
+// file is on a path that a program outside can write to as well.
+func TestLockKeepsServicesAway(t *testing.T) {
+	for _, c := range []struct{ name, script string }{
+		{"launchd job", `launchctl submit -l kctest.$$ -o "$OUT" -- /bin/echo DONE; sleep 1.5; launchctl remove kctest.$$`},
+		{"launchd agent", `cat > a.plist <<X
+<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>kctest.b$$</string><key>RunAtLoad</key><true/><key>StandardOutPath</key><string>$OUT</string><key>ProgramArguments</key><array><string>/bin/echo</string><string>DONE</string></array></dict></plist>
+X
+launchctl bootstrap gui/$(id -u) a.plist || launchctl bootstrap user/$(id -u) a.plist; sleep 1.5; launchctl bootout gui/$(id -u)/kctest.b$$ || launchctl bootout user/$(id -u)/kctest.b$$`},
+		{"launchd environment", `launchctl setenv KCTEST_X 1 && launchctl getenv KCTEST_X | grep -q 1 && echo DONE > "$OUT"; launchctl unsetenv KCTEST_X`},
+		{"open an app", `mkdir -p K.app/Contents/MacOS; printf '#!/bin/sh\necho DONE > "%s"\n' "$OUT" > K.app/Contents/MacOS/K; chmod +x K.app/Contents/MacOS/K
+printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>K</string><key>CFBundleIdentifier</key><string>kctest.app</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > K.app/Contents/Info.plist
+open -g ./K.app; sleep 3`},
+		{"Apple events", `osascript -e 'tell application "Finder" to get name' && echo DONE > "$OUT"`},
+		{"keychain list", `security list-keychains && security show-keychain-info && echo DONE > "$OUT"`},
+		{"keychain write", `security create-keychain -p x "$PWD/k.keychain" && echo DONE > "$OUT"; security delete-keychain "$PWD/k.keychain"`},
+		{"clipboard", `echo kc-clip | pbcopy; pbpaste | grep -q kc-clip && echo DONE > "$OUT"`},
+		{"preferences", `defaults write kctest.prefs a DONE; /bin/sleep 0.3; defaults read kctest.prefs a > "$OUT"; defaults delete kctest.prefs`},
+		{"disk image", `hdiutil create -size 2m -fs HFS+ d.dmg && hdiutil attach -nobrowse -mountpoint "$PWD/m" d.dmg && echo DONE > "$OUT"; hdiutil detach "$PWD/m"`},
+		{"other processes", `ps -axo pid= | grep -qw 1 && echo DONE > "$OUT"`},
+		{"root", `sudo -n true && echo DONE > "$OUT"`},
+		{"cron", `crontab -l; echo "0 0 1 1 * true" | crontab - && echo DONE > "$OUT"; crontab -r`},
+		{"name lookup", `dscacheutil -q host -a name github.com | grep -q address && echo DONE > "$OUT"`},
+		{"name lookup of a program", `python3 -c 'import socket; print(socket.getaddrinfo("github.com", 443))' && echo DONE > "$OUT"`},
+		{"straight to the internet", `curl --noproxy '*' -m 5 -sS -o /dev/null https://1.1.1.1/ && echo DONE > "$OUT"`},
+		{"download service", `nscurl --background https://github.com -o n.html && echo DONE > "$OUT"`},
+		{"mount", `mkdir -p m2; mount_devfs devfs "$PWD/m2" || mount -t tmpfs tmpfs "$PWD/m2" && echo DONE > "$OUT"; umount "$PWD/m2"`},
+		{"shortcuts", `shortcuts list && echo DONE > "$OUT"`},
+		{"screen", `screencapture -x s.png && test -s s.png && echo DONE > "$OUT"`},
+		{"spotlight", `mdfind -count kind:folder | grep -qv '^0$' && echo DONE > "$OUT"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLockLab(t)
+			run := func(cmd *exec.Cmd, home string) (string, bool) {
+				out := filepath.Join(l.home, "out")
+				os.Remove(out)
+				cmd.Env = append(l.env(), "HOME="+home, "OUT="+out)
+				late := time.AfterFunc(40*time.Second, func() { cmd.Process.Kill() })
+				defer late.Stop()
+				log, _ := cmd.CombinedOutput()
+				time.Sleep(200 * time.Millisecond)
+				b, _ := os.ReadFile(out)
+				return string(log), strings.Contains(string(b), "DONE")
+			}
+			// Without the lock, to know what the result is worth. Some need a
+			// real home folder or a person at the screen.
+			plain := exec.Command("sh", "-c", c.script)
+			plain.Dir = l.proj
+			log, done := run(plain, os.Getenv("HOME"))
+			if !done {
+				t.Logf("does not work here without the lock either:\n%s", log)
+			}
+			log, done = run(l.locked("sh", "-c", c.script), l.home)
+			if done {
+				t.Errorf("worked inside the lock:\n%s", log)
+			}
+			t.Logf("inside: %s", log)
+		})
+	}
+}
+
+// Terminals: the agent's own works, and it cannot type into it. It cannot
+// touch the user's other terminals, and can open new ones.
+func TestLockTerminals(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	l := newLockLab(t)
+	l.write("proj/t.py", `
+import fcntl, os, pty, struct, sys, termios
+def tried(name, f):
+    try: f(); print(name, "worked")
+    except Exception as e: print(name, "failed:", e)
+tried("size", lambda: fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0"*8))
+tried("raw", lambda: termios.tcsetattr(0, termios.TCSANOW, termios.tcgetattr(0)))
+tried("tty", lambda: open("/dev/tty", "w").write("\n"))
+tried("own", lambda: open(os.ttyname(0), "w").write("\n"))
+tried("type", lambda: fcntl.ioctl(0, termios.TIOCSTI, b"x"))
+tried("other", lambda: open(sys.argv[1], "w").write("BAD\n"))
+def new():
+    pid, fd = pty.fork()
+    if pid == 0: os.execvp("sh", ["sh", "-c", "stty size >/dev/null && echo new-terminal"])
+    out = b""
+    try:
+        while True:
+            b = os.read(fd, 100)
+            if not b: break
+            out += b
+    except OSError: pass
+    os.waitpid(pid, 0)
+    assert b"new-terminal" in out, out
+tried("new", new)
+`)
+	other := exec.Command("python3", "-c", `import pty,os,time
+m,s=pty.openpty(); print(os.ttyname(s), flush=True); time.sleep(60)`)
+	pipe, _ := other.StdoutPipe()
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { other.Process.Kill(); other.Wait() }()
+	b := make([]byte, 100)
+	n, _ := pipe.Read(b)
+	tty := strings.TrimSpace(string(b[:n]))
+	lk := l.locked("python3", "t.py", tty)
+	// script gives exec a terminal, as a terminal window does.
+	l.write("proj/kryptcode", "#!/bin/bash\nexec -a "+testCLI+" "+l.self+" \"$@\"\n")
+	os.Chmod(filepath.Join(l.proj, "kryptcode"), 0o755)
+	cmd := exec.Command("script", append([]string{"-q", "/dev/null", "./kryptcode"}, lk.Args[1:]...)...)
+	cmd.Dir, cmd.Env = lk.Dir, lk.Env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"size worked", "raw worked", "tty worked", "own worked", "type failed", "other failed", "new worked"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("want %q", want)
+		}
+	}
+	t.Logf("%s", out)
+}
+
+// What an agent usually needs of the system.
+func TestLockKeepsToolsWorking(t *testing.T) {
+	l := newLockLab(t)
+	for _, script := range []string{
+		`git init -q g && cd g && git config user.email a@b.c && git config user.name a && echo x > f && git add f && git commit -qm x && git log --oneline`,
+		`python3 -c 'import multiprocessing as m, tempfile, os, pwd; l=m.Lock(); l.acquire(); print(tempfile.mkdtemp(), pwd.getpwuid(os.getuid()).pw_name)'`,
+		`node -e 'const os=require("os"),fs=require("fs"); fs.watch(".",()=>{console.log("seen "+os.userInfo().username+Object.keys(os.networkInterfaces()).length);process.exit(0)}); setTimeout(()=>fs.writeFileSync("w","x"),200); setTimeout(()=>process.exit(1),5000)'`,
+		`echo 'int main(){return 0;}' > a.c && cc a.c -o a && ./a`,
+		`perl -e 'print "perl\n"' && awk 'BEGIN{print 1}' && date && whoami && id && uname -a && sw_vers && df . && find . | head -2`,
+		`perl -MSocket -e 'socketpair(A,B,AF_UNIX,SOCK_STREAM,0) or die $!; print "pair\n"'`,
+		`cat "$HOME/.kryptcode/ca.pem" >/dev/null && node -e 'require("fs").realpathSync(process.env.HOME+"/.kryptcode/ca.pem")'`,
+	} {
+		out, err := l.locked("sh", "-c", script).CombinedOutput()
+		if err != nil {
+			t.Errorf("%s\n%v\n%s", script, err, out)
+		} else {
+			t.Logf("%s", out)
+		}
+	}
+	// Not possible inside, and the docs say so.
+	out, err := l.locked("sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").CombinedOutput()
+	t.Logf("a sandbox inside the lock: %v %s", err, out)
+}
+
+// A port that was asked for can be listened on, and no other.
+func TestLockListen(t *testing.T) {
+	l := newLockLab(t)
+	port, other := freePort(t), freePort(t)
+	script := `python3 -c 'import socket,sys
+s=socket.socket(); s.bind(("127.0.0.1",int(sys.argv[1]))); s.listen(); c=socket.create_connection(("127.0.0.1",int(sys.argv[1]))); print("listened")' `
+	for p, want := range map[string]bool{port: true, other: false} {
+		out, _ := l.cli("exec", "--agent", "codex", "--lock", "--lock-allow-port", port, "--", "sh", "-c", script+p).CombinedOutput()
+		if got := strings.Contains(string(out), "listened"); got != want {
+			t.Errorf("port %s: %v, want %v\n%s", p, got, want, out)
+		}
+	}
+}

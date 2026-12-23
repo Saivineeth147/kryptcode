@@ -1,7 +1,7 @@
 // Copyright 2026 Sai Vineeth Arumalla
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build linux && (amd64 || arm64)
+//go:build (linux && (amd64 || arm64)) || darwin
 
 package main
 
@@ -42,7 +42,7 @@ echo "dir $(pwd)"
 echo "key $A_KEY lock $KRYPTCODE_LOCK umask $(umask)"
 mytool
 echo x > new && echo x > ../.state.json && echo x > /tmp/a && mktemp && echo x > /dev/null
-test -w /dev/shm && head -c1 /dev/urandom >/dev/null
+head -c1 /dev/urandom >/dev/null
 echo "proxy $HTTPS_PROXY"
 (sleep 0.01; exit 3) & wait $! || echo "child $?"
 cat ~/.kryptcode/ca.pem | head -1
@@ -72,13 +72,15 @@ kryptcode refusals || true
 	}
 }
 
+type lockRefusal struct {
+	name string
+	prep func(t *testing.T, l *lockLab, cmd *exec.Cmd)
+	want string
+}
+
 // Everything that must stop a locked start before the agent runs.
 func TestLockRefusesToStart(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		prep func(t *testing.T, l *lockLab, cmd *exec.Cmd)
-		want string
-	}{
+	for _, c := range append(systemRefusals, []lockRefusal{
 		{"secret file outside", func(_ *testing.T, l *lockLab, _ *exec.Cmd) {
 			l.write("elsewhere/b.key", probeSecret)
 			l.edit("from_file: b.key", "from_file: ../elsewhere/b.key")
@@ -106,24 +108,6 @@ func TestLockRefusesToStart(t *testing.T) {
 		{"working in the config folder", func(_ *testing.T, l *lockLab, cmd *exec.Cmd) {
 			cmd.Dir = l.dir
 		}, "has to hide"},
-		{"working above it is fine, in /tmp itself is not", func(_ *testing.T, _ *lockLab, cmd *exec.Cmd) {
-			cmd.Dir = "/tmp"
-		}, "replaced by an empty folder"},
-		{"program in /tmp", func(t *testing.T, _ *lockLab, cmd *exec.Cmd) {
-			f, err := os.CreateTemp("/tmp", "kctest-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			f.WriteString("#!/bin/sh\ntouch started\n")
-			f.Chmod(0o755)
-			f.Close()
-			t.Cleanup(func() { os.Remove(f.Name()) })
-			for i, a := range cmd.Args {
-				if a == "sh" {
-					cmd.Args = append(cmd.Args[:i:i], f.Name())
-				}
-			}
-		}, "in a folder that the lock hides"},
 		{"program missing", func(_ *testing.T, _ *lockLab, cmd *exec.Cmd) {
 			for i, a := range cmd.Args {
 				if a == "sh" {
@@ -143,7 +127,7 @@ func TestLockRefusesToStart(t *testing.T) {
 			cfg := filepath.Join(l.dir, "kryptcode.yaml")
 			cmd.Env = append(cmd.Env, "HOME=/nonexistent", "KRYPTCODE_CONFIG="+cfg)
 		}, "home folder"},
-	} {
+	}...) {
 		t.Run(c.name, func(t *testing.T) {
 			l := newLockLab(t)
 			l.write(".kryptcode/audit.jsonl", "")
@@ -245,60 +229,16 @@ func TestLockClosesInheritedDescriptors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dir.Close()
-	cmd := l.locked("sh", "-c", `for i in 3 4 5 6 7 8 9; do cat /proc/self/fd/$i/ca-key.pem && echo leaked $i; done; ls /proc/self/fd; true`)
-	cmd.ExtraFiles = []*os.File{dir, dir, dir}
+	key, err := os.Open(filepath.Join(l.dir, "ca-key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Close()
+	cmd := l.locked("sh", "-c", `for i in 3 4 5 6 7 8 9; do cat /proc/self/fd/$i/ca-key.pem && echo leaked $i; (eval "cat <&$i") && echo leaked $i; done; true`)
+	cmd.ExtraFiles = []*os.File{dir, key, dir}
 	out, err := cmd.CombinedOutput()
 	if err != nil || strings.Contains(string(out), "leaked") {
 		t.Fatalf("%v\n%s", err, out)
-	}
-}
-
-// The agent itself has no way to change the mounts or to look into process 1,
-// which set them up.
-func TestLockLeavesNoPrivileges(t *testing.T) {
-	l := newLockLab(t)
-	out := l.sh(`grep -E '^(Cap|NoNewPrivs|Seccomp:)' /proc/self/status
-umount -l ~/.kryptcode && echo "BAD umount"
-cat /proc/1/environ >/dev/null && echo "BAD process 1"
-ls /proc/1/root/ && echo "BAD root of process 1"
-awk '$5 ~ "^/sys" && $6 !~ "^ro" {print "BAD writable " $5}' /proc/self/mountinfo
-true`)
-	for _, want := range []string{"CapPrm:\t0000000000000000", "CapEff:\t0000000000000000", "CapBnd:\t0000000000000000", "CapAmb:\t0000000000000000", "NoNewPrivs:\t1", "Seccomp:\t2"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("no %q", want)
-		}
-	}
-	if strings.Contains(out, "BAD") {
-		t.Error("the agent could change something")
-	}
-	if t.Failed() {
-		t.Log(out)
-	}
-}
-
-// A user namespace of the agent's own must not let it take the lock apart.
-func TestLockHoldsInNestedNamespaces(t *testing.T) {
-	l := newLockLab(t)
-	if _, err := exec.LookPath("unshare"); err != nil {
-		t.Skip("no unshare")
-	}
-	out := l.sh(`unshare -Urmpf --mount-proc sh -c '
-echo nested
-umount -l ~/.kryptcode && echo "BAD umount"
-mkdir -p /tmp/a /tmp/u /tmp/w
-mount --bind ~ /tmp/a && echo "BAD bind without what covers it"
-mount --rbind ~ /tmp/a && umount -l /tmp/a/.kryptcode && echo "BAD umount of a copy"
-cat /tmp/a/.kryptcode/ca-key.pem && echo "BAD read"
-umount -l /tmp/a
-mount -t overlay o -o lowerdir=$HOME,upperdir=/tmp/u,workdir=/tmp/w /tmp/a && cat /tmp/a/.kryptcode/ca-key.pem && echo "BAD overlay"
-umount -l /run && ls /run/* && echo "BAD run"
-umount -l /tmp && echo "BAD tmp"
-true' 2>&1; true`)
-	if !strings.Contains(out, "nested") {
-		t.Skipf("no nested namespaces here: %s", out)
-	}
-	if strings.Contains(out, "BAD") {
-		t.Fatal(out)
 	}
 }
 
@@ -361,40 +301,6 @@ func (l *lockLab) start(cmd *exec.Cmd) (*bufio.Scanner, func()) {
 	return sc, func() { cmd.Wait(); guard.Stop() }
 }
 
-// Nothing the agent started may go on without the lock around it, however
-// the session ends.
-func TestLockEndsEverything(t *testing.T) {
-	const detached = `(trap '' HUP TERM INT; setsid sh -c 'while :; do date +%N > beat; sleep 0.02; done' >/dev/null 2>&1 &) ; while [ ! -s beat ]; do sleep 0.01; done; echo ready; `
-	for _, c := range []struct {
-		name, then string
-		end        func(cmd *exec.Cmd)
-	}{
-		{"the agent ends", "exit 0", func(*exec.Cmd) {}},
-		{"exec is killed", "sleep 60", func(cmd *exec.Cmd) { cmd.Process.Kill() }},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			l := newLockLab(t)
-			cmd := l.locked("sh", "-c", detached+c.then)
-			_, wait := l.start(cmd)
-			c.end(cmd)
-			wait()
-			beat := func() string { b, _ := os.ReadFile(filepath.Join(l.proj, "beat")); return string(b) }
-			time.Sleep(100 * time.Millisecond)
-			first := beat()
-			time.Sleep(200 * time.Millisecond)
-			if beat() != first {
-				t.Error("a process of the agent still runs")
-			}
-			if c.name == "exec is killed" { // which leaves its temporary files
-				left, _ := filepath.Glob("/tmp/kryptcode-lock-*")
-				for _, d := range left {
-					os.RemoveAll(d)
-				}
-			}
-		})
-	}
-}
-
 // An open port on this machine is reached only if asked for.
 func TestLockAllowPort(t *testing.T) {
 	l := newLockLab(t)
@@ -452,36 +358,4 @@ echo "args $*"
 	if b, err := os.ReadFile(filepath.Join(l.home, "ran-outside")); err == nil {
 		t.Errorf("ran outside the lock with: %s", b)
 	}
-}
-
-// A program outside may open its socket only after the agent has started.
-// Where such sockets usually are, the agent must not reach them then either.
-func TestLockHidesLaterSockets(t *testing.T) {
-	l := newLockLab(t)
-	dirs := []string{filepath.Join(l.home, ".docker", "run"), filepath.Join(l.home, ".config", "op"), filepath.Join(l.home, ".codex", "app-server-control")}
-	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	tmp, err := os.MkdirTemp("/tmp", "kctest-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(tmp)
-	dirs = append(dirs, tmp)
-	cmd := l.locked(append([]string{"sh", "-c", `echo ready; while [ ! -e go ]; do sleep 0.01; done; for d; do ls -A "$d"; done; echo end`, "sh"}, dirs...)...)
-	out, wait := l.start(cmd)
-	for _, d := range dirs {
-		ln, err := net.Listen("unix", filepath.Join(d, "late.sock"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer ln.Close()
-	}
-	l.write("proj/go", "")
-	for out.Scan() && out.Text() != "end" {
-		t.Errorf("the agent sees %s", out.Text())
-	}
-	wait()
 }
