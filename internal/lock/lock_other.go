@@ -1,0 +1,30 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build !linux || (!amd64 && !arm64)
+
+package lock
+
+import (
+	"fmt"
+	"runtime"
+)
+
+type state struct{}
+
+// New fails: there is no lock for this system yet.
+func New(Options) (*Lock, error) {
+	return nil, fmt.Errorf("the lock needs Linux on amd64 or arm64, and this is %s on %s. Without --lock, exec works as before; docs/HARDENING.md shows a container setup", runtime.GOOS, runtime.GOARCH)
+}
+
+// Start is never reached, as New fails.
+func (l *Lock) Start() error { return l.Cmd.Start() }
+
+// Close does nothing.
+func (l *Lock) Close() {}
+
+// Stage reports that args are not one of the lock's own steps.
+func Stage([]string) (code int, ok bool) { return 0, false }
+
+// Inside reports whether this process runs inside the lock.
+func Inside() bool { return false }

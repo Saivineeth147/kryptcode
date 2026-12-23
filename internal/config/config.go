@@ -107,6 +107,8 @@ type Config struct {
 	// agents must not inherit.
 	PrivateEnv []string
 	Warnings   []string
+	// PrivateFiles are the files that from_file and token_file name.
+	PrivateFiles []string
 
 	// secretFiles are the from_file secrets, by name, so that an agent-side
 	// load can still find copies of their values (see PrivateValues).
@@ -279,7 +281,9 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 				bad("%s: environment variable %s is not set", where, a.TokenEnv)
 			}
 		case a.TokenFile != "":
-			v, err := readSecretFile(expand(a.TokenFile, baseDir, getenv))
+			file := expand(a.TokenFile, baseDir, getenv)
+			c.PrivateFiles = append(c.PrivateFiles, file)
+			v, err := readSecretFile(file)
 			if err != nil {
 				bad("%s: %v", where, err)
 			}
@@ -367,6 +371,9 @@ func parse(b []byte, baseDir string, getenv func(string) string, agentSide bool)
 		}
 		if sources != 1 {
 			bad("%s: set exactly one of from_env, from_file or value", where)
+		}
+		if s.FromFile != "" {
+			c.PrivateFiles = append(c.PrivateFiles, expand(s.FromFile, baseDir, getenv))
 		}
 		switch {
 		case agentSide && s.Value == "":

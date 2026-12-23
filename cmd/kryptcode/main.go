@@ -33,6 +33,7 @@ import (
 	"github.com/Saivineeth147/kryptcode/internal/audit"
 	"github.com/Saivineeth147/kryptcode/internal/ca"
 	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/lock"
 	"github.com/Saivineeth147/kryptcode/internal/oauth"
 	"github.com/Saivineeth147/kryptcode/internal/policy"
 	"github.com/Saivineeth147/kryptcode/internal/proxy"
@@ -62,7 +63,7 @@ var commands = []struct{ name, args, summary, example string }{
 	{"check", "", "check the config and show what it allows", "kryptcode check"},
 	{"doctor", "", "check that the gateway is running and swaps secrets as configured", "kryptcode doctor --agent claude-code"},
 	{"env", "--agent NAME", "print shell exports for an agent", "eval \"$(kryptcode env --agent codex)\""},
-	{"exec", "--agent NAME -- CMD", "run an agent with KryptCode set up", "kryptcode exec --agent claude-code -- claude"},
+	{"exec", "--agent NAME [--lock] -- CMD", "run an agent with KryptCode set up", "kryptcode exec --agent claude-code -- claude"},
 	{"status", "", "say whether this session runs behind KryptCode", "kryptcode status"},
 	{"refusals", "", "list recently refused requests from the audit log", "kryptcode refusals --agent claude-code"},
 	{"login", "NAME", "sign in to an OAuth connection in your browser", "kryptcode login github"},
@@ -118,6 +119,9 @@ func editDistance(a, b string) int {
 }
 
 func main() {
+	if code, ok := lock.Stage(os.Args); ok {
+		os.Exit(code)
+	}
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usageText())
 		os.Exit(2)
@@ -810,12 +814,18 @@ func childEnv(c *config.Config, set map[string]string, agent string, environ []s
 func cmdExec(args []string) error {
 	fs, path := flags("exec")
 	agent := fs.String("agent", "", "agent name from the config")
+	locked := fs.Bool("lock", false, "let the agent reach the network only through KryptCode and hide KryptCode's files from it (Linux)")
+	ports := portList{}
+	fs.Var(&ports, "lock-allow-port", "with --lock, a `PORT` on this machine's localhost that the agent may also reach (can be repeated)")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
 	rest := fs.Args()
 	if *agent == "" || len(rest) == 0 {
-		return fmt.Errorf("usage: kryptcode exec --agent NAME -- COMMAND [ARGS...]")
+		return fmt.Errorf("usage: kryptcode exec --agent NAME [--lock] -- COMMAND [ARGS...]")
+	}
+	if len(ports) > 0 && !*locked {
+		return fmt.Errorf("--lock-allow-port only means something with --lock")
 	}
 	c, err := loadAgentSide(*path)
 	if err != nil {
@@ -824,6 +834,11 @@ func cmdExec(args []string) error {
 	env, err := agentEnv(c, *agent)
 	if err != nil {
 		return err
+	}
+	if *locked {
+		if err := insideLock(env); err != nil {
+			return err
+		}
 	}
 	child, drop := childEnv(c, env, *agent, os.Environ(), os.Getenv)
 	rest, note, err := ownProcess(rest, child)
@@ -835,6 +850,15 @@ func cmdExec(args []string) error {
 	}
 	cmd := exec.CommandContext(context.Background(), rest[0], rest[1:]...) //nolint:gosec // running the user's chosen agent is what exec is for
 	cmd.Env = child
+	start := cmd.Start
+	if *locked {
+		l, err := newLock(c, rest, child, ports)
+		if err != nil {
+			return notStarted(err)
+		}
+		defer l.Close()
+		cmd, start = l.Cmd, l.Start
+	}
 	for _, d := range drop {
 		if d.why != "KryptCode reads a credential from it" {
 			fmt.Fprintf(os.Stderr, "kryptcode: not passing %s to the agent: %s\n", d.name, d.why)
@@ -848,9 +872,19 @@ func cmdExec(args []string) error {
 	allowCtrlC() // before Start: the agent inherits it
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	if *locked {
+		// Ctrl-\ is for the agent. Without the lock it may outlive exec.
+		signal.Notify(sigs, syscall.SIGQUIT)
+	}
 	defer signal.Stop(sigs)
-	if err := cmd.Start(); err != nil {
+	if err := start(); err != nil {
+		if *locked {
+			return notStarted(err)
+		}
 		return err
+	}
+	if *locked {
+		fmt.Fprintln(os.Stderr, "kryptcode: lock on: the agent reaches the network only through KryptCode, and cannot see KryptCode's files or other processes")
 	}
 	done := make(chan struct{})
 	defer close(done)
@@ -858,7 +892,7 @@ func cmdExec(args []string) error {
 		for {
 			select {
 			case sig := <-sigs:
-				if sig != os.Interrupt {
+				if sig != os.Interrupt && sig != syscall.SIGQUIT {
 					_ = cmd.Process.Signal(sig) // the agent may already be gone
 				}
 			case <-done:
