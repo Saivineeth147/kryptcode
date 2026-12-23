@@ -217,7 +217,7 @@ func (c *checkPlan) run() error {
 	for _, f := range c.Files {
 		if h, err := os.Open(f); err == nil { //nolint:gosec // has to fail
 			_ = h.Close()
-			return broken("KryptCode's files can be read")
+			return broken(f + " can be read")
 		}
 	}
 	for network, addr := range map[string]string{"tcp": c.TCP, "unix": c.Unix} {

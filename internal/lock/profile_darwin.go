@@ -189,9 +189,9 @@ func (p *profile) args() []string {
 	rule("(allow file-read* file-write* file-map-executable)")
 	rule("(deny file-write-setugid)")
 	for _, d := range []string{"/net", "/Network", "/System/Volumes/Data/net", "/System/Volumes/Data/Network"} {
-		rule("(deny file* (subpath %q))", d) // looking there can mount a server's disk
+		rule("(deny %s (subpath %q))", allFile, d) // looking there can mount a server's disk
 	}
-	rule("(deny file* (subpath \"/dev\"))")
+	rule("(deny %s (subpath \"/dev\"))", allFile)
 	rule("(allow file-read-metadata (subpath \"/dev\"))")
 	rule("(allow file-read* (literal \"/dev\") (literal \"/dev/random\") (literal \"/dev/urandom\") (literal \"/dev/autofs_nowait\"))")
 	rule("(allow file-read* file-write* file-ioctl (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (literal \"/dev/ptmx\") (literal \"/dev/dtracehelper\") (literal \"/dev/stdin\") (literal \"/dev/stdout\") (literal \"/dev/stderr\") (subpath \"/dev/fd\"))")
@@ -210,7 +210,7 @@ func (p *profile) args() []string {
 		rule("(deny file-write-unlink file-clone (literal %s))", path("PIN", d))
 	}
 	for _, d := range p.hidden {
-		rule("(deny file* process-exec* (subpath %s))", path("HIDDEN", d))
+		rule("(deny %s process-exec* (subpath %s))", allFile, path("HIDDEN", d))
 	}
 	for _, f := range p.shown {
 		rule("(allow file-read* (literal %s))", path("SHOWN", f))
@@ -218,6 +218,10 @@ func (p *profile) args() []string {
 	}
 	return append([]string{"-p", b.String()}, params...)
 }
+
+// allFile names every kind of access to files. The short form file* does not
+// do: a rule for file-read* counts before one for file*, wherever it stands.
+const allFile = "file-read* file-write* file-map-executable file-ioctl file-link file-clone"
 
 // tiocsti is the request that types into a terminal, whose shell would run
 // it after the agent has ended: _IOW('t', 114, char).
