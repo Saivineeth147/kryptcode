@@ -113,7 +113,7 @@ func makeProfile(o *Options, cwd string) (*profile, error) {
 	}
 	for _, home := range homes {
 		p.protect(home, cwd)
-		d, err := realName(filepath.Join(home, "Library/Preferences"))
+		d, err := realName(filepath.Join(home, "Library", "Preferences"))
 		if err != nil {
 			return nil, err
 		}
@@ -260,13 +260,13 @@ func realName(path string) (string, error) {
 		if base == "" || dir == "" || path == dir {
 			return "", err
 		}
-		real, derr := realName(dir)
+		folder, derr := realName(dir)
 		if derr != nil {
 			return "", err
 		}
-		return filepath.Join(real, base), nil
+		return filepath.Join(folder, base), nil
 	}
-	defer syscall.Close(fd) //nolint:errcheck // only read
+	defer syscall.Close(fd)
 	return fdName(uintptr(fd))
 }
 

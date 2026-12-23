@@ -43,7 +43,7 @@ func WipeEnv(secret func(name string) bool) {
 		for *(*byte)(unsafe.Add(p, n)) != 0 {
 			n++
 		}
-		kv := unsafe.Slice((*byte)(p), n)
+		kv := unsafe.Slice((*byte)(p), n) //nolint:gosec // see above
 		if !known[string(kv)] {
 			return // not what this expects, so better leave it alone
 		}
@@ -127,5 +127,5 @@ func sysctl(mib []int32, buf []byte) (int, error) {
 	if e != 0 {
 		return 0, e
 	}
-	return int(n), nil //nolint:gosec // at most len(buf)
+	return int(n), nil
 }

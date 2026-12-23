@@ -211,6 +211,7 @@ echo x > ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/
 					exec.Command("launchctl", "submit", "-l", job, "--", "/bin/sleep", "60").Run()
 					defer exec.Command("launchctl", "remove", job).Run()
 				}
+				cmd.WaitDelay = time.Second // what a killed script leaves behind may hold its output open
 				late := time.AfterFunc(40*time.Second, func() { cmd.Process.Kill() })
 				defer late.Stop()
 				log, _ := cmd.CombinedOutput()
@@ -310,12 +311,7 @@ func TestLockKeepsToolsWorking(t *testing.T) {
 		`perl -MSocket -e 'socketpair(A,B,AF_UNIX,SOCK_STREAM,0) or die $!; print "pair\n"'`,
 		`cat "$HOME/.kryptcode/ca.pem" >/dev/null && node -e 'require("fs").realpathSync(process.env.HOME+"/.kryptcode/ca.pem")'`,
 	} {
-		out, err := l.locked("sh", "-c", script).CombinedOutput()
-		if err != nil {
-			t.Errorf("%s\n%v\n%s", script, err, out)
-		} else {
-			t.Logf("%s", out)
-		}
+		t.Logf("%s", l.sh(script))
 	}
 	// Not possible inside, and the docs say so.
 	out, err := l.locked("sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").CombinedOutput()
@@ -326,10 +322,13 @@ func TestLockKeepsToolsWorking(t *testing.T) {
 func TestLockListen(t *testing.T) {
 	l := newLockLab(t)
 	port, other := freePort(t), freePort(t)
+	b, _ := os.ReadFile(filepath.Join(l.dir, "kryptcode.yaml"))
+	_, gateway, _ := strings.Cut(string(b), "listen: 127.0.0.1:")
+	gateway, _, _ = strings.Cut(gateway, "\n")
 	script := `python3 -c 'import socket,sys
 s=socket.socket(); s.bind(("127.0.0.1",int(sys.argv[1]))); s.listen(); c=socket.create_connection(("127.0.0.1",int(sys.argv[1]))); print("lis"+"tened")' `
-	for p, want := range map[string]bool{port: true, other: false} {
-		out, _ := l.cli("exec", "--agent", "codex", "--lock", "--lock-allow-port", port, "--", "sh", "-c", script+p).CombinedOutput()
+	for p, want := range map[string]bool{port: true, other: false, gateway: false} {
+		out, _ := l.cli("exec", "--agent", "codex", "--lock", "--lock-allow-port", port, "--lock-allow-port", gateway, "--", "sh", "-c", script+p).CombinedOutput()
 		if got := strings.Contains(string(out), "listened"); got != want {
 			t.Errorf("port %s: %v, want %v\n%s", p, got, want, out)
 		}

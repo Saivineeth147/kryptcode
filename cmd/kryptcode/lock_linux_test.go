@@ -229,7 +229,7 @@ func TestLockHidesLaterSockets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer ln.Close()
+		t.Cleanup(func() { ln.Close() })
 	}
 	l.write("proj/go", "")
 	for out.Scan() && out.Text() != "end" {

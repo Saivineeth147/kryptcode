@@ -92,8 +92,10 @@ func New(o Options) (*Lock, error) {
 		if port < 1 || port > 65535 {
 			return nil, fmt.Errorf("%d is not a port", port)
 		}
+		if port != p.gateway { // which the agent must not take over
+			p.ports = append(p.ports, port)
+		}
 	}
-	p.ports = o.LocalPorts
 	program, err := exec.LookPath(o.Argv[0])
 	if err != nil {
 		return nil, err
@@ -127,7 +129,7 @@ func (l *Lock) Start() error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp) //nolint:errcheck // an empty folder
+	defer os.RemoveAll(tmp)
 	for _, a := range []struct {
 		network, addr string
 		to            *string
@@ -147,7 +149,7 @@ func (l *Lock) Start() error {
 	syscall.CloseOnExec(pair[1])
 	theirs := os.NewFile(uintptr(pair[1]), "lock check")
 	conn := os.NewFile(uintptr(pair[0]), "lock")
-	defer conn.Close()                    //nolint:errcheck // nothing to do about it
+	defer conn.Close()
 	l.Cmd.ExtraFiles = []*os.File{theirs} // becomes ctlFD
 	err = l.Cmd.Start()
 	_ = theirs.Close()
@@ -220,7 +222,7 @@ func (c *checkPlan) run() error {
 		return fmt.Errorf("this version of macOS does not enforce the lock: %s", what)
 	}
 	for _, f := range c.Files {
-		if h, err := os.Open(f); err == nil { //nolint:gosec // has to fail
+		if h, err := os.Open(f); err == nil {
 			_ = h.Close()
 			return broken(f + " can be read")
 		}

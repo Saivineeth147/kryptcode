@@ -16,7 +16,7 @@ It needs Linux 5.12 or later and user namespaces, or macOS (checked on 15 and 26
 
 ### macOS
 
-Nothing needs to be installed. Run `kryptcode run` in a terminal window of its own, and set the variables with your real keys only there: macOS shows the environment of a program to all your other programs. KryptCode wipes its own, and `exec --lock` refuses to start while another program shows one of the keys.
+Nothing needs to be installed. Run `kryptcode run` in a terminal window of its own, and set the variables with your real keys only there: macOS shows the environment of a program to all your other programs. KryptCode wipes its own, and `exec --lock` refuses to start while another program shows one of the keys. Keys kept in files in KryptCode's folder (`from_file`) are never shown this way.
 
 ### Ubuntu
 
