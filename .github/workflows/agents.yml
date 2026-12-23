@@ -46,6 +46,12 @@ jobs:
         shell: powershell
         run: |
           [Environment]::OSVersion.VersionString; $env:PROCESSOR_ARCHITECTURE; $PSVersionTable.PSVersion.ToString()
+          # Hosted runners switch Defender's live scan off and exempt their drives.
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $false
+            (Get-MpPreference).ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
+            Start-Sleep 5
+          } catch { Write-Host "Defender: $_" }
           Get-MpComputerStatus | Select-Object AMRunningMode, RealTimeProtectionEnabled, AntivirusSignatureVersion | Format-List
           Get-Command kryptcode, cosign -ErrorAction SilentlyContinue
       - name: Install from Windows PowerShell 5.1
@@ -68,8 +74,8 @@ jobs:
           (Get-Command kryptcode).Source
           if ((kryptcode version) -ne 'kryptcode 0.4.1') { throw 'wrong version' }
           kryptcode init; if ($LASTEXITCODE) { throw 'init failed' }
-          kryptcode check; if ($LASTEXITCODE) { throw 'check failed' }
           $env:GITHUB_TOKEN = 'made-up-value'
+          kryptcode check; if ($LASTEXITCODE) { throw 'check failed' }
           $run = Start-Process kryptcode run -PassThru -WindowStyle Hidden
           Start-Sleep 3
           if ($run.HasExited) { throw 'kryptcode run stopped' }
@@ -112,8 +118,28 @@ jobs:
           if ((kryptcode version) -ne 'kryptcode 0.4.1') { throw 'wrong version' }
           (Get-Command kryptcode).Source
           scoop list
-          scoop update kryptcode
           scoop uninstall kryptcode
+          Write-Host '--- 0.4.0, then the manifest changes to 0.4.1'
+          $web = Join-Path $env:RUNNER_TEMP web; mkdir $web | Out-Null
+          $new = irm "$env:RAW/scoop/kryptcode.json"
+          $sums = @{}
+          (irm https://github.com/Saivineeth147/kryptcode/releases/download/v0.4.0/checksums.txt) -split "`n" | Where-Object { $_ } |
+            ForEach-Object { $h, $n = $_.Trim() -split '\s+'; $sums[$n] = $h }
+          $text = ($new | ConvertTo-Json -Depth 9).Replace('0.4.1', '0.4.0')
+          foreach ($cpu in '64bit', 'arm64') {
+            $file = $new.architecture.$cpu.url.Split('/')[-1].Replace('0.4.1', '0.4.0')
+            $text = $text.Replace($new.architecture.$cpu.hash, $sums[$file])
+          }
+          [IO.File]::WriteAllText("$web\kryptcode.json", $text)
+          $srv = Start-Process python '-m http.server 8123 --bind 127.0.0.1' -WorkingDirectory $web -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          scoop install http://127.0.0.1:8123/kryptcode.json
+          if ((kryptcode version) -ne 'kryptcode 0.4.0') { throw 'wrong old version' }
+          [IO.File]::WriteAllText("$web\kryptcode.json", ($new | ConvertTo-Json -Depth 9))
+          scoop update kryptcode
+          if ((kryptcode version) -ne 'kryptcode 0.4.1') { throw 'scoop update did not update' }
+          scoop uninstall kryptcode
+          Stop-Process $srv.Id
           if (Get-Command kryptcode -ErrorAction SilentlyContinue) { throw 'still installed' }
 
   macos:
@@ -131,7 +157,7 @@ jobs:
           curl -fsSL "$RAW/install.sh" | sh
           PATH="$HOME/.local/bin:$PATH"; command -v kryptcode; file "$(command -v kryptcode)"
           [ "$(kryptcode version)" = "kryptcode 0.4.1" ]
-          kryptcode init; kryptcode check
+          kryptcode init; GITHUB_TOKEN=made-up-value kryptcode check
           GITHUB_TOKEN=made-up-value kryptcode run >run.log 2>&1 & pid=$!
           sleep 3; kill -0 $pid
           curl -fsSL "$RAW/install.sh" | sh
@@ -146,3 +172,48 @@ jobs:
           if arch -x86_64 /usr/bin/true 2>/dev/null; then
             arch -x86_64 /bin/sh install.sh --dir "$RUNNER_TEMP/rosetta" && file "$RUNNER_TEMP/rosetta/kryptcode" | grep arm64
           else echo "no Rosetta here"; fi
+
+  homebrew:
+    name: Homebrew from this repository (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Tap by address, install 0.4.0, update to 0.4.1, uninstall
+        run: |
+          brew --version
+          r="$RUNNER_TEMP/kryptcode.git"; git init -q -b main "$r"; cd "$r"
+          commit() { git add -A; git -c user.name=t -c user.email=t@example.com commit -qm "$1"; }
+          cp -R "$GITHUB_WORKSPACE"/{Formula,cmd,scripts,README.md} .
+          curl -fsSL https://github.com/Saivineeth147/kryptcode/releases/download/v0.4.0/checksums.txt -o "$RUNNER_TEMP/sums"
+          python3 - "$RUNNER_TEMP/sums" <<'PY'
+          import re, sys
+          sums = {l.split()[1]: l.split()[0] for l in open(sys.argv[1])}
+          name, out = None, []
+          for l in open('Formula/kryptcode.rb').read().replace('0.4.1', '0.4.0').split('\n'):
+              m = re.search(r'/(kryptcode_[^/"]+)"', l)
+              name = m[1] if m else name
+              out.append(re.sub('"[0-9a-f]{64}"', '"%s"' % sums.get(name), l))
+          open('Formula/kryptcode.rb', 'w').write('\n'.join(out))
+          PY
+          commit 0.4.0
+          brew tap saivineeth147/kryptcode "file://$r"
+          brew install saivineeth147/kryptcode/kryptcode
+          command -v kryptcode; [ "$(kryptcode version)" = "kryptcode 0.4.0" ]
+          cp "$GITHUB_WORKSPACE/Formula/kryptcode.rb" Formula/; commit 0.4.1
+          brew update
+          brew upgrade kryptcode
+          [ "$(kryptcode version)" = "kryptcode 0.4.1" ]
+          brew test saivineeth147/kryptcode/kryptcode
+          brew audit --strict --online saivineeth147/kryptcode/kryptcode || echo "::warning::audit has notes"
+          brew uninstall kryptcode
+          brew untap saivineeth147/kryptcode
+          ! command -v kryptcode
