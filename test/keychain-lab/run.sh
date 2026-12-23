@@ -15,17 +15,7 @@ $S create-keychain -p "$PW" "$KC"; $S set-keychain-settings "$KC"; $S unlock-key
 $S list-keychains -d user -s "$KC"; $S default-keychain -d user -s "$KC"; $S list-keychains; $S default-keychain
 go build -o kryptcode ./cmd/kryptcode && go test -c -tags lab -o lab.test ./internal/keystore || exit 1
 
-sec 'values, names and ps, with the real tool'
-./lab.test -test.run 'TestLabValues|TestLabNames|TestLabKeyNever' -test.v 2>&1 | tail -60; must "real values" "${PIPESTATUS[0]}" 0
-
-sec 'the prompt of security cuts a key at 128 characters'
-LONG=$(printf 'abcdefghij%.0s' {1..20})
-prompted() { /usr/bin/expect -c "set timeout 20; log_user 0; spawn $S add-generic-password -s $1 -a acct $3 -w; expect -re {password data.*: } {send -- \"$2\r\"}; expect -re {retype.*: } {send -- \"$2\r\"}; expect eof; catch wait r; exit [lindex \$r 3]"; echo "exit $?"; }
-prompted lab-long "$LONG" ""; N=$($S find-generic-password -s lab-long -a acct -w | tr -d '\n' | wc -c | tr -d ' '); must "200 typed at the prompt, stored" "$N" 128
-prompted lab-128 "${LONG:0:128}" ""; N=$($S find-generic-password -s lab-128 -a acct -w | tr -d '\n' | wc -c | tr -d ' '); must "128 typed at the prompt, stored" "$N" 128
-prompted lab-short "$KEY" ""; must "short key typed at the prompt" "$($S find-generic-password -s lab-short -a acct -w)" "$KEY"
-
-sec 'gateway end to end'
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 mkdir e2e; ./kryptcode init --config "$PWD/e2e/k.yaml" >/dev/null
 conf() { cat > e2e/k.yaml <<Y
 listen: 127.0.0.1:18787
@@ -40,7 +30,6 @@ rules:
   - {name: up, hosts: ["127.0.0.1:18080"], action: allow}
 Y
 }
-conf lab-short
 cat > e2e/srv.py <<'P'
 import http.server, socketserver
 class H(http.server.BaseHTTPRequestHandler):
@@ -50,6 +39,42 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(*a): pass
 socketserver.TCPServer(('127.0.0.1',18080),H).serve_forever()
 P
+windows() { limit 10 osascript -e 'tell application "System Events" to if exists process "SecurityAgent" then return count windows of process "SecurityAgent"' 2>&1; }
+# click BUTTON PASSWORD: answers the prompt as a person would.
+click() { limit 25 osascript <<A 2>&1
+tell application "System Events"
+  repeat 24 times
+    if exists process "SecurityAgent" then
+      if exists window 1 of process "SecurityAgent" then exit repeat
+    end if
+    delay 0.5
+  end repeat
+  tell process "SecurityAgent"
+    set w to window 1
+    if "$2" is not "" then
+      set value of text field 1 of w to "$2"
+    end if
+    click button "$1" of w
+  end tell
+end tell
+A
+}
+answer() { ( sleep 2; echo "  pressed $1: $(click "$1" "$2")" ) & one "$3"; wait; echo "  prompts left: $(windows)"; }
+
+case "$1" in
+base)
+sec 'values, names and ps, with the real tool'
+./lab.test -test.run 'TestLabValues|TestLabNames|TestLabKeyNever' -test.v 2>&1 | tail -60; must "real values" "${PIPESTATUS[0]}" 0
+
+sec 'the prompt of security cuts a key at 128 characters'
+LONG=$(printf 'abcdefghij%.0s' {1..20})
+prompted() { /usr/bin/expect -c "set timeout 20; log_user 0; spawn $S add-generic-password -s $1 -a acct $3 -w; expect -re {password data.*: } {send -- \"$2\r\"}; expect -re {retype.*: } {send -- \"$2\r\"}; expect eof; catch wait r; exit [lindex \$r 3]"; echo "exit $?"; }
+prompted lab-long "$LONG" ""; N=$($S find-generic-password -s lab-long -a acct -w | tr -d '\n' | wc -c | tr -d ' '); must "200 typed at the prompt, stored" "$N" 128
+prompted lab-128 "${LONG:0:128}" ""; N=$($S find-generic-password -s lab-128 -a acct -w | tr -d '\n' | wc -c | tr -d ' '); must "128 typed at the prompt, stored" "$N" 128
+prompted lab-short "$KEY" ""; must "short key typed at the prompt" "$($S find-generic-password -s lab-short -a acct -w)" "$KEY"
+
+sec 'gateway end to end'
+conf lab-short
 python3 e2e/srv.py & SRV=$!; for i in $(seq 1 60); do nc -z 127.0.0.1 18080 && break; sleep 0.5; done
 ./kryptcode run --config e2e/k.yaml >e2e/run.log 2>&1 </dev/null & GW=$!
 sleep 4
@@ -79,28 +104,10 @@ op_path: op
 ENVOUT=$(OP_SERVICE_ACCOUNT_TOKEN=ops_FAKE OP_CONNECT_TOKEN=ops_FAKE OP_SESSION_x=ops_FAKE ./kryptcode exec --config e2e/op.yaml --agent codex -- env); must "1Password credentials in the agent's environment" "$(echo "$ENVOUT" | grep -c 'ops_FAKE')" 0
 ./kryptcode check --read-keys --config e2e/op.yaml 2>&1 | grep 'another window'; must "check --read-keys started op" "$(ls e2e | grep -c op-ran)" 1
 
-windows() { osascript -e 'tell application "System Events" to if exists process "SecurityAgent" then return count windows of process "SecurityAgent"' 2>&1; }
-# click BUTTON PASSWORD: answers the prompt as a person would.
-click() { osascript <<A 2>&1
-tell application "System Events"
-  repeat 24 times
-    if exists process "SecurityAgent" then
-      if exists window 1 of process "SecurityAgent" then exit repeat
-    end if
-    delay 0.5
-  end repeat
-  tell process "SecurityAgent"
-    set w to window 1
-    if "$2" is not "" then
-      set value of text field 1 of w to "$2"
-    end if
-    click button "$1" of w
-  end tell
-end tell
-A
-}
-answer() { ( sleep 2; echo "  pressed $1: $(click "$1" "$2")" ) & one "$3"; wait; echo "  prompts left: $(windows)"; }
-
+;;
+answer)
+$S add-generic-password -s lab-ask -a acct -T "" -w "$KEY"
+conf lab-ask
 sec 'answering the prompt, one read each'
 echo "Deny";                      answer Deny "" lab-ask
 echo "Allow, right password";     answer Allow "$PW" lab-ask
@@ -118,6 +125,10 @@ ps -axwwE -o command > e2e/ps; must "key in any process" "$(grep -c "$KEY" e2e/p
 must "key in check --json, output, audit log" "$( (./kryptcode check --json --config e2e/k.yaml; cat e2e/run2.log e2e/audit.jsonl) 2>&1 | grep -c "$KEY")" 0
 kill $GW $SRV; wait 2>/dev/null
 
+;;
+unanswered)
+$S add-generic-password -s lab-ask -a acct -T "" -w "$KEY"
+conf lab-ask
 sec 'nobody answers, then a second try'
 LAB_WAIT=6s one lab-ask; sleep 1; echo "prompts left right after: $(windows)"; sleep 5; echo "5 s later: $(windows)"
 echo "second try, pressing Allow on what is there"; answer Allow "$PW" lab-ask; shot second
@@ -127,6 +138,11 @@ for sig in TERM INT KILL; do
 done
 while [ "$(windows)" -gt 0 ] 2>/dev/null; do click Deny ""; sleep 1; [ $((N2=${N2:-0}+1)) -gt 8 ] && break; done; echo "prompts after Deny on each: $(windows)"
 
+;;
+locked)
+$S add-generic-password -s lab-ask -a acct -T "" -w "$KEY"
+conf lab-ask
+$S add-generic-password -s lab-short -a acct -w "$KEY"
 sec 'Always Allow'
 answer "Always Allow" "$PW" lab-ask
 echo "now without a click:"; LAB_WAIT=8s one lab-ask
@@ -137,10 +153,13 @@ $S lock-keychain "$KC"
 ( sleep 3; osascript -e 'tell application "System Events" to tell process "SecurityAgent" to get name of every button of window 1' 2>&1; shot locked; for b in Cancel Deny; do click "$b" "" ; break; done ) & one lab-short; wait
 ( sleep 3; for b in OK Unlock; do R=$(click "$b" "$PW"); echo "$b: $R"; echo "$R" | grep -q error || break; done ) & one lab-short; wait
 
+;;
+remote)
+$S add-generic-password -s lab-short -a acct -w "$KEY"
 sec 'over SSH, where macOS cannot ask'
 ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/k"; mkdir -p ~/.ssh; cat "$RUNNER_TEMP/k.pub" >> ~/.ssh/authorized_keys; chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys
 nc -z 127.0.0.1 22 || { sudo launchctl enable system/com.openssh.sshd; sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist; sleep 2; }
-over() { ssh -i "$RUNNER_TEMP/k" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 127.0.0.1 "cd '$PWD'; $1" > e2e/ssh 2>&1; echo "exit $?"; cat e2e/ssh; must "key printed over SSH" "$(grep -c "$KEY" e2e/ssh)" 0; }
+over() { limit 75 ssh -o BatchMode=yes -i "$RUNNER_TEMP/k" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 127.0.0.1 "cd '$PWD'; $1" > e2e/ssh 2>&1; echo "exit $?"; cat e2e/ssh; must "key printed over SSH" "$(grep -c "$KEY" e2e/ssh)" 0; }
 $S lock-keychain "$KC"
 over "launchctl managername; $S list-keychains; $S find-generic-password -s lab-short -a acct -g >/dev/null 2>&1; echo security exit \$?"
 conf lab-short; over "./kryptcode check --read-keys --config e2e/k.yaml | grep -v allow"
@@ -160,4 +179,6 @@ X
 sed -i '' 's/>\/dev\/null 2>&1/\&gt;\/dev\/null 2\&gt;\&amp;1/' job.plist
 sudo cp job.plist /Library/LaunchDaemons/lab.job.plist; sudo chown root:wheel /Library/LaunchDaemons/lab.job.plist; sudo launchctl bootstrap system /Library/LaunchDaemons/lab.job.plist
 for i in 1 2 3 4 5 6 7 8 9 10; do grep -q 'security exit' bg 2>/dev/null && break; sleep 1; done; cat bg
+;;
+esac
 sec done; exit $FAIL

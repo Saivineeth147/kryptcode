@@ -18,8 +18,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, macos-15-intel]
+        part: [base, answer, unanswered, locked, remote]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -29,7 +30,8 @@ jobs:
           go-version: stable
           cache: false
       - name: The usual tests on this Mac
+        if: matrix.part == 'base'
         run: go test -count=1 ./cmd/... ./internal/config ./internal/keystore ./internal/policy ./internal/proxy
       - name: Real keychain
-        if: always()
-        run: bash test/keychain-lab/run.sh
+        timeout-minutes: 4
+        run: bash test/keychain-lab/run.sh ${{ matrix.part }}
