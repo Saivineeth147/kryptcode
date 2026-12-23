@@ -37,7 +37,7 @@ func runInit(path string, argv []string) int {
 	// others on to here.
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP)
-	agent, err := syscall.ForkExec(path, argv, &syscall.ProcAttr{Env: os.Environ(), Files: []uintptr{0, 1, 2}})
+	agent, err := syscall.ForkExec(path, argv, &syscall.ProcAttr{Env: os.Environ(), Files: []uintptr{0, 1, 2}}) //nolint:gosec // starting the user's agent is what this is for
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "kryptcode: cannot start %s inside the lock: %v\n", path, err)
 		return 1

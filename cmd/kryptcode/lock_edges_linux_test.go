@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"net"
 	"os"
@@ -231,7 +232,7 @@ true`, "sh", l.self)
 	if !strings.Contains(string(b), "ok-other") {
 		t.Errorf("other files in .config cannot be written:\n%s", b)
 	}
-	if after, _ := os.ReadFile(filepath.Join(deep, "kryptcode.yaml")); string(after) != string(before) {
+	if after, _ := os.ReadFile(filepath.Join(deep, "kryptcode.yaml")); !bytes.Equal(after, before) {
 		t.Error("the config changed")
 	}
 }
@@ -404,5 +405,28 @@ func TestLockAllowPort(t *testing.T) {
 	var ee *exec.ExitError
 	if err := l.cli("exec", "--agent", "codex", "--lock", "--lock-allow-port", "70000", "--", "true").Run(); !errors.As(err, &ee) || ee.ExitCode() != 2 {
 		t.Errorf("port 70000: %v", err)
+	}
+}
+
+// exec asks Codex and Grok whether they know an option. With the lock, not
+// even that may run outside it: an earlier session could have replaced them.
+func TestLockAsksTheAgentInside(t *testing.T) {
+	l := newLockLab(t)
+	l.write("tools/codex", `#!/bin/sh
+[ "$KRYPTCODE_LOCK" = 1 ] || echo "$@" >> "$HOME/ran-outside"
+[ "$1" = "$OLD" ] && exit 2
+echo "args $*"
+`)
+	os.Chmod(filepath.Join(l.home, "tools", "codex"), 0o755)
+	for _, c := range []struct{ old, want string }{{"none", "args --no-daemon hi"}, {"--no-daemon", "args hi"}} {
+		cmd := l.locked("codex", "hi")
+		cmd.Env = l.env("OLD="+c.old, "PATH="+filepath.Join(l.home, "tools")+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), c.want+"\n") {
+			t.Errorf("want %q, got %v\n%s", c.want, err, out)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(l.home, "ran-outside")); err == nil {
+		t.Errorf("ran outside the lock with: %s", b)
 	}
 }

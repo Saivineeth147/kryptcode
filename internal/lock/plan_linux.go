@@ -84,9 +84,16 @@ func makePlan(o *Options, cwd, scratch string) (*plan, error) {
 	if err := p.hideOwn(o, home, realCwd); err != nil {
 		return nil, err
 	}
+	var dirs []string
 	for _, d := range socketDirs {
-		if real, err := filepath.EvalSymlinks(filepath.Join(home, d)); err == nil {
-			if err := p.hide(real, nil, home, realCwd); err != nil {
+		dirs = append(dirs, filepath.Join(home, d))
+	}
+	if d := os.Getenv("CODEX_HOME"); filepath.IsAbs(d) {
+		dirs = append(dirs, filepath.Join(d, "app-server-control"))
+	}
+	for _, d := range dirs {
+		if realPath, err := filepath.EvalSymlinks(d); err == nil {
+			if err := p.hide(realPath, nil, home, realCwd); err != nil {
 				return nil, err
 			}
 		}
@@ -96,12 +103,12 @@ func makePlan(o *Options, cwd, scratch string) (*plan, error) {
 		return nil, fmt.Errorf("cannot list the sockets of other programs: %w", err)
 	}
 	for _, s := range boundSockets(list) {
-		real, err := filepath.EvalSymlinks(s)
-		if err != nil || p.gone(real) || slices.Contains(p.Sockets, real) {
+		realPath, err := filepath.EvalSymlinks(s)
+		if err != nil || p.gone(realPath) || slices.Contains(p.Sockets, realPath) {
 			continue
 		}
-		if st, err := os.Lstat(real); err == nil && st.Mode()&os.ModeSocket != 0 {
-			p.Sockets = append(p.Sockets, real)
+		if st, err := os.Lstat(realPath); err == nil && st.Mode()&os.ModeSocket != 0 {
+			p.Sockets = append(p.Sockets, realPath)
 		}
 	}
 	p.readOnly(home, realCwd)
@@ -118,17 +125,17 @@ func makePlan(o *Options, cwd, scratch string) (*plan, error) {
 // things meant for each other. The agent gets its own.
 func (p *plan) private(scratch string) error {
 	for _, d := range []struct{ path, disk string }{{"/run", ""}, {"/var/run", ""}, {"/tmp", "tmp"}, {"/var/tmp", "vartmp"}} {
-		real, err := filepath.EvalSymlinks(d.path)
+		realPath, err := filepath.EvalSymlinks(d.path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(p.Private, func(x privateDir) bool { return within(real, x.Path) }) {
+		if slices.ContainsFunc(p.Private, func(x privateDir) bool { return within(realPath, x.Path) }) {
 			continue // for example /var/run, a link to /run
 		}
-		pd := privateDir{Path: real}
+		pd := privateDir{Path: realPath}
 		if d.disk != "" {
 			pd.Disk = filepath.Join(scratch, d.disk)
 			if err := os.Mkdir(pd.Disk, 0o700); err != nil {
@@ -141,14 +148,16 @@ func (p *plan) private(scratch string) error {
 		p.Private = append(p.Private, pd)
 	}
 	// Some systems find their programs through links in /run.
-	entries, err := os.ReadDir("/run")
+	const run = "/run"
+	entries, err := os.ReadDir(run)
 	if err != nil {
 		return err
 	}
 	for _, e := range entries {
 		if e.Type()&os.ModeSymlink != 0 {
-			if t, err := os.Readlink(filepath.Join("/run", e.Name())); err == nil {
-				p.Links[filepath.Join("/run", e.Name())] = t
+			at := filepath.Join(run, e.Name())
+			if t, err := os.Readlink(at); err == nil {
+				p.Links[at] = t
 			}
 		}
 	}
@@ -205,11 +214,11 @@ func (p *plan) hideOwn(o *Options, home, cwd string) error {
 		if _, err := os.Stat(d); i > 0 && errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		real, err := p.resolve(d)
+		realPath, err := p.resolve(d)
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(p.Hidden, func(h hiddenDir) bool { return h.Path == real }) {
+		if slices.ContainsFunc(p.Hidden, func(h hiddenDir) bool { return h.Path == realPath }) {
 			continue
 		}
 		files := map[string][]byte{}
@@ -222,20 +231,20 @@ func (p *plan) hideOwn(o *Options, home, cwd string) error {
 				files[name] = b
 			}
 		}
-		if err := noHardLinks(real, files); err != nil {
+		if err := noHardLinks(realPath, files); err != nil {
 			return err
 		}
-		if err := p.hide(real, files, home, cwd); err != nil {
+		if err := p.hide(realPath, files, home, cwd); err != nil {
 			return err
 		}
 	}
 	for _, f := range o.Private {
-		real, err := p.resolve(f)
+		realPath, err := p.resolve(f)
 		if err != nil {
 			return err
 		}
-		if !p.gone(real) {
-			return fmt.Errorf("%s is private to KryptCode, but the lock can only hide it in a folder of its own. Move it into %s and change its path in the config", real, p.Hidden[0].Path)
+		if !p.gone(realPath) {
+			return fmt.Errorf("%s is private to KryptCode, but the lock can only hide it in a folder of its own. Move it into %s and change its path in the config", realPath, p.Hidden[0].Path)
 		}
 	}
 	return nil
@@ -288,15 +297,15 @@ func (p *plan) readOnly(home, cwd string) {
 		paths = append(paths, filepath.Join(home, f))
 	}
 	for _, f := range paths {
-		real, err := filepath.EvalSymlinks(f)
-		if err != nil || p.gone(real) || slices.Contains(p.ReadOnly, real) {
+		realPath, err := filepath.EvalSymlinks(f)
+		if err != nil || p.gone(realPath) || slices.Contains(p.ReadOnly, realPath) {
 			continue
 		}
-		if within(cwd, real) || cwd != home && within(real, cwd) {
+		if within(cwd, realPath) || cwd != home && within(realPath, cwd) {
 			continue // it is what the agent was started to work on
 		}
-		p.ReadOnly = append(p.ReadOnly, real)
-		p.pinAbove(real)
+		p.ReadOnly = append(p.ReadOnly, realPath)
+		p.pinAbove(realPath)
 	}
 }
 
@@ -335,7 +344,8 @@ func (p *plan) resolve(path string) (string, error) {
 		if !p.gone(at) && writable(at) {
 			return "", fmt.Errorf("%s is a symbolic link that the agent could change. Put the real folder there, or name the real path with --config", next)
 		}
-		if links++; links > 40 {
+		links++
+		if links > 40 {
 			return "", fmt.Errorf("%s: too many symbolic links", path)
 		}
 		target, err := os.Readlink(next)
@@ -403,7 +413,7 @@ func otherPaths(mountinfo []byte, dir string) []string {
 		return nil
 	}
 	inFS := filepath.Join(home.root, rel)
-	want, err := os.Stat(dir)
+	want, err := os.Stat(dir) //nolint:gosec // the config folder
 	if err != nil {
 		return nil
 	}
@@ -471,8 +481,8 @@ func (p *plan) visibleEnv(env []string) []string {
 		}
 		dirs := filepath.SplitList(v)
 		for j, d := range dirs {
-			if real, err := filepath.EvalSymlinks(d); err == nil && p.gone(filepath.Clean(d)) && !p.gone(real) {
-				dirs[j] = real
+			if realPath, err := filepath.EvalSymlinks(d); err == nil && p.gone(filepath.Clean(d)) && !p.gone(realPath) {
+				dirs[j] = realPath
 			}
 		}
 		out[i] = "PATH=" + strings.Join(dirs, string(os.PathListSeparator))
@@ -490,14 +500,14 @@ func (p *plan) program(name string) (string, error) {
 		return "", err
 	}
 	if p.gone(path) {
-		real, err := filepath.EvalSymlinks(path)
+		realPath, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			return "", err
 		}
-		if p.gone(real) {
+		if p.gone(realPath) {
 			return "", fmt.Errorf("%s is in a folder that the lock hides. Install it somewhere else, for example in ~/.local/bin", path)
 		}
-		return real, nil
+		return realPath, nil
 	}
 	return path, nil
 }

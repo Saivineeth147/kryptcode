@@ -25,6 +25,16 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 | The agent's requests never show up in the audit log | The agent ignores `HTTPS_PROXY`, or was started outside `kryptcode exec`. | Use `kryptcode exec`. Some tools need their own proxy setting; see the pages in [agents/](agents/). |
 | Requests to `localhost` bypass KryptCode | `NO_PROXY` keeps local traffic local, on purpose. | Nothing to fix. KryptCode only handles traffic to other hosts. |
 
+## The lock
+
+| What you see | Why | Fix |
+|---|---|---|
+| `cannot put the lock in place: ... Add one for kryptcode` | Ubuntu 23.10 and later limits user namespaces. | Add the AppArmor profile from [HARDENING.md](HARDENING.md#ubuntu). |
+| `is private to KryptCode, but the lock can only hide it in a folder of its own` | A `from_file` secret, a token file or the audit log is outside KryptCode's folder. | Move it there and change the path in the config. |
+| The agent cannot reach a local database or server | Inside the lock, `localhost` is the agent's own. | `--lock-allow-port PORT` for each port it needs. |
+| `Read-only file system` for `.bashrc`, `.gitconfig` or similar | The lock protects files that run by themselves later. | Make that change yourself, outside. |
+| A program is not found, or a file in `/tmp` is missing | The lock replaces `/tmp` and `/run`. | Install the program in your home folder, and keep files for the agent in the project. |
+
 ## TLS errors
 
 | What you see | Why | Fix |

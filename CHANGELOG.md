@@ -4,6 +4,11 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+
+- `kryptcode exec --lock` (Linux): the operating system keeps the agent behind KryptCode, even one with a full shell. Its only network is KryptCode, and it cannot see KryptCode's files or any process outside. If the lock cannot be put in place, the agent is not started. `--lock-allow-port` lets it reach a port on this machine too. Off by default; without it, `exec` works as before. See [docs/HARDENING.md](docs/HARDENING.md).
+- `kryptcode status` says when the lock is on (`locked` in JSON).
+
 ## [0.4.1] - 2026-12-22
 
 ### Added

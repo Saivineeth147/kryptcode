@@ -16,3 +16,4 @@ Notes:
 - To keep your Anthropic API key out of Claude Code too, uncomment the `anthropic` secret in the starter config. Claude Code then holds `sk-ant-kryptcode-anthropic` and KryptCode sends the real key in `x-api-key`.
 - Background agents run under a shared supervisor process that may not inherit your shell. Put the variables from `kryptcode env --agent claude-code` in the `env` block of `~/.claude/settings.json` instead.
 - WebSocket connections to localhost never go through the proxy.
+- On Linux, `kryptcode exec --agent claude-code --lock -- claude` keeps Claude Code and the commands it runs behind KryptCode even if they ignore the proxy settings. Sign in once without `--lock` first. The editor extensions connect over `localhost`, so they do not find a locked session. See [the lock](../CLI.md#the-lock).

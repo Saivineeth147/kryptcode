@@ -156,8 +156,8 @@ func TestResolve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	real := filepath.Join(top, "real")
-	if err := os.MkdirAll(filepath.Join(real, "in"), 0o700); err != nil {
+	folder := filepath.Join(top, "real")
+	if err := os.MkdirAll(filepath.Join(folder, "in"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for at, to := range map[string]string{"link": "real", "loop": "loop"} {
@@ -166,7 +166,7 @@ func TestResolve(t *testing.T) {
 		}
 	}
 	p := &plan{}
-	if got, err := p.resolve(filepath.Join(real, "in", "..", "new")); err != nil || got != filepath.Join(real, "new") {
+	if got, err := p.resolve(filepath.Join(folder, "in", "..", "new")); err != nil || got != filepath.Join(folder, "new") {
 		t.Errorf("a file not there yet: %q, %v", got, err)
 	}
 	if _, err := p.resolve(filepath.Join(top, "none", "new")); err == nil {
@@ -179,7 +179,7 @@ func TestResolve(t *testing.T) {
 	}
 	// In a hidden folder the agent cannot change it.
 	p.Hidden = []hiddenDir{{Path: top}}
-	if got, err := p.resolve(filepath.Join(top, "link", "in")); err != nil || got != filepath.Join(real, "in") {
+	if got, err := p.resolve(filepath.Join(top, "link", "in")); err != nil || got != filepath.Join(folder, "in") {
 		t.Errorf("a link in a hidden folder: %q, %v", got, err)
 	}
 	if _, err := p.resolve(filepath.Join(top, "loop")); err == nil {

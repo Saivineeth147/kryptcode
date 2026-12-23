@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Saivineeth147/kryptcode/internal/config"
 	"github.com/Saivineeth147/kryptcode/internal/lock"
@@ -66,6 +67,24 @@ func newLock(c *config.Config, argv, env []string, ports []int) (*lock.Lock, err
 		Private: append([]string{c.Path, c.AuditLog}, c.PrivateFiles...),
 		Gateway: dialAddr(c.Listen), LocalPorts: ports,
 	})
+}
+
+// knowsLocked is knows for a locked start: an agent may have changed its own
+// program in an earlier session, so not even this runs it outside the lock.
+func knowsLocked(c *config.Config) optionCheck {
+	return func(bin, option string, env []string) bool {
+		l, err := newLock(c, []string{bin, option, "--version"}, env, nil)
+		if err != nil {
+			return true // the real start will fail the same way and say why
+		}
+		defer l.Close()
+		if err := l.Start(); err != nil {
+			return true
+		}
+		late := time.AfterFunc(10*time.Second, func() { _ = l.Cmd.Process.Kill() })
+		defer late.Stop()
+		return !isUsageError(l.Cmd.Wait())
+	}
 }
 
 // notStarted makes plain that the agent is not running without the lock.

@@ -7,10 +7,16 @@ package lock
 
 import (
 	"fmt"
+	"os/exec"
 	"runtime"
 )
 
-type state struct{}
+// Lock is an agent to be started inside the lock.
+type Lock struct {
+	// Cmd is the process to start with Start and wait for as usual. Set its
+	// Stdin, Stdout and Stderr first. It exits with the agent's exit code.
+	Cmd *exec.Cmd
+}
 
 // New fails: there is no lock for this system yet.
 func New(Options) (*Lock, error) {

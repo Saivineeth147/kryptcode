@@ -34,7 +34,8 @@ func Stage(args []string) (code int, ok bool) {
 	}
 	switch args[0] {
 	case stageSetup:
-		return setup(args[1:]), true
+		setup(args[1:])
+		return 1, true
 	case stageInit:
 		return runInit(args[1], args[2:]), true
 	}
@@ -42,25 +43,24 @@ func Stage(args []string) (code int, ok bool) {
 }
 
 // setup is process 1 of the new namespaces. It only returns on failure.
-func setup(args []string) int {
+func setup(args []string) {
 	runtime.LockOSThread() // capabilities, no_new_privs and the filter are the thread's
 	if os.Getpid() != 1 {
 		fmt.Fprintln(os.Stderr, "kryptcode: this step is only for kryptcode exec --lock")
-		return 1
+		return
 	}
 	ctl := os.NewFile(ctlFD, "lock")
 	in := bufio.NewReader(ctl)
 	if err := trySetup(in); err != nil {
 		_, _ = ctl.WriteString(err.Error()) // exec outside prints it
-		return 1
+		return
 	}
 	// Wait until exec takes connections. If it is gone, so is the agent.
 	if _, err := in.ReadBytes('\n'); err != nil {
-		return 1
+		return
 	}
-	err := syscall.Exec("/proc/self/exe", append([]string{stageInit}, args...), os.Environ())
+	err := syscall.Exec("/proc/self/exe", append([]string{stageInit}, args...), os.Environ()) //nolint:gosec // this program again
 	fmt.Fprintln(os.Stderr, "kryptcode: cannot start the agent inside the lock:", err)
-	return 1
 }
 
 // trySetup does all that can fail and ends by handing out the listeners.
@@ -101,7 +101,7 @@ func trySetup(in *bufio.Reader) error {
 	}
 	fds := make([]int, 0, len(files))
 	for _, f := range files {
-		fds = append(fds, int(f.Fd())) //nolint:gosec // descriptors are small
+		fds = append(fds, int(f.Fd()))
 	}
 	defer runtime.KeepAlive(files)
 	return syscall.Sendmsg(ctlFD, []byte(ready), syscall.UnixRights(fds...), nil, 0)

@@ -34,7 +34,13 @@ import (
 //
 // The new network namespace has no way out at all. This process, outside,
 // takes the connections made to the listener and joins each to the gateway.
-type state struct {
+
+// Lock is an agent to be started inside the lock.
+type Lock struct {
+	// Cmd is the process to start with Start and wait for as usual. Set its
+	// Stdin, Stdout and Stderr first. It exits with the agent's exit code.
+	Cmd *exec.Cmd
+
 	plan    *plan
 	targets []string // where the connections to each port go
 	conn    *os.File // this side of the socket pair, open while the agent may run
@@ -108,7 +114,7 @@ func New(o Options) (*Lock, error) {
 	if err != nil {
 		return fail(err)
 	}
-	l.Cmd = exec.CommandContext(context.Background(), "/proc/self/exe", append([]string{path}, o.Argv...)...)
+	l.Cmd = exec.CommandContext(context.Background(), "/proc/self/exe", append([]string{path}, o.Argv...)...) //nolint:gosec // starting the user's agent is what this is for
 	l.Cmd.Args[0] = stageSetup
 	l.Cmd.Env = append(l.plan.visibleEnv(o.Env), EnvVar+"=1")
 	uid, gid := os.Getuid(), os.Getgid()

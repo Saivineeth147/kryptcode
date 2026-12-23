@@ -835,13 +835,15 @@ func cmdExec(args []string) error {
 	if err != nil {
 		return err
 	}
+	ask := knows
 	if *locked {
 		if err := insideLock(env); err != nil {
 			return err
 		}
+		ask = knowsLocked(c)
 	}
 	child, drop := childEnv(c, env, *agent, os.Environ(), os.Getenv)
-	rest, note, err := ownProcess(rest, child)
+	rest, note, err := ownProcess(rest, child, ask)
 	if err != nil {
 		return err
 	}

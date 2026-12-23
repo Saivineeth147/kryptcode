@@ -43,7 +43,7 @@ const (
 
 func filter(arch, openByHandleAt uint32) []syscall.SockFilter {
 	fail := func(e syscall.Errno) syscall.SockFilter {
-		return syscall.SockFilter{Code: bpfRet, K: retErrno | uint32(e)}
+		return syscall.SockFilter{Code: bpfRet, K: retErrno | uint32(e)} //nolint:gosec // error numbers are small
 	}
 	load := func(off uint32) syscall.SockFilter { return syscall.SockFilter{Code: bpfLoad, K: off} }
 	// equal goes on to the next instruction plus yes or no.

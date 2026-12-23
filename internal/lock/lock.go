@@ -8,8 +8,6 @@
 // error; the agent is then not started.
 package lock
 
-import "os/exec"
-
 // EnvVar is set to 1 for an agent that runs inside the lock. It is a hint
 // for messages, not proof: see Inside.
 const EnvVar = "KRYPTCODE_LOCK"
@@ -33,13 +31,4 @@ type Options struct {
 
 	Gateway    string // host:port where the gateway listens
 	LocalPorts []int  // ports on this machine's localhost the agent may also reach
-}
-
-// Lock is an agent to be started inside the lock.
-type Lock struct {
-	// Cmd is the process to start with Start and wait for as usual. Set its
-	// Stdin, Stdout and Stderr first. It exits with the agent's exit code.
-	Cmd *exec.Cmd
-
-	state
 }

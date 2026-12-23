@@ -216,7 +216,7 @@ func TestOwnProcess(t *testing.T) {
 		{split("claude -p muse"), ""},
 	} {
 		in := strings.Join(c.argv, " ")
-		got, note, err := ownProcess(c.argv, nil)
+		got, note, err := ownProcess(c.argv, nil, knows)
 		if err != nil {
 			got = []string{refused}
 		}
@@ -232,7 +232,7 @@ func TestOwnProcess(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"codex remote-control", "codex app-server daemon start", "codex queue --thread a"} {
-		if got, note, err := ownProcess(split(s), nil); err != nil || strings.Join(got, " ") != s || !strings.Contains(note, "daemon stop") {
+		if got, note, err := ownProcess(split(s), nil, knows); err != nil || strings.Join(got, " ") != s || !strings.Contains(note, "daemon stop") {
 			t.Errorf("%s: %q %q %v", s, got, note, err)
 		}
 	}
@@ -260,7 +260,7 @@ func TestOwnProcessOldCodex(t *testing.T) {
 	}
 	env := []string{"CODEX_HOME=" + dir}
 	run := func() (string, error) {
-		got, _, err := ownProcess([]string{bin, "hi"}, env)
+		got, _, err := ownProcess([]string{bin, "hi"}, env, knows)
 		return strings.TrimPrefix(strings.Join(got, " "), bin), err
 	}
 	const unknown = `[ "$1 $2" = "--no-daemon --version" ] && exit 2; exit 0`

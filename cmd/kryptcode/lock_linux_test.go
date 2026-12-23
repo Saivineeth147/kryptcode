@@ -344,10 +344,10 @@ func (l *lockLab) serve() {
 		l.t.Fatal(err)
 	}
 	l.t.Cleanup(func() { os.RemoveAll(tmp) })
-	os.MkdirAll(filepath.Join(l.home, ".docker/run"), 0o700)
+	os.MkdirAll(filepath.Join(l.home, ".docker", "run"), 0o700)
 	for _, s := range []string{
 		"@kctest-" + strconv.Itoa(os.Getpid()), filepath.Join(tmp, "s"), filepath.Join(l.home, "s o"),
-		filepath.Join(l.proj, "s"), filepath.Join(l.home, ".docker/run/docker.sock"),
+		filepath.Join(l.proj, "s"), filepath.Join(l.home, ".docker", "run", "docker.sock"),
 	} {
 		ln, err := net.Listen("unix", s)
 		if err != nil {

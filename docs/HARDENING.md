@@ -1,10 +1,40 @@
 # Hardening
 
-On its own, KryptCode keeps secrets out of what an agent reads and sends through its normal tools. It is not a sandbox: an agent with a full shell as your user can skip `HTTPS_PROXY` and read KryptCode's files (see [THREAT_MODEL.md](THREAT_MODEL.md)). To close that gap, the agent must not be able to reach the internet except through KryptCode, and must not be able to read KryptCode's files or environment.
+On its own, KryptCode keeps secrets out of what an agent reads and sends through its normal tools. By itself it is not a sandbox: an agent with a full shell as your user can skip `HTTPS_PROXY` and read KryptCode's files (see [THREAT_MODEL.md](THREAT_MODEL.md)). To close that gap, the agent must not be able to reach the internet except through KryptCode, and must not be able to read KryptCode's files or environment.
 
-There are two ways to get there.
+There are three ways to get there.
 
-## Containers (recommended)
+## The lock (Linux)
+
+```sh
+kryptcode exec --agent claude-code --lock -- claude
+```
+
+The operating system then keeps the agent, and every program it starts, behind KryptCode. No container, no second user and no `sudo` is needed. If the lock cannot be put in place, the agent is not started. [CLI.md](CLI.md#the-lock) says what works differently inside, and [THREAT_MODEL.md](THREAT_MODEL.md#the-lock) what the lock covers and what it does not.
+
+It needs Linux 5.12 or later and user namespaces.
+
+### Ubuntu
+
+Ubuntu 23.10 and later lets only programs with an AppArmor profile use user namespaces, and `exec --lock` says so. Give `kryptcode` a profile, once:
+
+```sh
+sudo tee /etc/apparmor.d/kryptcode >/dev/null <<EOF
+abi <abi/4.0>,
+include <tunables/global>
+
+profile kryptcode $(readlink -f "$(command -v kryptcode)") flags=(unconfined) {
+  userns,
+}
+EOF
+sudo apparmor_parser -r /etc/apparmor.d/kryptcode
+```
+
+The profile restricts nothing and only allows this one program, and what it starts, to create user namespaces. Programs in the lock can therefore create them too, as the sandboxes of Claude Code and Codex do. Run it again if you move `kryptcode`. Do not switch the restriction off for the whole system.
+
+## Containers
+
+Use this on macOS and Windows, or where the lock does not work.
 
 [`examples/docker/`](../examples/docker/) runs KryptCode and an agent in two containers:
 
@@ -38,7 +68,7 @@ On Linux or macOS you can get most of the same effect with a second user:
 2. Give the agent its token and the CA certificate: copy `ca.pem` and the agent's token file to a place your user can read. Never copy `ca-key.pem`.
 3. Keep the agent from going around the proxy. On Linux, an `iptables` or `nftables` rule can drop outgoing traffic from your user except to KryptCode's port (`-m owner --uid-owner`). On macOS, use the agent's own sandbox mode if it can limit network access to the proxy.
 
-This is more work to get right than the container setup. If you are unsure, use containers.
+This is more work to get right than the lock or the container setup. If you are unsure, use one of those.
 
 ## Settings that matter
 
