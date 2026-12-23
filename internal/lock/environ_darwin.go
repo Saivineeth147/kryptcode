@@ -74,6 +74,9 @@ func exposed(reveals func(text string) string) error {
 	if n%sizeofKinfo != 0 {
 		return fmt.Errorf("cannot list the running programs: this macOS lists them in another form")
 	}
+	if _, err := procArgs(int32(os.Getpid())); err != nil { //nolint:gosec // a process id
+		return fmt.Errorf("cannot check what other programs show: %w", err)
+	}
 	for at := 0; at < n; at += sizeofKinfo {
 		pid := int32(binary.LittleEndian.Uint32(buf[at+offsetPid:])) //nolint:gosec // a process id
 		text, err := procArgs(pid)
@@ -96,7 +99,7 @@ func exposed(reveals func(text string) string) error {
 // procArgs returns the program, the arguments and the environment of a
 // process, as far as the system shows them.
 func procArgs(pid int32) ([]string, error) {
-	buf := make([]byte, 1<<20+4096)
+	buf := make([]byte, 1<<20) // ARG_MAX; the call takes no more
 	n, err := sysctl([]int32{ctlKern, kernProcargs2, pid}, buf)
 	if err != nil {
 		return nil, err

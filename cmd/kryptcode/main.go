@@ -260,7 +260,7 @@ func loadAgentSide(path string) (*config.Config, error) {
 func loadWith(path string, loader func(string, func(string) string) (*config.Config, error)) (*config.Config, error) {
 	c, err := loader(path, os.Getenv)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if configGone(err) {
 			return nil, noConfig(path)
 		}
 		return nil, fmt.Errorf("%s:\n%w", path, err)
@@ -469,7 +469,7 @@ func cmdCheck(args []string) error {
 	var err error
 	if *asJSON {
 		c, err = config.Load(*path, os.Getenv) // warnings go in the JSON, not stderr
-		if errors.Is(err, os.ErrNotExist) {
+		if configGone(err) {
 			err = noConfig(*path)
 		}
 	} else {

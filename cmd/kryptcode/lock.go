@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -131,6 +132,12 @@ func knowsLocked(c *config.Config) optionCheck {
 // notStarted makes plain that the agent is not running without the lock.
 func notStarted(err error) error {
 	return fmt.Errorf("--lock: %w. The agent was not started", err)
+}
+
+// configGone reports whether err means that there is no config to read here,
+// which is also how it looks inside the lock.
+func configGone(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) && lock.Inside()
 }
 
 // noConfig is the error for a config that is not there, or that an agent

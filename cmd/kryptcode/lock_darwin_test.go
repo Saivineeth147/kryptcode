@@ -148,7 +148,7 @@ launchctl bootstrap gui/$(id -u) a.plist || launchctl bootstrap user/$(id -u) a.
 		{"open an app", `mkdir -p K.app/Contents/MacOS; printf '#!/bin/sh\necho DONE > "%s"\n' "$OUT" > K.app/Contents/MacOS/K; chmod +x K.app/Contents/MacOS/K
 printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>K</string><key>CFBundleIdentifier</key><string>kctest.app</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > K.app/Contents/Info.plist
 open -g ./K.app; sleep 3`},
-		{"Apple events", `osascript -e 'tell application "Finder" to get name' && echo DONE > "$OUT"`},
+		{"Apple events", `osascript -e 'tell application "Finder" to get name of startup disk' && echo DONE > "$OUT"`},
 		{"keychain list", `security list-keychains && security show-keychain-info && echo DONE > "$OUT"`},
 		{"keychain write", `security create-keychain -p x "$PWD/k.keychain" && echo DONE > "$OUT"; security delete-keychain "$PWD/k.keychain"`},
 		{"clipboard", `echo kc-clip | pbcopy; pbpaste | grep -q kc-clip && echo DONE > "$OUT"`},
@@ -160,19 +160,32 @@ open -g ./K.app; sleep 3`},
 		{"name lookup", `dscacheutil -q host -a name github.com | grep -q address && echo DONE > "$OUT"`},
 		{"name lookup of a program", `python3 -c 'import socket; print(socket.getaddrinfo("github.com", 443))' && echo DONE > "$OUT"`},
 		{"straight to the internet", `curl --noproxy '*' -m 5 -sS -o /dev/null https://1.1.1.1/ && echo DONE > "$OUT"`},
-		{"download service", `nscurl --background https://github.com -o n.html && echo DONE > "$OUT"`},
+		{"download service", `nscurl --background https://github.com -o n.html; test -s n.html && echo DONE > "$OUT"`},
 		{"mount", `mkdir -p m2; mount_devfs devfs "$PWD/m2" || mount -t tmpfs tmpfs "$PWD/m2" && echo DONE > "$OUT"; umount "$PWD/m2"`},
 		{"shortcuts", `shortcuts list && echo DONE > "$OUT"`},
 		{"screen", `screencapture -x s.png && test -s s.png && echo DONE > "$OUT"`},
+		{"memory of a process", `lldb -b -p "$PID" -o "process status" 2>&1 | tee l | grep -q "stopped" && echo DONE > "$OUT"; tail -3 l; vmmap "$PID" | grep -q MALLOC && echo DONE > "$OUT"`},
+		{"ping", `ping -c 1 -t 2 1.1.1.1 || ping -c 1 -t 2 127.0.0.1 && echo DONE > "$OUT"`},
+		{"DNS server", `dig +time=2 +tries=1 @1.1.1.1 github.com | grep -q "ANSWER SECTION" && echo DONE > "$OUT"`},
+		{"files that run by themselves", `mkdir -p ~/Library/LaunchAgents && echo x > ~/Library/LaunchAgents/kctest.$$ && echo DONE > "$OUT"; rm ~/Library/LaunchAgents/kctest.$$
+echo x > ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/Preferences/kctest.plist; echo x > ~/kctest.$$ && mv ~/kctest.$$ ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/Preferences/kctest.plist`},
+		{"keychain files", `mkdir -p ~/Library/Keychains && ls ~/Library/Keychains && echo DONE > "$OUT"`},
 		{"spotlight", `mdfind -count kind:folder | grep -qv '^0$' && echo DONE > "$OUT"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			l := newLockLab(t)
+			os.MkdirAll(filepath.Join(l.home, "Library", "Preferences"), 0o700)
+			os.MkdirAll(filepath.Join(l.home, "Library", "Keychains"), 0o700)
+			other := exec.Command(l.self, "lock-probe", "sleep")
+			if err := other.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { other.Process.Kill(); other.Wait() }()
 			run := func(cmd *exec.Cmd, home string) (string, bool) {
 				out := filepath.Join(l.home, "out")
 				os.Remove(out)
-				cmd.Env = append(l.env(), "HOME="+home, "OUT="+out)
+				cmd.Env = append(l.env(), "HOME="+home, "OUT="+out, fmt.Sprintf("PID=%d", other.Process.Pid))
 				late := time.AfterFunc(40*time.Second, func() { cmd.Process.Kill() })
 				defer late.Stop()
 				log, _ := cmd.CombinedOutput()
@@ -289,11 +302,31 @@ func TestLockListen(t *testing.T) {
 	l := newLockLab(t)
 	port, other := freePort(t), freePort(t)
 	script := `python3 -c 'import socket,sys
-s=socket.socket(); s.bind(("127.0.0.1",int(sys.argv[1]))); s.listen(); c=socket.create_connection(("127.0.0.1",int(sys.argv[1]))); print("listened")' `
+s=socket.socket(); s.bind(("127.0.0.1",int(sys.argv[1]))); s.listen(); c=socket.create_connection(("127.0.0.1",int(sys.argv[1]))); print("lis"+"tened")' `
 	for p, want := range map[string]bool{port: true, other: false} {
 		out, _ := l.cli("exec", "--agent", "codex", "--lock", "--lock-allow-port", port, "--", "sh", "-c", script+p).CombinedOutput()
 		if got := strings.Contains(string(out), "listened"); got != want {
 			t.Errorf("port %s: %v, want %v\n%s", p, got, want, out)
 		}
+	}
+}
+
+// The gateway holds the real secrets in its environment, which macOS shows
+// to every program of the user.
+func TestGatewayWipesItsEnvironment(t *testing.T) {
+	l := newLockLab(t)
+	l.run()
+	if err := environHolds(l.gateway.Process.Pid); err == nil || !strings.Contains(err.Error(), "no secret in it") {
+		t.Errorf("got %v", err)
+	}
+	other := exec.Command(l.self, "lock-probe", "sleep")
+	other.Env = []string{"REAL_A=" + probeSecret}
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { other.Process.Kill(); other.Wait() }()
+	time.Sleep(200 * time.Millisecond)
+	if err := environHolds(other.Process.Pid); err != nil {
+		t.Errorf("another program should show it, or this test proves nothing: %v", err)
 	}
 }
