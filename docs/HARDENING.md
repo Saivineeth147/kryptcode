@@ -19,18 +19,13 @@ It needs Linux 5.12 or later and user namespaces.
 Ubuntu 23.10 and later lets only programs with an AppArmor profile use user namespaces, and `exec --lock` says so. Give `kryptcode` a profile, once:
 
 ```sh
-sudo tee /etc/apparmor.d/kryptcode >/dev/null <<EOF
-abi <abi/4.0>,
-include <tunables/global>
-
-profile kryptcode $(readlink -f "$(command -v kryptcode)") flags=(unconfined) {
-  userns,
-}
-EOF
+kc=$(command -v kryptcode) && kc=$(readlink -f "$kc") &&
+printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile kryptcode "%s" flags=(unconfined) {\n  userns,\n}\n' "$kc" |
+sudo tee /etc/apparmor.d/kryptcode &&
 sudo apparmor_parser -r /etc/apparmor.d/kryptcode
 ```
 
-The profile restricts nothing and only allows this one program, and what it starts, to create user namespaces. Programs in the lock can therefore create them too, as the sandboxes of Claude Code and Codex do. Run it again if you move `kryptcode`. Do not switch the restriction off for the whole system.
+The first line stops if `kryptcode` is not on your `PATH`. The profile restricts nothing and only allows this one program, and what it starts, to create user namespaces. Programs in the lock can therefore create them too, as the sandboxes of Claude Code and Codex do. Run it again if you move `kryptcode`. Do not switch the restriction off for the whole system.
 
 ## Containers
 

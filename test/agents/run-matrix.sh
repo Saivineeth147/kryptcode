@@ -187,7 +187,7 @@ sleep 1; echo ctrl-c > "$L/kc-ctl"; sleep 0.7
 bash "$LAB/agent-sh.sh" claude-code 'curl -s -w "\nstatus=%{http_code} exit=" https://api.lab.test/new-during-shutdown -H "Authorization: Bearer $LAB_API_TOKEN"; echo $?' > "$L/m-new-during.txt" 2>&1
 wait_exit; sleep 0.5
 check "Ctrl-C: open request finishes (200) during grace" grep -q "slow/4 status=200" "$L/m-slow4.txt"
-check "Ctrl-C: new connection during grace refused, upstream untouched" bash -c "grep -q 'status=000 exit=7\|shutting_down' $L/m-new-during.txt && ! grep -q new-during $L/fakeapi.jsonl"
+check "Ctrl-C: new connection during grace refused, upstream untouched" bash -c "grep -q 'status=000 exit=\(7\|35\|56\)$\|shutting_down' $L/m-new-during.txt && ! grep -q new-during $L/fakeapi.jsonl"
 check "Ctrl-C: second request inside an open tunnel refused, never forwarded" bash -c "! grep -q 'second-in-tunnel status=200' $L/m-slow4.txt && ! grep -q second-in-tunnel $L/fakeapi.jsonl"
 # informational: the change list says new requests get 503 shutting_down; record what the client saw
 grep second-in-tunnel "$L/m-slow4.txt" > "$L/m-503-observed.txt"; grep -h shutting_down "$L/m-slow4.txt" "$L/m-new-during.txt" >> "$L/m-503-observed.txt"

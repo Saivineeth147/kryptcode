@@ -48,9 +48,10 @@ type hiddenDir struct {
 }
 
 // socketDirs are folders below the home folder where programs that can act
-// for the user outside the lock put their sockets, perhaps only later.
+// for the user outside the lock put their sockets, perhaps only later: tools
+// that run containers, 1Password and its command line, Codex.
 var socketDirs = []string{
-	".docker/run", ".docker/desktop", ".colima", ".lima", ".rd", ".1password", ".codex/app-server-control",
+	".docker/run", ".docker/desktop", ".colima", ".lima", ".rd", ".1password", ".config/op", ".op", ".codex/app-server-control",
 }
 
 // startupFiles below the home folder run by themselves outside the lock,

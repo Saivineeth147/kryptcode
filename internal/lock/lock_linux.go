@@ -248,7 +248,7 @@ func relay(ln net.Listener, target string) {
 		}
 		go func() {
 			defer in.Close()
-			out, err := new(net.Dialer).DialContext(context.Background(), "tcp", target)
+			out, err := dial(target)
 			if err != nil {
 				// Reset it, so that it looks like a port nobody listens on.
 				if t, ok := in.(*net.TCPConn); ok {
@@ -271,6 +271,26 @@ func relay(ln net.Listener, target string) {
 			<-done
 		}()
 	}
+}
+
+// dial connects to target. The name localhost means the loopback addresses,
+// whatever this system's hosts file says, and even if it has none.
+func dial(target string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(target)
+	if err != nil {
+		return nil, err
+	}
+	hosts := []string{host}
+	if host == "localhost" {
+		hosts = []string{"127.0.0.1", "::1"}
+	}
+	var conn net.Conn
+	for _, h := range hosts {
+		if conn, err = new(net.Dialer).DialContext(context.Background(), "tcp", net.JoinHostPort(h, port)); err == nil {
+			return conn, nil
+		}
+	}
+	return nil, err
 }
 
 // hint says why this system may refuse the lock, if it can tell.

@@ -40,7 +40,7 @@ How it holds:
 | Ignoring the proxy settings: TCP, UDP, DNS, raw sockets | A network namespace with nothing but loopback. `kryptcode exec`, outside, joins connections to one port there with the gateway. |
 | `AF_VSOCK` and other socket families that network namespaces do not cover, `io_uring` | A system call filter |
 | Other programs on `localhost`, abstract Unix sockets | The network namespace |
-| Sockets in the file system: Docker, D-Bus, the systemd user manager, tmux, ssh and gpg agents | `/run`, `/tmp`, `/var/tmp` and `/dev` are the agent's own; other sockets that programs are listening on, and the folders where Docker Desktop, Colima, Lima, Rancher Desktop, 1Password and Codex put theirs, are covered |
+| Sockets in the file system: Docker, D-Bus, the systemd user manager, tmux, ssh and gpg agents | `/run`, `/tmp`, `/var/tmp` and `/dev` are the agent's own; other sockets that programs are listening on, and the folders where Docker Desktop, Colima, Lima, Rancher Desktop, 1Password (the app and the `op` command) and Codex put theirs, are covered |
 | Reading the CA key, tokens, `from_file` secrets, sign-ins, the config, the audit log | An empty read-only folder is mounted over them, and over every other place where the same folder is mounted. Hard links and files elsewhere make the start fail. |
 | Putting another config in place of yours, for the next `kryptcode run` | The folder, and any folder above it that you could rename, is a mount point, which cannot be moved or removed |
 | `/proc/PID/environ`, `/proc/PID/root`, `ptrace`, signals | A process namespace; process 1 inside holds nothing and cannot be traced |

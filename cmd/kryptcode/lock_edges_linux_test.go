@@ -253,6 +253,29 @@ func TestLockClosesInheritedDescriptors(t *testing.T) {
 	}
 }
 
+// The agent itself has no way to change the mounts or to look into process 1,
+// which set them up.
+func TestLockLeavesNoPrivileges(t *testing.T) {
+	l := newLockLab(t)
+	out := l.sh(`grep -E '^(Cap|NoNewPrivs|Seccomp:)' /proc/self/status
+umount -l ~/.kryptcode && echo "BAD umount"
+cat /proc/1/environ >/dev/null && echo "BAD process 1"
+ls /proc/1/root/ && echo "BAD root of process 1"
+awk '$5 ~ "^/sys" && $6 !~ "^ro" {print "BAD writable " $5}' /proc/self/mountinfo
+true`)
+	for _, want := range []string{"CapPrm:\t0000000000000000", "CapEff:\t0000000000000000", "CapBnd:\t0000000000000000", "CapAmb:\t0000000000000000", "NoNewPrivs:\t1", "Seccomp:\t2"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	if strings.Contains(out, "BAD") {
+		t.Error("the agent could change something")
+	}
+	if t.Failed() {
+		t.Log(out)
+	}
+}
+
 // A user namespace of the agent's own must not let it take the lock apart.
 func TestLockHoldsInNestedNamespaces(t *testing.T) {
 	l := newLockLab(t)
@@ -429,4 +452,36 @@ echo "args $*"
 	if b, err := os.ReadFile(filepath.Join(l.home, "ran-outside")); err == nil {
 		t.Errorf("ran outside the lock with: %s", b)
 	}
+}
+
+// A program outside may open its socket only after the agent has started.
+// Where such sockets usually are, the agent must not reach them then either.
+func TestLockHidesLaterSockets(t *testing.T) {
+	l := newLockLab(t)
+	dirs := []string{filepath.Join(l.home, ".docker", "run"), filepath.Join(l.home, ".config", "op"), filepath.Join(l.home, ".codex", "app-server-control")}
+	for _, d := range dirs {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tmp, err := os.MkdirTemp("/tmp", "kctest-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(tmp)
+	dirs = append(dirs, tmp)
+	cmd := l.locked(append([]string{"sh", "-c", `echo ready; while [ ! -e go ]; do sleep 0.01; done; for d; do ls -A "$d"; done; echo end`, "sh"}, dirs...)...)
+	out, wait := l.start(cmd)
+	for _, d := range dirs {
+		ln, err := net.Listen("unix", filepath.Join(d, "late.sock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+	}
+	l.write("proj/go", "")
+	for out.Scan() && out.Text() != "end" {
+		t.Errorf("the agent sees %s", out.Text())
+	}
+	wait()
 }
