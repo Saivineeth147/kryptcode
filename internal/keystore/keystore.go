@@ -22,8 +22,13 @@ import (
 	"time"
 )
 
-// DefaultTimeout is how long one read may take, prompts included.
-const DefaultTimeout = 60 * time.Second
+// How long one read may take, prompts included. The keychain gets more time:
+// a prompt stays on the screen after security is stopped, and the next one
+// on top of it hangs the keychain (seen on macOS 15 and 26).
+const (
+	DefaultTimeout  = 60 * time.Second
+	KeychainTimeout = 5 * time.Minute
+)
 
 // maxOutput is the most that is read from a tool. No API key comes close.
 const maxOutput = 64 << 10
@@ -40,7 +45,7 @@ type Reader struct {
 	OpPath string
 	// Environ is the environment for the tools. Nil means this process's.
 	Environ []string
-	// Timeout is per read; 0 means DefaultTimeout.
+	// Timeout is per read; 0 means KeychainTimeout or DefaultTimeout.
 	Timeout time.Duration
 
 	goos     string           // tests; "" means this system
@@ -136,8 +141,11 @@ func (r *Reader) Keychain(service, account string) ([]byte, error) {
 		// breaks as bare hex, which looks just like a key made of hex
 		// digits. -g marks hex with 0x. It prints the value on stderr, so
 		// stderr is never shown.
-		res, err := r.run(tool, "find-generic-password", "-s", service, "-a", account, "-g")
+		res, err := r.run(KeychainTimeout, tool, "find-generic-password", "-s", service, "-a", account, "-g")
 		if err != nil {
+			if errors.Is(err, errNoAnswer) {
+				return nil, &blockedError{err.Error() + ". If macOS still shows a prompt, press Deny there before you start KryptCode again: a second prompt on top of it can hang the keychain"}
+			}
 			return nil, err
 		}
 		if res.code != 0 {
@@ -154,7 +162,7 @@ func keychainError(code int) error {
 	case 44: // errSecItemNotFound
 		return errors.New("the keychain has no such item; add it as docs/CONFIG.md shows, with exactly this service and account")
 	case 36: // errSecInteractionNotAllowed
-		return &blockedError{"the keychain is locked and macOS cannot ask here (for example over SSH); unlock it with: security unlock-keychain"}
+		return &blockedError{"macOS cannot ask you here (for example over SSH), and it has to: the keychain is locked, or this item needs your approval. Unlock the keychain with security unlock-keychain, or start KryptCode from a terminal on the Mac's own screen"}
 	case 51: // errSecAuthFailed
 		return &blockedError{"the keychain did not accept the password"}
 	case 128: // userCanceledErr
@@ -240,7 +248,10 @@ func (r *Reader) OnePassword(ref string) ([]byte, error) {
 		if err != nil {
 			return nil, &blockedError{err.Error()}
 		}
-		res, err := r.run(tool, "read", "--no-newline", ref)
+		res, err := r.run(DefaultTimeout, tool, "read", "--no-newline", ref)
+		if errors.Is(err, errNoAnswer) {
+			return nil, &blockedError{err.Error() + "; is it waiting for you to unlock or approve?"}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -396,12 +407,14 @@ func (c *capped) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// errNoAnswer is a tool that ran into the timeout.
+var errNoAnswer = errors.New("did not answer")
+
 // run starts a tool without a shell and without input, and waits for it.
 // Errors name the tool and nothing it wrote.
-func (r *Reader) run(tool string, args ...string) (*result, error) {
-	timeout := r.Timeout
-	if timeout == 0 {
-		timeout = DefaultTimeout
+func (r *Reader) run(timeout time.Duration, tool string, args ...string) (*result, error) {
+	if r.Timeout != 0 {
+		timeout = r.Timeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -413,7 +426,7 @@ func (r *Reader) run(tool string, args ...string) (*result, error) {
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return nil, &blockedError{fmt.Sprintf("%s did not answer within %s; is it waiting for you to unlock or approve?", filepath.Base(tool), timeout)}
+		return nil, fmt.Errorf("%s %w within %s", filepath.Base(tool), errNoAnswer, timeout)
 	}
 	var ee *exec.ExitError
 	switch {
