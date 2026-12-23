@@ -36,29 +36,6 @@ jobs:
             '(deny file-ioctl (ioctl-command 2147578994))' '(deny file-ioctl (ioctl-command TIOCSTI))' '(deny file-ioctl (ioctl-command (_IOW "t" 114 1)))' \
             '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))' '(deny process-exec*)' '(allow ipc-posix-shm)' '(allow iokit-get-properties)' \
             '(allow signal process-info* (target same-sandbox))' '(deny network-outbound (remote tcp "localhost:99"))' '(allow file-map-executable)' '(allow pseudo-tty)' '(deny file-mount)' '(deny job-creation)' '(allow file-test-existence)'; do try "$r"; done
-      - name: Reading another process's environment
-        if: always()
-        run: |
-          cat > /tmp/pa.py <<'X'
-          import ctypes, os, sys
-          c=ctypes.CDLL(None, use_errno=True)
-          def rd(mib):
-              m=(ctypes.c_int*len(mib))(*mib); b=ctypes.create_string_buffer(1<<20); n=ctypes.c_size_t(1<<20)
-              r=c.sysctl(m,len(mib),b,ctypes.byref(n),None,0)
-              return (os.strerror(ctypes.get_errno()) if r else "%d bytes%s"%(n.value, " SECRET" if b"KCSECRET" in b.raw[:n.value] else ""))
-          p=int(sys.argv[1])
-          print("args2:",rd([1,49,p]),"| args:",rd([1,38,p]),"| own:",rd([1,49,os.getpid()]),"| proc.pid:",rd([1,14,1,p]),"| proc.all:",rd([1,14,0]),"| hw.ncpu:",rd([6,3]))
-          X
-          PY=$(python3 -c 'import sys;print(sys.executable)')
-          cp /bin/sleep /tmp/mysleep; codesign -f -s - /tmp/mysleep; X=KCSECRET /tmp/mysleep 100 & X=KCSECRET $PY -c 'import time;time.sleep(100)' & sleep 1
-          t() { for k in $(jobs -p); do printf '%-80s ' "$1"; /usr/bin/sandbox-exec -p "(version 1)(deny default)(allow process-exec* process-fork file-read* mach-lookup)$1" $PY /tmp/pa.py $k 2>&1 | tail -1 | cut -c1-300; echo; done; }
-          t '(allow sysctl-read (sysctl-name-regex #"."))'
-          t '(allow sysctl-read (sysctl-name-prefix ""))'
-          t '(allow sysctl-read (sysctl-name-prefix "hw.")(sysctl-name-prefix "machdep.")(sysctl-name-prefix "kern."))'
-          t '(allow sysctl-read (sysctl-name-prefix "hw.")(sysctl-name-prefix "machdep.")(sysctl-name-prefix "vm.")(sysctl-name-prefix "net.")(sysctl-name-prefix "user.")(sysctl-name-prefix "security.")(sysctl-name-prefix "sysctl.")(sysctl-name-prefix "kern."))(deny sysctl-read (sysctl-name-prefix "kern.procargs"))'
-          t '(allow sysctl-read (sysctl-name-prefix "hw.")(sysctl-name-prefix "machdep.")(sysctl-name-prefix "vm.")(sysctl-name "kern.osrelease")(sysctl-name "kern.osversion")(sysctl-name "kern.argmax")(sysctl-name "kern.ostype")(sysctl-name "kern.version")(sysctl-name "kern.hostname"))'
-          t ''
-          kill $(jobs -p)
       - name: Lock tests
         if: always()
-        run: KRYPTCODE_TEST_LOCK=require go test -count=1 -v -run 'LockAllowPort' ./cmd/kryptcode ./internal/lock
+        run: KRYPTCODE_TEST_LOCK=require go test -count=1 -v -run 'Lock' ./cmd/kryptcode ./internal/lock
