@@ -42,6 +42,9 @@ jobs:
             '(deny file-ioctl (ioctl-command 2147578994))' '(deny file-ioctl (ioctl-command TIOCSTI))' '(deny file-ioctl (ioctl-command (_IOW "t" 114 1)))' \
             '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))' '(deny process-exec*)' '(allow ipc-posix-shm)' '(allow iokit-get-properties)' \
             '(allow signal process-info* (target same-sandbox))' '(deny network-outbound (remote tcp "localhost:99"))' '(allow file-map-executable)' '(allow pseudo-tty)' '(deny file-mount)' '(deny job-creation)' '(allow file-test-existence)'; do try "$r"; done
+      - name: Known vulnerabilities
+        if: matrix.os == 'macos-26'
+        run: make tools >/dev/null 2>&1; make vuln
       - name: Lock tests
         if: always()
         run: KRYPTCODE_TEST_LOCK=require go test -count=1 -v -run 'Lock|Wipes|Browser' ./cmd/kryptcode ./internal/lock
