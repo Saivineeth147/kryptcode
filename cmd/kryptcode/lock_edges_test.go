@@ -199,7 +199,7 @@ mv ~/.bashrc ~/b2 && echo "moved bashrc"
 echo x > ~/.config/git/config && echo "wrote git config"
 echo x > "$1" && echo "wrote kryptcode"
 mv "$1" ~/k2 && echo "moved kryptcode"
-grep -rI `+probeSecret+` ~ 2>/dev/null && echo "found a secret"
+grep -rI `+probeSecret[:9]+"''"+probeSecret[9:]+` ~ 2>/dev/null && echo "found a secret"
 echo x > ~/.config/other && echo ok-other
 true`, "sh", l.self)
 	b, err := cmd.CombinedOutput()

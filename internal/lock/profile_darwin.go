@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -54,7 +55,7 @@ type profile struct {
 	shown    []string // files in a hidden folder that can be read
 	readOnly []string
 	pins     []string // folders that cannot be renamed
-	settings string   // the folder of all programs' settings
+	settings []string // folders of all programs' settings
 	tty      string
 	gateway  int
 	ports    []int
@@ -90,20 +91,34 @@ func makeProfile(o *Options, cwd string) (*profile, error) {
 	if err := hideOwn(o, p.gone, hide); err != nil {
 		return nil, err
 	}
-	for _, d := range hiddenHome {
-		// Hidden even where they do not exist yet.
-		d = filepath.Join(home, d)
-		if r, err := realName(d); err == nil {
-			d = r
-		}
-		if !within(home, d) && !within(cwd, d) {
-			p.hidden = append(p.hidden, d)
-			p.pinAbove(d)
+	homes := []string{home}
+	// macOS's own programs go by the account, whatever HOME says.
+	if u, err := user.Current(); err == nil {
+		if d, err := realName(u.HomeDir); err == nil && d != home {
+			homes = append(homes, d)
 		}
 	}
-	p.protect(home, cwd)
-	if p.settings, err = realName(filepath.Join(home, "Library/Preferences")); err != nil {
-		return nil, err
+	for _, home := range homes {
+		for _, d := range hiddenHome {
+			// Hidden even where they do not exist yet.
+			d, err := realName(filepath.Join(home, d))
+			if err != nil {
+				return nil, err
+			}
+			if !within(home, d) && !within(cwd, d) {
+				p.hidden = append(p.hidden, d)
+				p.pinAbove(d)
+			}
+		}
+	}
+	for _, home := range homes {
+		p.protect(home, cwd)
+		d, err := realName(filepath.Join(home, "Library/Preferences"))
+		if err != nil {
+			return nil, err
+		}
+		p.settings = append(p.settings, d)
+		p.pinAbove(d)
 	}
 	for fd := range uintptr(3) {
 		if name, err := fdName(fd); err == nil && strings.HasPrefix(name, "/dev/tty") {
@@ -210,7 +225,9 @@ func (p *profile) args() []string {
 		rule("(deny file-write* file-link (subpath %s))", path("READONLY", d))
 	}
 	// Settings can name programs to run, Terminal's for example.
-	rule("(deny file-write* file-link (require-all (subpath %s) (regex #\"[.]plist[^/]*$\")))", path("SETTINGS", p.settings))
+	for _, d := range p.settings {
+		rule("(deny file-write* file-link (require-all (subpath %s) (regex #\"[.]plist[^/]*$\")))", path("SETTINGS", d))
+	}
 	for _, d := range p.pins {
 		rule("(deny file-write-unlink file-clone (literal %s))", path("PIN", d))
 	}
