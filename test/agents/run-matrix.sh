@@ -12,7 +12,7 @@
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/env.sh"
 L=$RUN; T="$LAB/tools"
-set -a; . "$RUN/secrets.env"; set +a
+. "$RUN/secrets.env"  # not exported: see with_keys in kcrun.py
 cd "$L"  # not the lab folder: its mount can go stale under a long run
 RES="$L/matrix-results.txt"; : > "$RES"; : > "$L/matrix-info.txt"
 ok()   { echo "PASS  $*" | tee -a "$RES"; }

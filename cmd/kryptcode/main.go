@@ -268,6 +268,7 @@ func loadWith(path string, loader func(string, func(string) string) (*config.Con
 	for _, w := range c.Warnings {
 		fmt.Fprintln(os.Stderr, "warning:", w)
 	}
+	lock.WipeEnv(credentialVars(c))
 	return c, nil
 }
 
@@ -558,7 +559,6 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	lock.WipeEnv(credentialVars(c))
 	caDir := filepath.Dir(*path)
 	authority, created, err := ca.LoadOrCreate(caDir)
 	if err != nil {
@@ -842,7 +842,6 @@ func cmdExec(args []string) error {
 			return err
 		}
 		ask = knowsLocked(c)
-		lock.WipeEnv(credentialVars(c))
 	}
 	child, drop := childEnv(c, env, *agent, os.Environ(), os.Getenv)
 	rest, note, err := ownProcess(rest, child, ask)
