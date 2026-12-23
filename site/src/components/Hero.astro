@@ -1,7 +1,8 @@
 ---
 import Demo from './Demo.astro';
 import { icons } from './icons';
-import { REPO, INSTALL_GO, INSTALL_SRC } from '../data/site';
+import OsTabs from './OsTabs.astro';
+import { REPO, INSTALL_SH, INSTALL_PS } from '../data/site';
 const agents = ['Claude Code', 'Codex', 'OpenCode', 'OpenClaw', 'Your own agent'];
 ---
 <section class="hero">
@@ -20,20 +21,9 @@ const agents = ['Claude Code', 'Codex', 'OpenCode', 'OpenClaw', 'Your own agent'
       Your agents hold placeholders, never real keys. KryptCode adds the real key on the way out, only for the hosts you allow, blocks everything else, and writes down every request.
     </p>
 
-    <div class="install tabs" data-tabs>
-      <div role="tablist" aria-label="Install method">
-        <button role="tab" id="t-go" aria-controls="p-go" aria-selected="true" tabindex="0">go install</button>
-        <button role="tab" id="t-src" aria-controls="p-src" aria-selected="false" tabindex="-1">From source</button>
-      </div>
-      <div role="tabpanel" id="p-go" aria-labelledby="t-go" class="code">
-        <pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre>
-        <button class="copy-btn" type="button" data-copy={INSTALL_GO} aria-label="Copy install command"><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
-      </div>
-      <div role="tabpanel" id="p-src" aria-labelledby="t-src" class="code" hidden>
-        <pre><code><span class="c-prompt">$ </span>git clone {REPO}.git{'\n'}<span class="c-prompt">$ </span>cd kryptcode &amp;&amp; make build</code></pre>
-        <button class="copy-btn" type="button" data-copy={INSTALL_SRC} aria-label="Copy build commands"><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
-      </div>
-      <p class="install-note">Needs Go 1.27.5 or newer (Go 1.21 and later fetch it for you). Prebuilt, checksummed binaries for macOS, Linux and Windows are on the <a href={`${REPO}/releases`}>releases page</a>.</p>
+    <div class="install">
+      <OsTabs id="hero" unix={INSTALL_SH} windows={INSTALL_PS} />
+      <p class="install-note">Checks the download, needs no admin rights, then offers to set things up. <a href="/docs/install">Other ways to install</a></p>
     </div>
 
     <div class="cta">
@@ -133,14 +123,11 @@ const agents = ['Claude Code', 'Codex', 'OpenCode', 'OpenClaw', 'Your own agent'
     margin-top: 36px;
     text-align: left;
   }
-  .install [role='tablist'] {
+  .install :global([role='tablist']) {
     justify-content: center;
   }
-  .install .code pre {
-    padding-right: 96px;
+  .install :global(.code pre) {
     font-size: 14.2px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
   .install-note {
     margin: 12px 0 0;

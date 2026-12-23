@@ -5,9 +5,27 @@ source: "docs/UNINSTALL.md"
 ---
 ## Upgrade
 
+Run the installer again. On macOS and Linux:
+
 ```sh
-go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
+curl -fsSL https://kryptcode.com/install.sh | sh
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://kryptcode.com/install.ps1 | iex
+```
+
+If you gave the installer another folder with `--dir` or `-Dir`, give it again. `kryptcode version` shows what you have.
+
+If you installed it another way:
+
+| Installed with | Update with |
+|---|---|
+| `go install` | `go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest` |
+| Source | in the clone, `git pull`, then `make build` |
+| Docker | in the clone, `git pull`, then `docker build -t kryptcode:latest .` |
 
 Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit log stay in `~/.kryptcode`. Read the [CHANGELOG](/docs/changelog) first: changed defaults and config keys are listed there. `kryptcode check` tells you if the config needs a change.
 
@@ -37,13 +55,32 @@ Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit 
 
 5. **Remove the agent plugin**, if you installed it: see [Agent plugins](/docs/agents/plugins).
 
-6. **Delete the files and the binary:**
+6. **Delete the setup folder.** It holds the config, CA key, agent tokens, sign-ins and audit log.
+
+   On macOS and Linux:
 
    ```sh
-   rm -rf ~/.kryptcode                 # config, CA key, agent tokens, sign-ins, audit log
-   rm "$(go env GOPATH)/bin/kryptcode"
+   rm -rf ~/.kryptcode
+   ```
+
+   On Windows, in PowerShell:
+
+   ```powershell
+   Remove-Item -Recurse -Force "$env:USERPROFILE\.kryptcode"
    ```
 
    If you set `home`, `audit_log` or `KRYPTCODE_CONFIG` to other places, delete those too. Keep the audit log first if you need the record.
+
+7. **Delete the program:**
+
+   | Installed with | Remove with |
+   |---|---|
+   | The installer, macOS or Linux | `rm "$(command -v kryptcode)"` |
+   | The installer, Windows | `Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\kryptcode"` |
+   | `go install` | `rm "$(go env GOPATH)/bin/kryptcode"` |
+   | Source | delete the clone, and the copy you put on your `PATH` |
+   | Docker | `docker compose down -v` in `examples/docker` (this deletes its volume too), then `docker image rm kryptcode:latest` |
+
+   On Windows, also remove the folder from your `PATH`: open Settings, search for "Edit environment variables for your account", open `Path` and delete the line that ends in `Programs\kryptcode`. On macOS and Linux, delete the line you added to your shell profile, if you added one only for KryptCode.
 
 Deleting `ca-key.pem` matters: anyone with it can impersonate websites to programs that trust the KryptCode CA.

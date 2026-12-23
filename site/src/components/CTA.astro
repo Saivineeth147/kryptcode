@@ -1,15 +1,15 @@
 ---
 import { icons } from './icons';
-import { REPO, INSTALL_GO } from '../data/site';
+import OsTabs from './OsTabs.astro';
+import { REPO, INSTALL_SH, INSTALL_PS } from '../data/site';
 ---
 <section class="final" aria-labelledby="final-h">
   <div class="grid-bg" aria-hidden="true"></div>
   <div class="wrap inner">
     <h2 id="final-h">Give your agents placeholders, not keys</h2>
     <p>Free and open source. One binary, one config file, nothing to host.</p>
-    <div class="code install">
-      <pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre>
-      <button class="copy-btn" type="button" data-copy={INSTALL_GO} aria-label="Copy install command"><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
+    <div class="install">
+      <OsTabs id="final" unix={INSTALL_SH} windows={INSTALL_PS} />
     </div>
     <div class="cta">
       <a class="btn btn-primary" href="/docs/quickstart">Read the quick start <span set:html={icons.arrow} /></a>
@@ -47,10 +47,8 @@ import { REPO, INSTALL_GO } from '../data/site';
     max-width: 620px;
     text-align: left;
   }
-  .install pre {
-    padding-right: 96px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+  .install :global([role='tablist']) {
+    justify-content: center;
   }
   .cta {
     display: flex;

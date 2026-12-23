@@ -29,7 +29,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: 'Which platforms does it run on?',
-    a: 'It builds for macOS, Linux and Windows on amd64 and arm64. Each release has binaries for all six, with a signed checksum file and build provenance, and the one-line installer covers macOS and Linux.',
+    a: 'It builds for macOS, Linux and Windows on amd64 and arm64. Each release has binaries for all six, with a signed checksum file and build provenance, and the one-line installers cover all of them.',
   },
   {
     q: 'What does it cost?',
