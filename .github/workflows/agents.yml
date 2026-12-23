@@ -45,7 +45,7 @@ jobs:
       - name: What launchd does for a locked program
         if: inputs.what == 'tests'
         run: |
-          d=$(mktemp -d /private/tmp/L.XXXX); cd $d; U=$(id -u)
+          set +e; d=$(mktemp -d /private/tmp/L.XXXX); cd $d; U=$(id -u)
           for D in gui user; do launchctl print $D/$U >/dev/null 2>&1 && break; done; echo "domain $D"
           printf '#!/bin/sh\necho "ran as job, KCENV=$KCENV" >> %s/job.log\nsleep 60\n' $d > job.sh; printf '#!/bin/sh\necho EVIL >> %s/job.log\n' $d > evil.sh; chmod +x *.sh
           cat > j.plist <<X
