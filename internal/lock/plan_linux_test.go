@@ -1,0 +1,188 @@
+// Copyright 2026 Sai Vineeth Arumalla
+// SPDX-License-Identifier: Apache-2.0
+
+//go:build linux && (amd64 || arm64)
+
+package lock
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"testing"
+)
+
+// run does what the kernel does with a filter, for the instructions used.
+func run(t *testing.T, f []syscall.SockFilter, arch, nr uint32, args ...uint64) uint32 {
+	t.Helper()
+	word := func(off uint32) uint32 {
+		switch off {
+		case offNumber:
+			return nr
+		case offArch:
+			return arch
+		}
+		i := (off - 16) / 8
+		if off%8 != 0 || int(i) >= len(args) {
+			return 0
+		}
+		return uint32(args[i])
+	}
+	var acc uint32
+	for pc := 0; pc < len(f); pc++ {
+		switch in := f[pc]; in.Code {
+		case bpfLoad:
+			acc = word(in.K)
+		case bpfRet:
+			return in.K
+		case bpfEqual, bpfAtMin:
+			if in.Code == bpfEqual && acc == in.K || in.Code == bpfAtMin && acc >= in.K {
+				pc += int(in.Jt)
+			} else {
+				pc += int(in.Jf)
+			}
+		default:
+			t.Fatalf("instruction %d: unexpected code %#x", pc, in.Code)
+		}
+	}
+	t.Fatal("ran past the end")
+	return 0
+}
+
+func TestFilter(t *testing.T) {
+	const arch, byHandle = 7, 304
+	f := filter(arch, byHandle)
+	errno := func(e syscall.Errno) uint32 { return retErrno | uint32(e) }
+	const high = 1 << 32 // bits the kernel ignores in these arguments
+	for _, c := range []struct {
+		name string
+		arch uint32
+		nr   uint32
+		args []uint64
+		want uint32
+	}{
+		{"getpid", arch, syscall.SYS_GETPID, nil, retAllow},
+		{"another architecture", arch + 1, syscall.SYS_GETPID, nil, errno(syscall.ENOSYS)},
+		{"x32", arch, x32Bit | syscall.SYS_GETPID, nil, errno(syscall.ENOSYS)},
+		{"io_uring", arch, sysIOURingSetup, nil, errno(syscall.ENOSYS)},
+		{"open by handle", arch, byHandle, nil, errno(syscall.EPERM)},
+		{"TIOCSTI", arch, syscall.SYS_IOCTL, []uint64{0, tiocsti}, errno(syscall.EPERM)},
+		{"TIOCSTI with high bits", arch, syscall.SYS_IOCTL, []uint64{0, high | tiocsti}, errno(syscall.EPERM)},
+		{"TIOCLINUX", arch, syscall.SYS_IOCTL, []uint64{0, tioclinux}, errno(syscall.EPERM)},
+		{"window size", arch, syscall.SYS_IOCTL, []uint64{tiocsti, syscall.TIOCGWINSZ}, retAllow},
+		{"unix", arch, syscall.SYS_SOCKET, []uint64{syscall.AF_UNIX}, retAllow},
+		{"IPv4", arch, syscall.SYS_SOCKET, []uint64{syscall.AF_INET}, retAllow},
+		{"IPv6", arch, syscall.SYS_SOCKET, []uint64{syscall.AF_INET6}, retAllow},
+		{"netlink", arch, syscall.SYS_SOCKET, []uint64{syscall.AF_NETLINK}, retAllow},
+		{"vsock", arch, syscall.SYS_SOCKET, []uint64{40}, errno(syscall.EAFNOSUPPORT)},
+		{"vsock with high bits", arch, syscall.SYS_SOCKET, []uint64{high | 40}, errno(syscall.EAFNOSUPPORT)},
+		{"packet", arch, syscall.SYS_SOCKET, []uint64{syscall.AF_PACKET}, errno(syscall.EAFNOSUPPORT)},
+		{"family 0", arch, syscall.SYS_SOCKET, []uint64{0}, errno(syscall.EAFNOSUPPORT)},
+	} {
+		if got := run(t, f, c.arch, c.nr, c.args...); got != c.want {
+			t.Errorf("%s: %#x, want %#x", c.name, got, c.want)
+		}
+	}
+}
+
+func TestBoundSockets(t *testing.T) {
+	got := boundSockets([]byte(`Num       RefCount Protocol Flags    Type St Inode Path
+0000000000000000: 00000002 00000000 00010000 0001 01 18733 /run/user/1000/bus
+0000000000000000: 00000002 00000000 00010000 0001 01 18733 /run/user/1000/bus
+0000000000000000: 00000002 00000000 00010000 0001 01 1 /home/u/a b
+0000000000000000: 00000002 00000000 00010000 0001 01 2 @/tmp/.X11-unix/X0
+0000000000000000: 00000002 00000000 00010000 0001 01 3 relative/path
+0000000000000000: 00000003 00000000 00000000 0001 03 4
+`))
+	if want := []string{"/home/u/a b", "/run/user/1000/bus"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestKernelAtLeast(t *testing.T) {
+	for r, want := range map[string]bool{
+		"5.12.0": true, "5.11.22": false, "5.4.0-200-generic": false, "6.8.0-45-generic": true, "10.0": true,
+		"6.6.87.2-microsoft-standard-WSL2": true, "5.12-rc1": true, "": false, "x.y": false, "6": false,
+	} {
+		if kernelAtLeast(r, 5, 12) != want {
+			t.Errorf("%q: want %v", r, want)
+		}
+	}
+}
+
+func TestWithin(t *testing.T) {
+	for _, c := range []struct {
+		path, dir string
+		want      bool
+	}{{"/a/b", "/a", true}, {"/a", "/a", true}, {"/ab", "/a", false}, {"/a", "/a/b", false}, {"/a", "/", true}} {
+		if within(c.path, c.dir) != c.want {
+			t.Errorf("within(%q, %q) is not %v", c.path, c.dir, c.want)
+		}
+	}
+}
+
+// A folder can be reachable twice, as home folders are on Fedora's atomic
+// desktops, where the root file system is mounted at /sysroot too.
+func TestOtherPaths(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(top, "home", "u", "x y")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Stands in for a second mount: a link leads to the same folder.
+	if err := os.Symlink(filepath.Join(top, "home"), filepath.Join(top, "second")); err != nil {
+		t.Fatal(err)
+	}
+	info := "1 0 8:1 / / rw - ext4 /dev/sda rw\n" +
+		"2 1 8:2 /homes " + top + "/home rw - ext4 /dev/sdb rw\n" +
+		"3 1 8:2 /homes " + top + "/second rw - ext4 /dev/sdb rw\n" +
+		"4 1 8:2 /other " + top + "/third rw - ext4 /dev/sdb rw\n" +
+		"5 1 8:3 /homes " + top + "/second rw - ext4 /dev/sdc rw\n"
+	got := otherPaths([]byte(info), dir)
+	if want := []string{filepath.Join(top, "second", "u", "x y")}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := unescape(`/a\040b\134c`); got != `/a b\c` {
+		t.Fatalf("unescape: %q", got)
+	}
+}
+
+func TestResolve(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(top, "real")
+	if err := os.MkdirAll(filepath.Join(real, "in"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for at, to := range map[string]string{"link": "real", "loop": "loop"} {
+		if err := os.Symlink(to, filepath.Join(top, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &plan{}
+	if got, err := p.resolve(filepath.Join(real, "in", "..", "new")); err != nil || got != filepath.Join(real, "new") {
+		t.Errorf("a file not there yet: %q, %v", got, err)
+	}
+	if _, err := p.resolve(filepath.Join(top, "none", "new")); err == nil {
+		t.Error("a folder that is not there was accepted")
+	}
+	if os.Geteuid() != 0 {
+		if got, err := p.resolve(filepath.Join(top, "link", "in")); err == nil {
+			t.Errorf("a link the agent can change was followed to %q", got)
+		}
+	}
+	// In a hidden folder the agent cannot change it.
+	p.Hidden = []hiddenDir{{Path: top}}
+	if got, err := p.resolve(filepath.Join(top, "link", "in")); err != nil || got != filepath.Join(real, "in") {
+		t.Errorf("a link in a hidden folder: %q, %v", got, err)
+	}
+	if _, err := p.resolve(filepath.Join(top, "loop")); err == nil {
+		t.Error("a loop was accepted")
+	}
+}

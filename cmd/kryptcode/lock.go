@@ -72,3 +72,12 @@ func newLock(c *config.Config, argv, env []string, ports []int) (*lock.Lock, err
 func notStarted(err error) error {
 	return fmt.Errorf("--lock: %w. The agent was not started", err)
 }
+
+// noConfig is the error for a config that is not there, or that an agent
+// inside the lock asks for.
+func noConfig(path string) error {
+	if lock.Inside() {
+		return fmt.Errorf("the lock hides KryptCode's config and audit log from agents. Run this in a terminal outside the agent")
+	}
+	return fmt.Errorf("no config at %s; run: kryptcode init", path)
+}

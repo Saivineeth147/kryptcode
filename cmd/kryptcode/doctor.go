@@ -23,6 +23,7 @@ import (
 
 	"github.com/Saivineeth147/kryptcode/internal/ca"
 	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/lock"
 	"github.com/Saivineeth147/kryptcode/internal/proxy"
 )
 
@@ -79,7 +80,9 @@ func doctor(path, only string, timeout time.Duration) []check {
 
 	c, err := config.LoadAgentSide(path, os.Getenv)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if lock.Inside() {
+			add("config", "fail", noConfig(path).Error(), "")
+		} else if errors.Is(err, os.ErrNotExist) {
 			add("config", "fail", "no config at "+path, "kryptcode init")
 		} else {
 			add("config", "fail", err.Error(), "kryptcode check")

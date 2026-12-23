@@ -51,7 +51,7 @@ func cmdRefusals(args []string) error {
 	}
 	logPath, err := config.AuditLogPath(*path, os.Getenv)
 	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("no config at %s; run: kryptcode init", scan.Clean(*path))
+		return noConfig(scan.Clean(*path))
 	}
 	if err != nil {
 		return err

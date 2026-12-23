@@ -261,7 +261,7 @@ func loadWith(path string, loader func(string, func(string) string) (*config.Con
 	c, err := loader(path, os.Getenv)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("no config at %s; run: kryptcode init", path)
+			return nil, noConfig(path)
 		}
 		return nil, fmt.Errorf("%s:\n%w", path, err)
 	}
@@ -470,7 +470,7 @@ func cmdCheck(args []string) error {
 	if *asJSON {
 		c, err = config.Load(*path, os.Getenv) // warnings go in the JSON, not stderr
 		if errors.Is(err, os.ErrNotExist) {
-			err = fmt.Errorf("no config at %s; run: kryptcode init", *path)
+			err = noConfig(*path)
 		}
 	} else {
 		c, err = load(*path)
