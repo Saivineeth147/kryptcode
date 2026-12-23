@@ -36,7 +36,7 @@ It is a formula and not a cask because macOS blocks unsigned programs from casks
 Homebrew's own list (`brew install kryptcode`) takes a project its author submits from 225 stars, 90 forks or 90 watchers, and a repository at least 30 days old.
 
 - Update: `brew update`, then `brew upgrade kryptcode`
-- Uninstall: `brew uninstall kryptcode`, then `brew untap saivineeth147/kryptcode`
+- Uninstall: `brew uninstall --force kryptcode` (`--force` also removes older versions still on disk), then `brew untap saivineeth147/kryptcode`
 
 ## npm
 
