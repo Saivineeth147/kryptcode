@@ -114,11 +114,19 @@ func CheckName(s string) error {
 	return nil
 }
 
+// KeychainReady says whether this system has a keychain. It starts nothing.
+func (r *Reader) KeychainReady() error {
+	if r.system() != "darwin" {
+		return &blockedError{"the keychain exists only on macOS; use from_1password, from_env or from_file on this system"}
+	}
+	return nil
+}
+
 // Keychain reads a generic password from the user's keychains.
 func (r *Reader) Keychain(service, account string) ([]byte, error) {
 	return r.read("the keychain", "keychain\x00"+service+"\x00"+account, func() ([]byte, error) {
-		if r.system() != "darwin" {
-			return nil, &blockedError{"the keychain exists only on macOS; use from_1password, from_env or from_file on this system"}
+		if err := r.KeychainReady(); err != nil {
+			return nil, err
 		}
 		tool := r.security
 		if tool == "" {
@@ -213,6 +221,13 @@ func CheckRef(ref string) error {
 		}
 	}
 	return nil
+}
+
+// OnePasswordReady says whether op is there and may be run. It does not
+// start op, so nobody is asked to approve anything.
+func (r *Reader) OnePasswordReady() error {
+	_, err := r.opTool()
+	return err
 }
 
 // OnePassword reads the field that a secret reference names.

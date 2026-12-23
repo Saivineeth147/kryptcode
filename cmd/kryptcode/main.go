@@ -247,7 +247,7 @@ func parse(fs *flag.FlagSet, args []string) error {
 }
 
 func load(path string) (*config.Config, error) {
-	return loadWith(path, config.Options{Reading: sayReading})
+	return loadWith(path, config.Options{Reading: sayReading()})
 }
 
 // loadForSignIn is for login and logout. They need the OAuth settings, not
@@ -256,8 +256,18 @@ func loadForSignIn(path string) (*config.Config, error) {
 	return loadWith(path, config.Options{SkipStores: true})
 }
 
-func sayReading(secret, store string) {
-	fmt.Fprintf(os.Stderr, "kryptcode: reading secret %q from %s; approve it if you are asked\n", secret, store)
+// sayReading announces each read from a key store. 1Password's app approves
+// op for a whole terminal window, and exec cannot take that away from an
+// agent that is started there later.
+func sayReading() func(secret, store string) {
+	told := os.Getenv("OP_SERVICE_ACCOUNT_TOKEN") != "" || os.Getenv("OP_CONNECT_TOKEN") != "" // no approval then
+	return func(secret, store string) {
+		if store == "1Password" && !told {
+			told = true
+			fmt.Fprintln(os.Stderr, "kryptcode: approving 1Password lets every program in this terminal window use op for a while; start your agents in another window")
+		}
+		fmt.Fprintf(os.Stderr, "kryptcode: reading secret %q from %s; approve it if you are asked\n", secret, store)
+	}
 }
 
 // loadAgentSide is for env and exec, which run where the agent runs: the
@@ -286,7 +296,7 @@ func loadWith(path string, o config.Options) (*config.Config, error) {
 	o.Getenv = os.Getenv
 	c, err := config.LoadWith(path, o)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if noConfig(path, err) {
 			return nil, fmt.Errorf("no config at %s; run: kryptcode init", path)
 		}
 		return nil, fmt.Errorf("%s:\n%w", path, err)
@@ -295,6 +305,13 @@ func loadWith(path string, o config.Options) (*config.Config, error) {
 		fmt.Fprintln(os.Stderr, "warning:", w)
 	}
 	return c, nil
+}
+
+// noConfig says whether err means that the config itself is missing, and not
+// a file or tool that it names.
+func noConfig(path string, err error) bool {
+	_, statErr := os.Stat(path)
+	return errors.Is(err, os.ErrNotExist) && errors.Is(statErr, os.ErrNotExist)
 }
 
 func cmdInit(args []string) error {
@@ -459,7 +476,11 @@ func buildCheck(path string, c *config.Config) checkReport {
 	sort.Strings(r.Agents)
 	for _, s := range c.Secrets.List() {
 		if !s.Dynamic {
-			r.Secrets = append(r.Secrets, checkSecret{Name: s.Name, Placeholder: s.Placeholder, Hosts: raws(s.Hosts)})
+			cs := checkSecret{Name: s.Name, Placeholder: s.Placeholder, Hosts: raws(s.Hosts)}
+			if store := c.NotRead[s.Name]; store != "" {
+				cs.State = "not read from " + store
+			}
+			r.Secrets = append(r.Secrets, cs)
 		}
 	}
 	for _, o := range c.OAuth {
@@ -488,18 +509,25 @@ func buildCheck(path string, c *config.Config) checkReport {
 func cmdCheck(args []string) error {
 	fs, path := flags("check")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
+	readKeys := fs.Bool("read-keys", false, "also read the keys in the keychain and 1Password, which may ask you to approve; not in a window where you start agents")
 	if err := parse(fs, args); err != nil {
 		return err
+	}
+	// This runs in any window, the agent's too, so it asks for no approval
+	// that an agent could use after it.
+	o := config.Options{Getenv: os.Getenv, CheckStores: true}
+	if *readKeys {
+		o.CheckStores, o.Reading = false, sayReading()
 	}
 	var c *config.Config
 	var err error
 	if *asJSON {
-		c, err = config.LoadWith(*path, config.Options{Getenv: os.Getenv, Reading: sayReading}) // warnings go in the JSON, not stderr
-		if errors.Is(err, os.ErrNotExist) {
+		c, err = config.LoadWith(*path, o) // warnings go in the JSON, not stderr
+		if err != nil && noConfig(*path, err) {
 			err = fmt.Errorf("no config at %s; run: kryptcode init", *path)
 		}
 	} else {
-		c, err = load(*path)
+		c, err = loadWith(*path, o)
 	}
 	if err != nil {
 		return err
@@ -517,7 +545,14 @@ func cmdCheck(args []string) error {
 	}
 	fmt.Println("Secrets:")
 	for _, s := range r.Secrets {
-		fmt.Printf("  %-14s placeholder %-28s only to %s\n", s.Name, s.Placeholder, strings.Join(s.Hosts, ", "))
+		state := ""
+		if s.State != "" {
+			state = "; " + s.State
+		}
+		fmt.Printf("  %-14s placeholder %-28s only to %s%s\n", s.Name, s.Placeholder, strings.Join(s.Hosts, ", "), state)
+	}
+	if len(c.NotRead) > 0 {
+		fmt.Println("  To test reading the keys too: kryptcode check --read-keys, in the window for kryptcode run, not one where you start agents.")
 	}
 	if len(r.OAuth) > 0 {
 		fmt.Println("OAuth connections:")

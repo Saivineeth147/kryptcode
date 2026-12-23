@@ -10,7 +10,7 @@ import (
 
 // commandFlags lists each command's flags for shell completion.
 var commandFlags = map[string][]string{
-	"init": {"--config"}, "run": {"--config", "--approval-timeout"}, "check": {"--config", "--json"},
+	"init": {"--config"}, "run": {"--config", "--approval-timeout"}, "check": {"--config", "--json", "--read-keys"},
 	"doctor": {"--config", "--agent", "--json", "--timeout"}, "env": {"--config", "--agent"},
 	"exec": {"--config", "--agent"}, "login": {"--config"}, "logout": {"--config"}, "ca": {"--config"}, "scan": {"--format", "--fail-on", "--min-severity", "--ignore", "--list-rules"},
 	"status": {"--config", "--json", "--timeout"}, "refusals": {"--config", "--agent", "--limit", "--json"}, "why": {"--config", "--agent", "--method", "--tool", "--graphql", "--json"}, "hook": {"--config"},
