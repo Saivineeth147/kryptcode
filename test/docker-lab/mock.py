@@ -20,7 +20,8 @@ class H(http.server.BaseHTTPRequestHandler):
         a = self.headers.get("Authorization", "")
         with open(d + "/log", "a") as f:
             f.write(f"{self.path} {a}\n")
-        body = f'{{"you_sent": "{a}"}}\n'.encode()
+        limit = 60 if not a else 5000 if a.startswith("Bearer ghp_made_up_") else 0
+        body = f'{{"you_sent": "{a}", "resources": {{"core": {{"limit": {limit}}}}}}}\n'.encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

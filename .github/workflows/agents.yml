@@ -1,14 +1,8 @@
 name: Agents
-# Test branch only (lab/docker): uploads the container image of a published
-# release and checks what was uploaded. Started by hand. Only the upload job
-# can write, and only packages.
+# Test branch only (lab/docker): downloads the published container image
+# without a login and checks it. Started by hand. It can write nothing.
 on:
   workflow_dispatch:
-    inputs:
-      upload:
-        description: Build and upload (off = only check what is there)
-        type: boolean
-        default: false
 
 permissions: {}
 
@@ -22,49 +16,10 @@ defaults:
 env:
   IMAGE: ghcr.io/saivineeth147/kryptcode
   VERSION: "0.5.1"
-  COMMIT: f72632c6ac3c426427e1e7a60408d5cfc8fcc740
+  DIGEST: sha256:cd680248b2e9253ae12e9aa4662da41ee5eb6a329c17a488437318ae4d0616c2
 
 jobs:
-  upload:
-    if: inputs.upload
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          path: lab
-          persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: refs/tags/v0.5.1
-          path: src
-          persist-credentials: false
-      - name: The source is the release's commit
-        run: |
-          got=$(git -C src rev-parse HEAD); echo "$got"; [ "$got" = "$COMMIT" ]
-      - name: Log in
-        env:
-          TOKEN: ${{ github.token }}
-        run: printf %s "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Never replace a version that is already there
-        run: |
-          if out=$(docker buildx imagetools inspect "$IMAGE:$VERSION" 2>&1); then echo "$out"; echo "::error::$VERSION is already uploaded"; exit 1; fi
-          echo "$out"
-      - name: Build both and upload
-        run: |
-          docker buildx create --use --driver docker-container \
-            --driver-opt image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-          bash lab/test/docker-lab/push.sh src "$IMAGE" "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Log out
-        if: always()
-        run: docker logout ghcr.io
-
   check:
-    needs: upload
-    if: always() && needs.upload.result != 'failure' && needs.upload.result != 'cancelled'
     name: check (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -74,7 +29,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      packages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -88,14 +42,13 @@ jobs:
             c=$(curl -s -o /dev/null -w '%{http_code}' ${t:+-H "Authorization: Bearer $t"} -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/${IMAGE#ghcr.io/}/manifests/$v")
             [ "$c" = 200 ] && echo "PUBLIC: $v" || echo "PRIVATE: $v ($c)"
           done
-      - name: Download it
-        env:
-          TOKEN: ${{ github.token }}
+      - name: Download it without a login
         run: |
-          printf %s "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for v in "$VERSION" latest; do docker pull "$IMAGE:$v"; docker buildx imagetools inspect "$IMAGE:$v" --format "$v {{.Manifest.Digest}}"; done
-          docker logout ghcr.io
-          for v in "$VERSION" latest; do docker image inspect "$IMAGE:$v" -f '{{.Id}} {{.RepoDigests}} {{json .Config.Labels}}'; done
+          docker logout ghcr.io; ! grep -q ghcr ~/.docker/config.json 2>/dev/null
+          for v in "$VERSION" latest; do
+            docker pull "$IMAGE:$v"
+            docker image inspect "$IMAGE:$v" -f '{{.RepoDigests}}' | grep -F "$DIGEST"
+          done
       - name: Use it as the docs say
         env:
           REAL_TOKEN: ${{ github.token }} # read-only; stands in for a user's key

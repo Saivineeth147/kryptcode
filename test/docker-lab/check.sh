@@ -68,15 +68,16 @@ is "its Linux capabilities" "$(awk '/^CapEff:/{print $2}' "/proc/$pid/status")" 
 is "read-only root" "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$id")" true
 
 sh_agent() { dc run --rm -T agent -c "$1" </dev/null 2>&1; }
+# Compose writes its own lines to stderr; what the agent's program says is on stdout.
+limit() { dc run --rm -T agent -c "curl -sS -m 20 $1 https://api.github.com/rate_limit" </dev/null >"$work/limit" 2>"$work/limit.err" || cat "$work/limit.err" >&2; jq -r .resources.core.limit "$work/limit"; }
 env_out=$(sh_agent 'echo "TOKEN=$GITHUB_TOKEN"; env; cat /proc/1/environ | tr "\0" "\n"; ls -a / /etc/kryptcode')
 has "the agent has the placeholder" "$env_out" "TOKEN=kcp_github"
 hasnt "the real value is nowhere in the agent's environment" "$env_out" "$real"
 
-if [ "$mode" = real ]; then
-  is "GitHub without a key, through KryptCode" "$(sh_agent 'curl -s https://api.github.com/rate_limit' | jq -r .resources.core.limit)" 60
-  n=$(sh_agent 'curl -s -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/rate_limit' | jq -r .resources.core.limit)
-  if [ "$n" -gt 60 ] 2>/dev/null; then ok "GitHub accepts the call with the placeholder: limit $n, not 60"; else no "GitHub with the placeholder: limit '$n'"; fi
-else
+is "GitHub without a key, through KryptCode" "$(limit '')" 60
+n=$(limit '-H "Authorization: Bearer $GITHUB_TOKEN"')
+if [ "$n" -gt 60 ] 2>/dev/null; then ok "GitHub accepts the call with the placeholder: limit $n, not 60"; else no "GitHub with the placeholder: limit '$n'"; fi
+if [ "$mode" = mock ]; then
   out=$(sh_agent 'curl -s -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/echo')
   has "the agent gets the placeholder back" "$out" "Bearer kcp_github"
   hasnt "the real value does not come back" "$out" "$real"
@@ -101,7 +102,8 @@ has "no agent token, no way through" "$(code "curl -sS -m 8 -x http://kryptcode:
 echo "== what is written down"
 dc cp kryptcode:/home/nonroot/.kryptcode/audit.jsonl "$work/audit" >/dev/null 2>&1
 logs=$(dc logs kryptcode 2>&1); audit=$(cat "$work/audit")
-has "the audit log has the call" "$audit" '"api.github.com"'
+is "calls to GitHub in the audit log, allowed" "$(jq -c 'select(.host=="api.github.com" and .decision=="allow" and .status==200)' "$work/audit" | grep -c .)" "$([ "$mode" = real ] && echo 2 || echo 3)"
+has "the audit log names the secret, not its value" "$audit" '"github"'
 hasnt "no real value in the audit log" "$audit" "$real"
 hasnt "no agent token in the audit log" "$audit" "$agent"
 hasnt "no real value in the output" "$logs" "$real"
