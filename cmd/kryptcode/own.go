@@ -130,7 +130,7 @@ func closeAll(dir, more string) error {
 		fmt.Fprintln(os.Stderr, "kryptcode:", bad)
 	}
 	if others := (ownFile{path: dir}).open(); others != "" { // it holds other files too
-		fmt.Fprintf(os.Stderr, "kryptcode: others on this PC (%s) can change the folder %s, and so swap KryptCode's files in it. It holds other files too, so its rights stay as they are. To let only yourself in, run in PowerShell: icacls \"%s\" /inheritance:r /grant:r \"${env:USERNAME}:(OI)(CI)F\"\n", others, dir, dir)
+		fmt.Fprintf(os.Stderr, "kryptcode: others on this PC (%s) can change the folder %s, and so swap KryptCode's files in it. It holds other files too, so its rights stay as they are. To let only yourself into the folder and the files KryptCode made, run in PowerShell: icacls \"%s\" /inheritance:r /grant:r \"${env:USERNAME}:(OI)(CI)F\"\n", others, dir, dir)
 	}
 	return nil
 }

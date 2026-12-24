@@ -88,7 +88,7 @@ If others can sign in to the PC, they may have read or changed what was in the f
 6. Replace the keys that were in files there.
 7. Start `kryptcode run` and your agents again.
 
-This command closes a folder and everything in it for all but you, also with 0.5.0 and earlier. In PowerShell, with your folder's path: `icacls C:\kryptcode /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F"`
+This command lets only you into the folder and the files KryptCode made, also with 0.5.0 and earlier. Files that have rights of their own keep them. In PowerShell, with your folder's path: `icacls C:\kryptcode /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F"`
 
 ## Requests are refused
 
