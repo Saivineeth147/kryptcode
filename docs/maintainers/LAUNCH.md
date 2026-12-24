@@ -21,7 +21,7 @@ What each one does once on:
 
 | Config | Runs on | Does |
 |---|---|---|
-| `ci.yml` | push to main, every PR | Already on since Dec 20 (in `.github/workflows`, actions pinned). Tests with the race detector on Linux, macOS and Windows (Go stable, and the go.mod minimum on Linux); format, vet, strict lint, staticcheck, dead code, govulncheck; 20-second fuzz of every target; cross-builds for 6 platforms |
+| `ci.yml` | push to `release/**`, or by hand | Already on (in `.github/workflows`, actions pinned). It does not start on `main` or on pull requests: start it by hand for a pull request (Actions, CI, Run workflow), after pushing its code to a branch here. Tests with the race detector on Linux, macOS and Windows (Go stable, and the go.mod minimum on Linux); format, vet, strict lint, staticcheck, dead code, govulncheck; 20-second fuzz of every target; cross-builds for 6 platforms |
 | `codeql.yml` | push, PR, weekly | GitHub CodeQL security and quality queries for Go; findings appear in the Security tab and on PRs |
 | `scorecard.yml` | push to main, weekly | OpenSSF Scorecard; publishes the score for the README badge and uploads findings to the Security tab |
 | `dco.yml` | every PR | Fails if any commit lacks a `Signed-off-by` matching its author (bots exempt) |
@@ -34,7 +34,7 @@ What each one does once on:
 ## 3. Repository settings (Settings tab)
 
 - [ ] **Visibility:** public.
-- [ ] **Branch protection on `main`** (or a ruleset): require a pull request with 1 approval and code-owner review; require status checks `test`, `checks`, `fuzz-smoke`, `build`, `CodeQL`, `DCO`, `Dependency review`; require branches up to date; require linear history; block force pushes and deletion; include administrators.
+- [ ] **Branch protection on `main`** (or a ruleset): require a pull request with 1 approval and code-owner review; require status checks `CodeQL`, `DCO`, `Dependency review`; require branches up to date; require linear history; block force pushes and deletion; include administrators.
 - [ ] **Merge buttons:** allow squash only; delete head branches after merge.
 - [ ] **Security:** private vulnerability reporting on; Dependabot alerts and security updates on; secret scanning and push protection on; CodeQL default setup off (the workflow covers it).
 - [ ] **Actions:** allow GitHub-owned and verified actions only; default workflow token read-only; do not let Actions approve PRs.

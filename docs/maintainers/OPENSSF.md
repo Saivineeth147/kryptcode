@@ -8,7 +8,7 @@ Where each check stands before launch. "At launch" items become true once `LAUNC
 |---|---|
 | Binary-Artifacts | Pass: no binaries in the repo |
 | Branch-Protection | At launch: rules in `LAUNCH.md` step 3 |
-| CI-Tests | At launch: `ci.yml` on every PR |
+| CI-Tests | Not met: `ci.yml` runs on release branches and by hand, not on every PR |
 | CII-Best-Practices | At launch: badge form, answers below |
 | Code-Review | At launch: 1 approval required |
 | Contributors | Grows with the project |

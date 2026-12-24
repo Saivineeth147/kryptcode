@@ -6,7 +6,7 @@ When the agent plugin needs a command that is new in this release, `main` moves 
 
 `plugins/kryptcode-directory` is the edition for plugin directories. It is not in our marketplace file. Raise its version with every change to that folder, or people who have it get no update. Its skills repeat the full plugin's lines, except those listed in `cmd/kryptcode/plugin_test.go`, and hold no links and no setup steps; `go test ./cmd/kryptcode` checks that.
 
-1. Make sure `main` is green and `make check` passes locally.
+1. Make sure `make check` passes locally, and that CI is green on the release branch (it starts when you push one, `release/vX.Y.Z`).
 2. Move the "Unreleased" items in `CHANGELOG.md` under the new version with today's date. Commit with sign-off.
 3. Tag and push:
    ```sh

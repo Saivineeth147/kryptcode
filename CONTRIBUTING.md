@@ -58,7 +58,7 @@ Commit messages: a short summary line (`area: what changed`), a blank line, then
 ## Pull requests
 
 - Fill in the template. Link the issue.
-- CI runs tests on Linux, macOS and Windows, lint, CodeQL, vulnerability checks and a DCO check. All must pass.
+- Run `make check` before you open one: CI does not start on pull requests. A maintainer runs the tests on Linux, macOS and Windows, lint and vulnerability checks before a release. All must pass.
 - One maintainer approval is required. Changes to the request pipeline, secret handling or OAuth need a maintainer from [CODEOWNERS](.github/CODEOWNERS).
 - We squash-merge; the pull request title becomes the commit summary.
 
