@@ -346,12 +346,14 @@ jobs:
 
   bundle:
     if: inputs.what == 'bundle'
-    name: bundle (${{ matrix.os }})
+    name: bundle (${{ matrix.os.os || matrix.os }} ${{ matrix.os.part }})
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(inputs.os) }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os.os || matrix.os }}
+    env:
+      PART: ${{ matrix.os.part }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
