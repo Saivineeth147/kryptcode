@@ -197,8 +197,9 @@ def connect(agent: Optional[str] = None, *, config: Optional[str] = None, binary
             if not (got and got[0].get("KRYPTCODE_AGENT") == agent):
                 raise
             gw = Gateway(got[0], got[1], from_environ=True)
-    if gw._unsets:
-        warnings.warn(unset_warning(gw._unsets), KryptCodeWarning, stacklevel=2)
+    still = [name for name in gw._unsets if os.environ.get(name)]  # an empty variable holds no secret and no proxy
+    if still:
+        warnings.warn(unset_warning(still), KryptCodeWarning, stacklevel=2)
     if check:
         gw.check()
     return gw

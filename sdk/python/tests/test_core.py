@@ -313,11 +313,13 @@ def test_env_ignores_case_on_windows(alpha):
 def test_env_for_child_process(alpha, lab, monkeypatch):
     monkeypatch.setenv("LAB_OPENAI_KEY", lab.openai_key)  # a real secret in the parent
     monkeypatch.setenv("npm_config_https_proxy", "http://bypass:1")
+    monkeypatch.setenv("npm_config_noproxy", "")  # npm sets it to nothing in every script it runs
     with pytest.warns(kryptcode.KryptCodeWarning) as rec:
         gw = kryptcode.connect("alpha", config=str(lab.config))  # `kryptcode env` sees the parent's environment
     msg = str(rec[0].message)
     assert "LAB_OPENAI_KEY" in msg and "npm_config_https_proxy" in msg.lower()  # Python on Windows sets names in upper case
     assert lab.openai_key not in msg  # names only, never values
+    assert "npm_config_noproxy" not in msg.lower()
     env = gw.env()
     assert "LAB_OPENAI_KEY" not in env
     assert "npm_config_https_proxy" not in {k.lower() for k in env}
