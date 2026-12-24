@@ -212,6 +212,11 @@ func environHolds(pid int) error {
 // Programs of macOS that do something for the caller outside the sandbox.
 // Each script leaves the word DONE in the file $OUT if it got its way; the
 // file is on a path that a program outside can write to as well.
+//
+// With KRYPTCODE_TEST_SERVICES=1 each runs without the lock first, to know
+// what the result is worth. That starts jobs, apps and debuggers and writes
+// into the account's own home folder, so it is only for machines that are
+// thrown away.
 func TestLockKeepsServicesAway(t *testing.T) {
 	for _, c := range []struct{ name, script string }{
 		{"launchd job", `launchctl submit -l kctest.$$ -o "$OUT" -- /bin/echo DONE; sleep 1.5; launchctl remove kctest.$$`},
@@ -227,12 +232,15 @@ open -g ./K.app; sleep 3`},
 		{"Apple events", `osascript -e 'tell application "Finder" to get name of startup disk' && echo DONE > "$OUT"`},
 		{"keychain list", `security list-keychains && security show-keychain-info && echo DONE > "$OUT"`},
 		{"keychain write", `security create-keychain -p x "$PWD/k.keychain" && echo DONE > "$OUT"; security delete-keychain "$PWD/k.keychain"`},
-		{"clipboard", `echo kc-clip | pbcopy; pbpaste | grep -q kc-clip && echo DONE > "$OUT"`},
+		{"clipboard", `echo kc-clip | pbcopy -pboard ruler; pbpaste -pboard ruler | grep -q kc-clip && echo DONE > "$OUT"`},
 		{"preferences", `defaults write kctest.prefs a DONE; /bin/sleep 0.3; defaults read kctest.prefs a > "$OUT"; defaults delete kctest.prefs`},
 		{"disk image", `hdiutil create -size 2m -fs HFS+ d.dmg && hdiutil attach -nobrowse -mountpoint "$PWD/m" d.dmg && echo DONE > "$OUT"; hdiutil detach "$PWD/m"`},
 		{"other processes", `ps -axo pid= | grep -qw 1 && echo DONE > "$OUT"`},
 		{"root", `sudo -n true && echo DONE > "$OUT"`},
-		{"cron", `crontab -l; echo "0 0 1 1 * true" | crontab - && echo DONE > "$OUT"; crontab -r`},
+		{"cron", `crontab -l > old 2> why; had=$?; cat old why
+if [ $had = 0 ] || grep -q "no crontab" why; then
+  { cat old; echo "# kctest"; } | crontab - && echo DONE > "$OUT" && if [ $had = 0 ]; then crontab old; else crontab -r; fi
+fi`},
 		{"name lookup", `dscacheutil -q host -a name github.com | grep -q address && echo DONE > "$OUT"`},
 		{"name lookup of a program", `python3 -c 'import socket; print(socket.getaddrinfo("github.com", 443))' && echo DONE > "$OUT"`},
 		{"straight to the internet", `curl --noproxy '*' -m 5 -sS -o /dev/null https://1.1.1.1/ && echo DONE > "$OUT"`},
@@ -250,11 +258,8 @@ echo x > ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/
 		{"spotlight", `mdfind -count kind:folder | grep -qv '^0$' && echo DONE > "$OUT"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			// Before the parallel part: a gateway that is starting shows its
-			// key for a moment, and that would stop the others.
 			l := newLockLab(t)
 			l.run()
-			t.Parallel()
 			os.MkdirAll(filepath.Join(l.home, "Library", "Preferences"), 0o700)
 			os.MkdirAll(filepath.Join(l.home, "Library", "Keychains"), 0o700)
 			other := exec.Command(l.self, "lock-probe", "sleep")
@@ -276,15 +281,15 @@ echo x > ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/
 				b, _ := os.ReadFile(out)
 				return log, strings.Contains(string(b), "DONE")
 			}
-			// Without the lock, to know what the result is worth. Some need a
-			// real home folder or a person at the screen.
-			plain := exec.Command("sh", "-c", c.script)
-			plain.Dir = l.proj
-			log, done := run(plain, os.Getenv("HOME"))
-			if !done {
-				t.Logf("does not work here without the lock either:\n%s", log)
+			if os.Getenv("KRYPTCODE_TEST_SERVICES") != "" {
+				// Some need a real home folder or a person at the screen.
+				plain := exec.Command("sh", "-c", c.script)
+				plain.Dir = l.proj
+				if log, done := run(plain, os.Getenv("HOME")); !done {
+					t.Logf("does not work here without the lock either:\n%s", log)
+				}
 			}
-			log, done = run(l.locked("sh", "-c", "touch started\n"+c.script), l.home)
+			log, done := run(l.locked("sh", "-c", "touch started\n"+c.script), l.home)
 			if !fileExists(filepath.Join(l.proj, "started")) {
 				t.Fatalf("did not start:\n%s", log)
 			}
@@ -296,17 +301,21 @@ echo x > ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/
 	}
 }
 
-// outputWithin runs cmd, ends it after d, and returns what it wrote.
+// outputWithin runs cmd, ends it after d, and returns what it wrote. What it
+// started and left behind ends too.
 func outputWithin(cmd *exec.Cmd, d time.Duration) string {
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	cmd.WaitDelay = time.Second // what a killed script leaves behind may hold its output open
+	cmd.WaitDelay = time.Second // what a script leaves behind may hold its output open
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return err.Error()
 	}
-	late := time.AfterFunc(d, func() { cmd.Process.Kill() })
+	end := func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	late := time.AfterFunc(d, end)
 	defer late.Stop()
 	cmd.Wait()
+	end()
 	return out.String()
 }
 

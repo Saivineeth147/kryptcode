@@ -72,7 +72,7 @@ Each secret has a real value, which stays in KryptCode, and a placeholder, which
 | `from_file` | none | Read the value from this file. |
 | `from_keychain` | none | Read the value from the macOS keychain: `{service: NAME, account: NAME}`. See [below](#keys-from-the-macos-keychain). |
 | `value` | none | The value, written in the config. Works, but gives a warning; prefer any of the others. |
-| `hosts` | required | [Host patterns](#host-patterns) the value may be sent to. `*` is not allowed. |
+| `hosts` | required | [Host patterns](#host-patterns) the value may be sent to. `*` and names that anyone can register, such as `*.com`, are not allowed. |
 | `agents` | every agent | Agents that may use the secret. |
 | `export_as` | none | Environment variable names that get the placeholder in `kryptcode env` and `kryptcode exec`. Two secrets or connections cannot export the same name. |
 | `in` | `[header]` | Parts of the request where the swap may happen: `header`, `query`, `path`, `body`. |
@@ -181,9 +181,11 @@ Method rules only see HTTP methods. APIs that do everything through one endpoint
 |---|---|
 | `example.com` | That host only. |
 | `*.example.com` | Any subdomain, such as `api.example.com` or `a.b.example.com`. Not `example.com` itself. |
-| `*` | Any host. Not allowed in `secrets[].hosts` or `oauth[].resource_hosts`. |
+| `*` | Any host. |
 | `192.0.2.10`, `::1` | That IP address. |
 | any of the above with `:port` | Only that port, such as `example.com:8443` or `[::1]:8443`. Without a port, any port matches. |
+
+In `secrets[].hosts` and `oauth[].resource_hosts`, `*` is refused, and so is a wildcard over names that anyone can register, such as `*.com` or `*.co.uk` (names for private networks, such as `*.internal`, are fine). A wildcard over a service where anyone can get a server, such as `*.vercel.app` or `*.amazonaws.com`, gives a warning: name your own hosts. KryptCode knows them from the [Public Suffix List](https://publicsuffix.org) of December 2026.
 
 Host names are compared in lower case, without a trailing dot. `*` is only allowed alone or as a leading `*.`. Write non-ASCII names in punycode.
 

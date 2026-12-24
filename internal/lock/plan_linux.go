@@ -93,9 +93,16 @@ func makePlan(o *Options, cwd, scratch string) (*plan, error) {
 	p.Drives = windowsDrives(mounts)
 	for _, d := range p.Drives {
 		for _, w := range []string{realCwd, home} {
-			if within(w, d) && !slices.Contains(p.Work, w) {
-				p.Work = append(p.Work, w)
+			if !within(w, d) || slices.Contains(p.Work, w) {
+				continue
 			}
+			if ofWindows(w, d) {
+				return nil, fmt.Errorf("%s holds programs and settings that Windows runs by itself later, outside the lock, and the agent could change them there. %s", w, map[bool]string{
+					true:  "Give WSL a home folder of its own, or work without --lock",
+					false: "Start the agent in your project's folder",
+				}[w == home])
+			}
+			p.Work = append(p.Work, w)
 		}
 		// A KryptCode of the same person on the Windows side.
 		own, _ := filepath.Glob(filepath.Join(d, "Users", "*", ".kryptcode"))
@@ -268,8 +275,8 @@ func (p *plan) readOnly(home, cwd string) {
 		if err != nil || p.gone(realPath) || slices.Contains(p.ReadOnly, realPath) {
 			continue
 		}
-		if within(cwd, realPath) || cwd != home && within(realPath, cwd) {
-			continue // it is what the agent was started to work on
+		if workedOn(cwd, f, realPath) {
+			continue
 		}
 		p.ReadOnly = append(p.ReadOnly, realPath)
 		p.pinAbove(realPath)
@@ -292,6 +299,37 @@ func windowsDrives(mountinfo []byte) []string {
 		}
 	}
 	return out
+}
+
+// ofWindows reports whether dir, on a drive of Windows, is or holds a place
+// from which Windows starts programs by itself, or that Windows' own programs
+// and the settings of its users lie in. Windows has several spellings for a
+// name, so this compares the folders themselves.
+func ofWindows(dir, drive string) bool {
+	// one tells whether path is a folder that fits one of the patterns.
+	one := func(path string, patterns ...string) bool {
+		st, err := os.Stat(path) //nolint:gosec // only looks
+		return err != nil || slices.ContainsFunc(patterns, func(p string) bool {
+			found, _ := filepath.Glob(filepath.Join(drive, p))
+			return slices.ContainsFunc(found, func(f string) bool {
+				other, err := os.Stat(f)
+				return err == nil && os.SameFile(st, other)
+			})
+		})
+	}
+	if one(dir, ".", "Users", "Users/*", "Users/*/Documents", "Users/*/OneDrive*", "Users/*/OneDrive*/Documents") {
+		return true
+	}
+	for d := dir; d != drive && d != "/"; d = filepath.Dir(d) {
+		switch {
+		case one(d, "Windows", "Program Files*", "ProgramData", "Users/*/Documents/*PowerShell", "Users/*/OneDrive*/Documents/*PowerShell"):
+			return true
+		case one(d, "Users/*/AppData"):
+			temp := filepath.Join(d, "Local", "Temp")
+			return dir == temp || !within(dir, temp)
+		}
+	}
+	return false
 }
 
 // otherPaths returns the other places where dir can be reached because its

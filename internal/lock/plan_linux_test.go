@@ -215,3 +215,44 @@ func TestResolve(t *testing.T) {
 		t.Error("a loop was accepted")
 	}
 }
+
+func TestOfWindows(t *testing.T) {
+	drive, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]bool{
+		".": true, "Users": true, "Users/Zoë": true, "Users/Zoë/Documents": true, "Users/Zoë/OneDrive - Work": true, "Users/Zoë/OneDrive - Work/Documents": true,
+		"Users/Zoë/AppData": true, "Users/Zoë/AppData/Roaming/npm": true, "Users/Zoë/AppData/Local/Temp": true, "Users/Zoë/AppData/Local/Temp/proj": false,
+		"Users/Zoë/Documents/WindowsPowerShell": true, "Users/Zoë/Documents/PowerShell/Modules": true, "Windows/System32": true, "Program Files (x86)/x": true, "ProgramData/x": true,
+		"Users/Zoë/Documents/proj": false, "Users/Zoë/proj": false, "Users/Zoë/source/repos": false, "src": false, "src/Windows": false, "src/Users/x": false,
+	} {
+		if err := os.MkdirAll(filepath.Join(drive, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got := ofWindows(filepath.Join(drive, dir), drive); got != want {
+			t.Errorf("%s: %v", dir, got)
+		}
+	}
+}
+
+func TestWorkedOn(t *testing.T) {
+	for _, c := range []struct {
+		cwd, usual, realPath string
+		want                 bool
+	}{
+		{"/home/a/proj", "/home/a/.bashrc", "/home/a/.bashrc", false},
+		{"/home/a", "/home/a/.bashrc", "/home/a/.bashrc", false},
+		{"/home/a", "/home/a/.bashrc", "/home/a/dotfiles/bashrc", false},
+		{"/home", "/home/a/.bashrc", "/home/a/.bashrc", false},
+		{"/", "/home/a/.bashrc", "/home/a/.bashrc", false},
+		{"/home/a/.config", "/home/a/.config/fish", "/home/a/.config/fish", false},
+		{"/home/a/.config/fish", "/home/a/.config/fish", "/home/a/.config/fish", true},
+		{"/home/a/.config/fish/functions", "/home/a/.config/fish", "/home/a/.config/fish", true},
+		{"/home/a/dotfiles", "/home/a/.bashrc", "/home/a/dotfiles/bashrc", true},
+	} {
+		if got := workedOn(c.cwd, c.usual, c.realPath); got != c.want {
+			t.Errorf("%v: %v", c, got)
+		}
+	}
+}

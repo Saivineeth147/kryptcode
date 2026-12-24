@@ -24,6 +24,15 @@ var startupFiles = []string{
 	".config/fish", ".config/autostart", ".config/systemd", ".config/environment.d", ".gitconfig", ".config/git", ".ssh",
 }
 
+// workedOn says whether the agent was started to work on a file that is
+// otherwise read-only: in that folder itself, or in one that keeps the file
+// for a symbolic link at its usual place, such as a repository of dotfiles.
+// A folder further up, such as ~/.config, the home folder or / is no such
+// choice. All paths are clean, realPath and cwd without symbolic links.
+func workedOn(cwd, usual, realPath string) bool {
+	return within(cwd, realPath) || within(realPath, cwd) && !within(usual, cwd)
+}
+
 // hideOwn hides KryptCode's own folders and makes sure that nothing private
 // is left outside them. gone reports whether a path is out of the agent's
 // sight already; hide hides a folder, except for the files given.

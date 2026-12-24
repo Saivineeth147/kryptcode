@@ -45,6 +45,7 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 | `the gateway at ... did not answer`, `is an older version that cannot check` (macOS) | Before a start with `--lock`, `exec` asks the gateway whether another program shows a key. | Start `kryptcode run` first. After an update, or a change of the config, restart it. |
 | The agent cannot reach a local database or server, or cannot listen on a port (macOS) | The lock keeps `localhost` from it. | `--lock-allow-port PORT` for each port it needs. |
 | `sandbox_apply: Operation not permitted` (macOS) | The agent's own sandbox cannot run inside the lock. | Switch that sandbox off for this session. The lock still holds the agent. |
+| `holds programs and settings that Windows runs by itself later` (WSL2) | The start folder, or WSL's home folder, is a whole Windows drive, a Windows user folder or the like. | Start the agent in your project's folder. |
 | `Read-only file system` or `Operation not permitted` for `.bashrc`, `.gitconfig` or similar | The lock protects files that run by themselves later. | Make that change yourself, outside. |
 | A program is not found, or a file in `/tmp` is missing | On Linux, the lock replaces `/tmp` and `/run`. | Install the program in your home folder, and keep files for the agent in the project. |
 

@@ -17,12 +17,13 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - Windows: a real key in a variable whose name differs only in upper and lower case from one that KryptCode sets (`openai_api_key` next to the placeholder in `OPENAI_API_KEY`) reached the agent in its place. `env`, `exec` and the client libraries now compare names as Windows does. Keys that KryptCode itself manages were found by their value before too, except by the Python library, which passed them on to child processes when the name was not in upper case.
 - Python library, with Google ADK before 2.8.0: `gemini` did not use KryptCode. Those versions drop the client they are given and make their own, which takes a real key from the environment if there is one. They are now refused.
 - The strict example `hardened.yaml` let an agent `git push` to any repository on github.com, with whatever credentials it found. Now it can only clone and fetch there.
+- `kryptcode exec --lock` left files such as `.bashrc` and `.gitconfig`, which run by themselves later, open to an agent that was started in a folder above them (`/`, `/home`, `~/.config`). They are read-only there too now.
 - The container example let the agent reach services on the Docker host. Take the new `examples/docker/compose.yaml`, or add the `driver_opts` lines of its `agents` network to yours.
 
 ### Changed
 
 - `kryptcode init` makes a new CA when the old one has expired or one of its two files is missing. `run` does not start with such a CA, and warns 30 days before it ends.
-- `kryptcode exec --lock` in WSL2: the drives of Windows are read-only for the agent, except for the folder it starts in, and `.kryptcode` folders on them are hidden.
+- `kryptcode exec --lock` in WSL2: the drives of Windows are read-only for the agent, except for the folder it starts in, and `.kryptcode` folders on them are hidden. A start in a folder from which Windows runs programs by itself, such as a whole drive or your Windows user folder, is refused.
 - `kryptcode exec` refuses `opencode --server`, `opencode attach`, `claude --bg`, `claude agents`, `claude attach`, `claude respawn`, `claude --tmux` and `claude --desktop`, which work with the keys of another process.
 - Signing in to an MCP server needs an authorization server that says it supports PKCE with S256, as the MCP rules demand. One that says nothing was accepted before.
 - Windows: `init` makes nothing new on a FAT32 or exFAT drive, which keeps no file rights. A set-up that is already there goes on working, with a warning.

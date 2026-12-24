@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -235,6 +236,38 @@ true`, "sh", l.self)
 	}
 	if after, _ := os.ReadFile(filepath.Join(deep, "kryptcode.yaml")); !bytes.Equal(after, before) {
 		t.Error("the config changed")
+	}
+}
+
+// Files that run by themselves later stay read-only when the agent starts in
+// a folder above them too.
+func TestLockProtectsStartupFilesFromAbove(t *testing.T) {
+	l := newLockLab(t)
+	l.write("u/.bashrc", "# mine\n")
+	l.write("u/.config/fish/config.fish", "# mine\n")
+	l.write("u/dotfiles/zshrc", "# mine\n")
+	l.write("u/.kryptcode/x", "") // the folder has to be there
+	if err := os.Symlink("dotfiles/zshrc", filepath.Join(l.home, "u", ".zshrc")); err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(l.home, "u")
+	for dir, want := range map[string]string{
+		l.home:                                 "",
+		home:                                   "",
+		filepath.Join(home, ".config"):         "",
+		filepath.Join(home, ".config", "fish"): "fish",
+		filepath.Join(home, "dotfiles"):        "zshrc",
+	} {
+		cmd := l.cli("exec", "--config", filepath.Join(l.dir, "kryptcode.yaml"), "--agent", "codex", "--lock", "--", "sh", "-c",
+			`echo x >> ~/.bashrc && echo bashrc; echo x >> ~/.config/fish/config.fish && echo fish; echo x >> ~/dotfiles/zshrc && echo zshrc; true`)
+		cmd.Dir = dir
+		cmd.Env = append(slices.DeleteFunc(cmd.Env, func(kv string) bool { return strings.HasPrefix(kv, "HOME=") }), "HOME="+home)
+		var log bytes.Buffer
+		cmd.Stderr = &log
+		out, err := cmd.Output()
+		if err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("in %s: wrote %q, want %q (%v)\n%s", dir, out, want, err, log.String())
+		}
 	}
 }
 

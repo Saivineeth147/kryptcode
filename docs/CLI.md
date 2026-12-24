@@ -248,8 +248,8 @@ What works differently inside:
 - Unix datagram sockets do not work (`EPROTONOSUPPORT`). Few programs use them, mostly to write to the system log. Stream and seqpacket sockets do.
 - `connect` is made by the lock's own process 1. A program inside that asks a Unix socket who is at the other end (`SO_PEERCRED`) gets the right user, but process number 1. If a program limits its own connections with Landlock, that limit does not hold in the lock.
 - Something that answers system calls itself (a seccomp listener), such as a second lock, cannot run inside, and the lock cannot start inside such a program.
-- In WSL2, the drives of Windows (`/mnt/c`) are read-only, except for the folder you start the agent in, and `.kryptcode` folders of Windows users on them look empty. Windows programs, such as `code` or `powershell.exe`, do not start.
-- These files are read-only if they exist: the `kryptcode` program, and files that run by themselves later (`.bashrc`, `.profile`, `.zshrc` and their relatives, `.gitconfig`, and `.ssh`, `fish`, `git`, `systemd`, `autostart` and `environment.d` settings).
+- In WSL2, the drives of Windows (`/mnt/c`) are read-only, except for the folder you start the agent in. It has to be a project's folder: a whole drive, a Windows user folder, its `Documents` or `AppData`, `Program Files` and the like are refused, because Windows starts programs from there by itself. The same goes for a WSL home folder that is your Windows user folder. The `.kryptcode` folders of Windows users look empty. Windows programs, such as `code` or `powershell.exe`, do not start.
+- These files are read-only if they exist: the `kryptcode` program, and files that run by themselves later (`.bashrc`, `.profile`, `.zshrc` and their relatives, `.gitconfig`, and `.ssh`, `fish`, `git`, `systemd`, `autostart` and `environment.d` settings). To let an agent work on one of them, start it in that folder itself, or in the repository that your dotfiles link to.
 - The agent's own sandbox keeps working inside: checked with bubblewrap, as Claude Code's uses it, and with Codex.
 
 #### On macOS

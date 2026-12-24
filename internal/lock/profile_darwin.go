@@ -157,12 +157,13 @@ func (p *profile) protect(home, cwd string) {
 	for _, f := range slices.Concat(startupFiles, startupHome) {
 		paths = append(paths, filepath.Join(home, f))
 	}
-	for _, f := range paths {
+	for _, usual := range paths {
+		f := usual
 		if r, err := realName(f); err == nil {
 			f = r
 		}
-		if p.gone(f) || within(cwd, f) || cwd != home && within(f, cwd) || slices.Contains(p.readOnly, f) {
-			continue // hidden, or what the agent was started to work on
+		if p.gone(f) || workedOn(cwd, usual, f) || slices.Contains(p.readOnly, f) {
+			continue
 		}
 		p.readOnly = append(p.readOnly, f)
 		p.pinAbove(f)
