@@ -74,10 +74,24 @@ KryptCode's folder holds the key of its CA, agent tokens and sign-ins. Others wh
 |---|---|---|
 | `... is readable by other users (mode ...)` (macOS, Linux) | Other accounts can read a key file. | Run the `chmod` command that it prints. |
 | `... is open to other users of this PC (...)` (Windows) | A new folder outside your user folder, such as `C:\keys`, lets every account of the PC in. | Run the `icacls` command that it prints, or keep the file in your user folder. |
-| `others on this PC (...) could open KryptCode's files in ... Now only you can.` (Windows) | An older version, or you, made the folder outside your user folder. KryptCode 0.5.1 took the rights of the others away. | If others use this PC: delete `ca.pem` and `ca-key.pem` there, run `kryptcode init`, and replace the keys that were in that folder. |
+| `others on this PC (...) could open KryptCode's files in ... Now only you can.` (Windows) | An older version, or you, made the folder outside your user folder. KryptCode 0.5.1 took the rights of the others away. | If others can sign in to this PC, see [below](#others-could-open-the-folder). |
 | `others on this PC (...) can change the folder ...` (Windows) | The config is in a folder with other files, whose rights KryptCode leaves alone. | Give KryptCode a folder of its own, best in your user folder. |
 | `... can be opened by others on this PC (...), and its rights cannot be changed from this account` (Windows) | The folder belongs to another account. | Use a new folder in your user folder. |
 | `... is on a drive that keeps no file rights`, or `is on a network share` (Windows) | FAT32 and exFAT drives have no file rights, and on a share the server decides. `init` makes nothing new on a FAT32 or exFAT drive; a set-up that is already there goes on working. | Move KryptCode's folder to an NTFS drive of this PC. |
+
+### Others could open the folder
+
+If others can sign in to the PC, they may have read or changed what was in the folder. Then:
+
+1. Stop `kryptcode run`.
+2. Delete `ca.pem`, `ca-key.pem` and the `agents` folder there, and run `kryptcode init` for a new CA and new agent tokens. If the config names token files of your own, make new ones.
+3. If you added the old CA to Windows' trusted certificates, remove it there: see [Undo any trust you added](/docs/uninstall#uninstall).
+4. Check the config for changes that you did not make.
+5. For each sign-in, run `kryptcode logout NAME`, then `kryptcode login NAME`. If `logout` says that the provider cannot revoke it, remove the app's access in the provider's settings.
+6. Replace the keys that were in files there.
+7. Start `kryptcode run` and your agents again.
+
+With 0.5.0 or earlier, this command closes such a folder. In PowerShell, with your folder's path: `icacls C:\kryptcode /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F"`
 
 ## Requests are refused
 

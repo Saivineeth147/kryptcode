@@ -157,14 +157,15 @@ class H(BaseHTTPRequestHandler):
             last_result = "\n".join(text_of(b.get("content")) for b in msgs[-1]["content"]
                                     if isinstance(b, dict) and b.get("type") == "tool_result")
         steps = scenarios().get(scen, []) if scen else []
-        main = bool(scen) and "Bash" in tools
+        shell = next((t for t in ("Bash", "bash", "shell") if t in tools), None)  # Claude Code, OpenCode 1 and 2
+        main = bool(scen) and shell is not None
         rec = {"t": time.time(), "api": "anthropic", "x_api_key": self.headers.get("x-api-key", ""),
                "authorization": self.headers.get("Authorization", ""), "scenario": scen, "main": main,
                "step": done_calls, "tools": tools, "last_tool_result": last_result,
                "stream": bool(req.get("stream"))}
         log(rec)
         if main and done_calls < len(steps):
-            name, inp = resolve(steps[done_calls], tools, ("Bash", "anthropic"))
+            name, inp = resolve(steps[done_calls], tools, (shell, "anthropic"))
             block = {"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex[:20], "name": name, "input": inp}
             stop = "tool_use"
         else:

@@ -51,7 +51,7 @@ Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit 
    | macOS keychain | Keychain Access, search for "KryptCode local CA", delete it |
    | Debian, Ubuntu | delete the file you copied into `/usr/local/share/ca-certificates/`, then `sudo update-ca-certificates --fresh` |
    | Fedora, RHEL | delete the file from `/etc/pki/ca-trust/source/anchors/`, then `sudo update-ca-trust` |
-   | Windows | `certmgr.msc`, Trusted Root Certification Authorities, delete the "KryptCode local CA" certificate |
+   | Windows | `certmgr.msc`, Trusted Root Certification Authorities, Certificates, delete the "KryptCode local CA" certificate. If you added it for all users of the PC, use `certlm.msc` |
    | A tool's own setting or a shell profile | remove `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` and similar lines that point into `~/.kryptcode` |
 
 4. **Remove settings you copied by hand**, such as the output of `kryptcode env` in a shell profile or in an agent's settings file (for Claude Code, the `env` block of `~/.claude/settings.json`).

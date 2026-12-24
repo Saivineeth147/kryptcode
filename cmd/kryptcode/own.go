@@ -109,7 +109,7 @@ func closeOwn(dir, more string, all bool) (left []ownFile) {
 		}
 	}
 	if len(who) > 0 {
-		fmt.Fprintf(os.Stderr, "kryptcode: others on this PC (%s) could open KryptCode's files in %s. Now only you can. If you share this PC, delete ca.pem and ca-key.pem there, run kryptcode init, and replace the keys that were in this folder.\n",
+		fmt.Fprintf(os.Stderr, "kryptcode: others on this PC (%s) could open KryptCode's files in %s. Now only you can. If you share this PC, stop kryptcode run, delete ca.pem, ca-key.pem and the agents folder there, run kryptcode init, sign in again to each provider, check the config, and replace the keys that were in this folder. Details: https://kryptcode.com/docs/troubleshooting#file-rights\n",
 			strings.Join(who, ", "), dir)
 	}
 	return left
