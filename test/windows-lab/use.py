@@ -275,6 +275,30 @@ for t in ("~/keys/lab.key", "~\\keys\\lab.key"):
     s = Setup("tilde" + str(len(glob.glob(str(ROOT / "tilde*")))), key="from_file: " + t)
     check(f"key file named {t}", s.run(env(USERPROFILE=str(prof))) and "kcp_lab end" in s.get("/x"), s.out()); s.stop()
 
+# --- do programs trust the CA when its folder has other letters in its name? (real hosts, no keys)
+git = r"C:\Program Files\Git"
+clients = {
+    "Windows curl": [r"C:\Windows\System32\curl.exe", "-sS", "-o", "NUL", "-w", "%{http_code}", "https://registry.npmjs.org/-/ping"],
+    "Git Bash curl": [git + r"\bin\bash.exe", "-c", "curl -sS -o /dev/null -w '%{http_code}' https://registry.npmjs.org/-/ping"],
+    "node": ["node", "-e", "fetch('https://registry.npmjs.org/-/ping').then(r => console.log(r.status), e => console.log(e.cause || e))"],
+    "Python urllib": [sys.executable, "-c", "import urllib.request; print(urllib.request.urlopen('https://registry.npmjs.org/-/ping').status)"],
+    "Python requests": [sys.executable, "-c", "import requests; print(requests.get('https://registry.npmjs.org/-/ping').status_code)"],
+    "git": ["git", "ls-remote", "https://github.com/Saivineeth147/kryptcode", "refs/tags/v0.5.0"],
+    "npm": ["npm", "view", "is-odd@3.0.1", "version"],
+}
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "requests"])
+for folder in ("plain", "Zoë Müller", "日本"):
+    d = pathlib.Path(tempfile.mkdtemp(prefix="trust")) / folder
+    cfg = d / "kryptcode.yaml"; pt = port()
+    kc("init", "--config", str(cfg))
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace("8787", str(pt)), encoding="utf-8")
+    g = subprocess.Popen([K, "run", "--config", str(cfg)], env=env(GITHUB_TOKEN="made-up-value-0123456789"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2)
+    for name, cmd in clients.items():
+        p = kc("exec", "--config", str(cfg), "--agent", "codex", "--", *cmd, t=60)
+        check(f"{name} trusts the CA in {folder}", any(x in p.stdout for x in ("200", "refs/tags/v0.5.0", "3.0.1")), p.stdout + p.stderr)
+    g.kill()
+
 # --- Ctrl-C in a real console window
 from winpty import PtyProcess
 
