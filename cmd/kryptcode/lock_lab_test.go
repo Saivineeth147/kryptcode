@@ -253,7 +253,7 @@ func (l *lockLab) runWith(secret string) {
 		l.gateway.Wait()
 	})
 	for range 100 {
-		if out, _ := l.cli("doctor", "--config", cfg, "--agent", "codex").CombinedOutput(); strings.Contains(string(out), "gateway") && !strings.Contains(string(out), "FAIL  gateway") {
+		if out, _ := l.cli("doctor", "--config", cfg, "--agent", "codex").CombinedOutput(); strings.Contains(string(out), "[ok  ] gateway") {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
