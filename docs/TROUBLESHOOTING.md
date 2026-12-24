@@ -29,7 +29,7 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 
 | What you see | Why | Fix |
 |---|---|---|
-| `kryptcode exec` refuses `claude --bg`, `claude agents`, `codex --remote`, `opencode attach`, `opencode --server` or `grok --leader` | The session would run in a background process that may have been started without KryptCode. | The page of that agent in [agents/](agents/) names the way that works. |
+| `kryptcode exec` refuses `claude --bg`, `claude agents`, `claude --tmux`, `codex --remote`, `opencode attach`, `opencode --server` or `grok --leader` | The session would run in another process, which may have been started without KryptCode. | The page of that agent in [agents/](agents/) names the way that works. |
 | `is a batch file, and Windows cannot pass it ...` or `cannot safely pass it ...` | The agent is started by a batch file that npm did not write, and Windows would change the text or run a part of it. | Give the text to the agent on its standard input or in a file, or name the program itself, for example its `.exe`, after `--`. |
 
 ## The lock

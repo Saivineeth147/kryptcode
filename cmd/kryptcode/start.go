@@ -208,7 +208,7 @@ func (h hazard) looksLikeStart(words []word) bool {
 		return false
 	}
 	return len(words) == 1 || words[1].quoted || strings.HasPrefix(words[1].text, "-") ||
-		slices.Contains([]string{"agent", "agents", "app-server", "exec", "fork", "resume", "review"}, words[1].text)
+		slices.Contains([]string{"agent", "agents", "app-server", "attach", "exec", "fork", "respawn", "resume", "review"}, words[1].text)
 }
 
 // commandLine returns the command line that a shell, or a program that uses
@@ -440,6 +440,9 @@ func codexSafe(args []string) bool {
 
 func codexRemote(args []string) string {
 	sub, next := codexCommand(options(args))
+	if at := slices.Index(args, "app-server"); sub == "" && at >= 0 && at+1 < len(args) {
+		sub, next = args[at], args[at+1] // after an option that codexCommand does not know
+	}
 	if hasOption(args, "--remote") || sub == "app-server" && next == "proxy" {
 		return "Codex with --remote or app-server proxy works on the server it connects to, with that server's keys, so exec cannot protect it. " +
 			"Start the server through KryptCode (kryptcode exec --agent NAME -- codex app-server ...) and connect to it without kryptcode exec"
@@ -451,11 +454,35 @@ func codexRemote(args []string) string {
 // serves all sessions of the user and may have been started without KryptCode.
 // No option keeps such a session in the environment exec gives it.
 func claudeBackground(args []string) string {
-	if hasOption(args, "--bg") || hasOption(args, "--background") || len(args) > 0 && args[0] == "agents" {
-		return "background sessions of Claude Code (--bg, claude agents) run in a process that all sessions share and that may have been started without KryptCode, so exec cannot protect them. " +
-			"Leave --bg out, or put the lines of kryptcode env in the env block of ~/.claude/settings.json: https://kryptcode.com/docs/agents/claude-code"
+	const instead = ", or put the lines of kryptcode env in the env block of ~/.claude/settings.json: https://kryptcode.com/docs/agents/claude-code"
+	first := ""
+	if len(args) > 0 {
+		first = args[0]
+	}
+	switch {
+	case hasOption(args, "--bg"), hasOption(args, "--background"), first == "attach", first == "respawn", claudeAgents(args):
+		return "background sessions of Claude Code (--bg, claude agents, attach, respawn) run in a process that all sessions share and that may have been started without KryptCode, so exec cannot protect them. " +
+			"Start an ordinary session" + instead
+	case hasOption(args, "--tmux"):
+		return "with --tmux, Claude Code runs in the environment of the tmux server, which may have been started without KryptCode, so exec cannot protect it. Leave --tmux out, and start claude in a tmux window yourself" + instead
+	case hasOption(args, "--desktop"):
+		return "with --desktop, the session runs in the Claude Desktop app, where exec cannot protect it. Leave --desktop out" + instead
 	}
 	return ""
+}
+
+// claudeAgents finds the command "agents", which Claude Code takes after
+// options and even after a --. With --print it is a prompt.
+func claudeAgents(args []string) bool {
+	if hasOption(args, "--print") || hasOption(args, "-p") {
+		return false
+	}
+	for i, a := range args {
+		if a == "agents" && (i == 0 || !slices.Contains([]string{"-n", "--name", "--agent"}, args[i-1])) {
+			return true
+		}
+	}
+	return false
 }
 
 func openCodeSafe(args []string) bool {
@@ -464,11 +491,18 @@ func openCodeSafe(args []string) bool {
 }
 
 func openCodeRemote(args []string) string {
-	if hasOption(args, "--server") || hasOption(args, "--attach") || len(args) > 0 && args[0] == "attach" {
+	if hasOption(args, "--server") || hasOption(args, "--attach") || openCodeAttach(options(args)) {
 		return "OpenCode with --server, --attach or attach works on the server it connects to, with that server's keys, so exec cannot protect it. " +
 			"Leave it out, or start the server through KryptCode (kryptcode exec --agent opencode -- opencode serve) and connect to it without kryptcode exec"
 	}
 	return ""
+}
+
+// openCodeAttach finds the command "attach", which may come after options. In
+// the message for "run" it is a word like any other.
+func openCodeAttach(args []string) bool {
+	at := slices.Index(args, "attach")
+	return at >= 0 && !slices.Contains(args[:at], "run")
 }
 
 // museSafe wants a choice that Muse knows: anything else could be another name
