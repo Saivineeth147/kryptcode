@@ -335,6 +335,9 @@ jobs:
           bash test/agents/kc-setup.sh
       - name: Check the plugins
         run: bash test/agents/run-plugins.sh ${{ inputs.args }}
+      - name: What the interface showed (made-up keys only)
+        if: failure()
+        run: cd "$RUN/plug" && for f in *.tui; do echo "=== $f"; tr -d '\033' < "$f" | cut -c1-400 | tail -40; done
       - name: Results
         if: always()
         run: |
