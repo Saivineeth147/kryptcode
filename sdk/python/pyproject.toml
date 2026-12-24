@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kryptcode"
-version = "0.4.1"
+version = "0.5.0"
 description = "Python client for KryptCode, the secrets and permissions gateway for AI agents"
 readme = "README.md"
 license = "Apache-2.0"

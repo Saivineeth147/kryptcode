@@ -3,7 +3,7 @@
 Every package below comes from a published release, so do this after the release is public. One command writes all the files into `dist/packages` and checks the archives against `checksums.txt`:
 
 ```sh
-node scripts/packages.mjs v0.4.1
+node scripts/packages.mjs v0.5.0
 ```
 
 Run it in a checkout of that tag's version, on Linux or macOS with Node, `curl`, `tar` and `unzip`. It publishes nothing. Add a command to the install page only after you have installed with it once.
@@ -25,7 +25,7 @@ This repository is its own tap: `Formula/kryptcode.rb` on `main` is all Homebrew
 With each release, after it is published:
 
 ```sh
-node scripts/packages.mjs v0.4.1
+node scripts/packages.mjs v0.5.0
 cp dist/packages/homebrew/Formula/kryptcode.rb Formula/
 ```
 
@@ -70,7 +70,7 @@ On a Windows PC, `winget validate dist\packages\winget\manifests\k\KryptCode\Kry
 The site serves the manifest, so no extra repository is needed. Refresh it with each release, then deploy the site:
 
 ```sh
-node scripts/packages.mjs v0.4.1 --scoop site/public/scoop/kryptcode.json
+node scripts/packages.mjs v0.5.0 --scoop site/public/scoop/kryptcode.json
 ```
 
 Scoop's main list takes tools with about 500 stars and 150 forks.
@@ -82,8 +82,8 @@ Scoop's main list takes tools with about 500 stars and 150 forks.
 
 ```sh
 docker login ghcr.io
-docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=0.4.1 \
-  -t ghcr.io/saivineeth147/kryptcode:0.4.1 -t ghcr.io/saivineeth147/kryptcode:latest --push .
+docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=0.5.0 \
+  -t ghcr.io/saivineeth147/kryptcode:0.5.0 -t ghcr.io/saivineeth147/kryptcode:latest --push .
 ```
 
 Then make the package public in its settings on GitHub, and point `examples/docker/compose.yaml` at it.

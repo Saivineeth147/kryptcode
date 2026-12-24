@@ -7,9 +7,12 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Security
 
 - A server that echoed a secret and paused for more than 50 ms in the middle of it, or broke off there, showed the agent the start of the secret, which could be all but its last character. This needs a host that the secret is bound to and that echoes it. Nothing of it goes out during a pause now, or when an answer breaks off, unless the answer has no length and so looks complete: see [the threat model](/docs/threat-model#what-kryptcode-does-not-do-yet), also for hosts that cut their echo short. Events in a stream arrive without the 50 ms wait.
+- `kryptcode login` started the browser with your real keys in its environment, where they stayed for as long as the browser ran. It now leaves them out.
 
 ### Added
 
@@ -29,7 +32,6 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 ### Fixed
 
 - `kryptcode scan` named a different variable from run to run when several held the same secret. The same files now give the same report every time.
-- `kryptcode login` started the browser with your real keys in its environment, where they stayed for as long as the browser ran. It now leaves them out.
 - `install.sh` shows cosign's own message, tells a signature it could not check from a bad one, and takes `--no-cosign` for networks that cannot reach Sigstore. A relative `--dir` works with `CDPATH` set.
 - `kryptcode init` on Windows shows the start command for PowerShell.
 
@@ -151,7 +153,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 - Minimum Go raised to 1.27.5 (older go commands fetch it), since earlier releases have known flaws in the HTTP, TLS and certificate code KryptCode uses; the Docker image builds on Go 1.27.5 and both base images are pinned by digest.
 
-[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Saivineeth147/kryptcode/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Saivineeth147/kryptcode/releases/tag/v0.3.0
