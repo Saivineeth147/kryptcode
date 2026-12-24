@@ -1,6 +1,6 @@
 {
   "name": "kryptcode",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "TypeScript client for KryptCode, the secrets and permissions gateway for AI agents",
   "license": "Apache-2.0",
   "author": "Sai Vineeth Arumalla",

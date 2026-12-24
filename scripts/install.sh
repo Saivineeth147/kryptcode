@@ -5,7 +5,7 @@
 # Installs the kryptcode binary from its release on Linux or macOS.
 #
 #   curl -fsSL https://kryptcode.com/install.sh | sh
-#   curl -fsSL https://kryptcode.com/install.sh | sh -s -- --version v0.5.0 --dir ~/bin
+#   curl -fsSL https://kryptcode.com/install.sh | sh -s -- --version v0.5.1 --dir ~/bin
 #
 # It downloads the release archive for this OS and CPU, checks it against the
 # release's checksums.txt (and the Sigstore signature of checksums.txt when

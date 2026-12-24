@@ -4,6 +4,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-24
+
 ### Security
 
 - Windows: `kryptcode exec` did not protect the arguments of an agent that is installed as a batch file, which is how npm installs Codex, Claude Code, Grok and Copilot. `&`, `|`, `<`, `>`, `^` and `%NAME%` in them changed the text, and a part of it could run as a command of yours, outside the agent and its questions. This matters when the text comes from someone else, such as an issue that a script passes to `codex exec`. What you type inside the agent was never affected. `exec` now starts the program behind npm's batch files directly, so arguments arrive unchanged, and refuses what another batch file cannot take safely. Versions 0.5.0 and earlier are affected, on Windows only.
@@ -165,7 +167,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 - Minimum Go raised to 1.27.5 (older go commands fetch it), since earlier releases have known flaws in the HTTP, TLS and certificate code KryptCode uses; the Docker image builds on Go 1.27.5 and both base images are pinned by digest.
 
-[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/Saivineeth147/kryptcode/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Saivineeth147/kryptcode/compare/v0.3.0...v0.4.0

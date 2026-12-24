@@ -3,7 +3,7 @@
 Use [KryptCode](https://kryptcode.com) from agent code: the model SDK or framework you already use sends its requests through the KryptCode gateway, holding only placeholders. KryptCode puts the real key in on the way out, only for the hosts your config allows, and logs every request under the agent's name.
 
 ```sh
-pip install "kryptcode @ git+https://github.com/Saivineeth147/kryptcode@v0.5.0#subdirectory=sdk/python"
+pip install "kryptcode @ git+https://github.com/Saivineeth147/kryptcode@v0.5.1#subdirectory=sdk/python"
 kryptcode run                    # the gateway, in another terminal
 ```
 

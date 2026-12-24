@@ -3,7 +3,7 @@
 Use [KryptCode](https://kryptcode.com) from agent code in Node: the SDK or framework you already use sends its requests through the KryptCode gateway, holding only placeholders. KryptCode puts the real key in on the way out, only for the hosts your config allows, and logs every request under the agent's name.
 
 ```sh
-npm install https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.0/kryptcode-0.5.0.tgz
+npm install https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.1/kryptcode-0.5.1.tgz
 kryptcode run                    # the gateway, in another terminal
 ```
 
