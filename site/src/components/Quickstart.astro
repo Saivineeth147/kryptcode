@@ -149,6 +149,7 @@ const agents = [
 <style>
   .qs {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 40px;
   }
   @media (min-width: 1040px) {
@@ -171,7 +172,7 @@ const agents = [
   }
   .steps li {
     display: grid;
-    grid-template-columns: 30px 1fr;
+    grid-template-columns: 30px minmax(0, 1fr);
     gap: 14px;
     min-width: 0;
   }
