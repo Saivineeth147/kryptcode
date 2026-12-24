@@ -129,13 +129,23 @@ make tools && make check
 
 ### In Docker
 
-The repo has a `Dockerfile` that builds KryptCode on a distroless image, running as a non-root user. Build it from a clone:
-
 ```sh
-docker build --build-arg VERSION="$(git describe --tags)" -t kryptcode:latest .
+docker pull ghcr.io/saivineeth147/kryptcode
 ```
 
-The point of running it in a container is to give the agent no other way out. [`examples/docker/`](https://github.com/Saivineeth147/kryptcode/tree/main/examples/docker/) puts the agent on an internal network where KryptCode is its only route to the internet. The steps are in [Hardening](/docs/hardening).
+The image runs on 64-bit Intel, AMD and Arm, as a non-root user. It was tested on Linux with Docker Engine, not with Docker Desktop or Podman.
+
+On its own, the container does not protect anything. What protects you is that the agent has no way to the internet except through KryptCode. The repo has an example that does this with two containers, one for KryptCode and one for the agent. Get it, and give the image the name it uses:
+
+```sh
+docker tag ghcr.io/saivineeth147/kryptcode kryptcode:latest
+git clone --branch v0.5.1 https://github.com/Saivineeth147/kryptcode.git
+cd kryptcode
+```
+
+Then follow the steps under [Containers](/docs/hardening#containers), without the `docker build` line, because you already have the image. In `examples/docker`, `kryptcode.yaml` holds your rules and `.env` your real keys. The CA key, OAuth sign-ins and audit log are in a Docker volume that the agent's container does not get.
+
+To upgrade, run the `docker pull` and `docker tag` lines again, then `docker compose up -d kryptcode` in `examples/docker`.
 
 ## About the local CA
 
