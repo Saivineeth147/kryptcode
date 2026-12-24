@@ -380,6 +380,12 @@
 
 .prose td code,
 .prose th code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.prose td code.wrap,
+.prose th code.wrap {
   white-space: normal;
   overflow-wrap: break-word;
   -webkit-box-decoration-break: clone;
