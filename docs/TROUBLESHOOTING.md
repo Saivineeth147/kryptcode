@@ -72,7 +72,7 @@ KryptCode's folder holds the key of its CA, agent tokens and sign-ins. Others wh
 | `... is readable by other users (mode ...)` (macOS, Linux) | Other accounts can read a key file. | Run the `chmod` command that it prints. |
 | `... is open to other users of this PC (...)` (Windows) | A new folder outside your user folder, such as `C:\keys`, lets every account of the PC in. | Run the `icacls` command that it prints, or keep the file in your user folder. |
 | `others on this PC (...) could open KryptCode's files in ... Now only you can.` (Windows) | An older version, or you, made the folder outside your user folder. KryptCode 0.5.1 took the rights of the others away. | If others can sign in to this PC, see [below](#others-could-open-the-folder). |
-| `others on this PC (...) can change the folder ...` (Windows) | The config is in a folder with other files, whose rights KryptCode leaves alone. | Give KryptCode a folder of its own, best in your user folder. |
+| `others on this PC (...) can change the folder ...` (Windows) | The config is in a folder with other files. KryptCode closed its own files, but leaves the folder and the other files alone. | If the others need nothing in that folder, run the `icacls` command that it prints. Or give KryptCode a folder of its own, best in your user folder. |
 | `... can be opened by others on this PC (...), and its rights cannot be changed from this account` (Windows) | The folder belongs to another account. | Use a new folder in your user folder. |
 | `... is on a drive that keeps no file rights`, or `is on a network share` (Windows) | FAT32 and exFAT drives have no file rights, and on a share the server decides. `init` makes nothing new on a FAT32 or exFAT drive; a set-up that is already there goes on working. | Move KryptCode's folder to an NTFS drive of this PC. |
 
@@ -88,7 +88,7 @@ If others can sign in to the PC, they may have read or changed what was in the f
 6. Replace the keys that were in files there.
 7. Start `kryptcode run` and your agents again.
 
-With 0.5.0 or earlier, this command closes such a folder. In PowerShell, with your folder's path: `icacls C:\kryptcode /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F"`
+This command closes a folder and everything in it for all but you, also with 0.5.0 and earlier. In PowerShell, with your folder's path: `icacls C:\kryptcode /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F"`
 
 ## Requests are refused
 

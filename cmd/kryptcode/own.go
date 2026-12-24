@@ -104,8 +104,10 @@ func closeOwn(dir, more string, all bool) (left []ownFile) {
 			continue
 		}
 		closedDir = closedDir || f.path == dir
-		if others != "" && !slices.Contains(who, others) {
-			who = append(who, others)
+		for _, name := range strings.Split(others, ", ") {
+			if name != "" && !slices.Contains(who, name) {
+				who = append(who, name)
+			}
 		}
 	}
 	if len(who) > 0 {
@@ -128,7 +130,7 @@ func closeAll(dir, more string) error {
 		fmt.Fprintln(os.Stderr, "kryptcode:", bad)
 	}
 	if others := (ownFile{path: dir}).open(); others != "" { // it holds other files too
-		fmt.Fprintf(os.Stderr, "kryptcode: others on this PC (%s) can change the folder %s, and so swap KryptCode's files in it. It holds other files too, so its rights stay as they are. Safer: a folder of its own, best in your user folder\n", others, dir)
+		fmt.Fprintf(os.Stderr, "kryptcode: others on this PC (%s) can change the folder %s, and so swap KryptCode's files in it. It holds other files too, so its rights stay as they are. To let only yourself in, run in PowerShell: icacls \"%s\" /inheritance:r /grant:r \"${env:USERNAME}:(OI)(CI)F\"\n", others, dir, dir)
 	}
 	return nil
 }
