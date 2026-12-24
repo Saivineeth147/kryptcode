@@ -32,10 +32,29 @@ then start the proxy with `kryptcode exec --agent litellm -- litellm --config co
 
 from __future__ import annotations
 
+import logging
 import os
+import re
+import secrets
 from typing import Any, MutableMapping, Optional
 
 from ._util import gateway_or_connect
+
+_log = logging.getLogger("kryptcode")
+
+# LiteLLM asks its secret manager for its own settings too, not only for keys.
+# These still come from the environment: a made-up value would break LiteLLM
+# (a base URL) or open it (its master key). LITELLM_PROXY_API_KEY is a key for
+# another LiteLLM proxy, so it is not one of them.
+_LITELLM_OWN = re.compile(
+    r"(?!LITELLM_PROXY_API_KEY$)LITELLM_.*|REDIS_.*|DATABASE_URL|DIRECT_URL|CONFIG_FILE_PATH|WORKER_CONFIG"
+    r"|(.*_)?(BASE|URL|ENDPOINT|HOST|PORT|REGION|REGION_NAME|LOCATION|PROJECT|ORGANIZATION|VERSION|TYPE"
+    r"|(ACCOUNT|PROJECT|SPACE|TENANT|WORKSPACE)_ID)")
+_SWITCH = ("true", "false", "0", "1")
+
+
+def _looks_like_placeholder(value: str) -> bool:
+    return value.startswith("kcp_") or "kryptcode" in value.lower()
 
 
 def configure(gw: Any = None, environ: Optional[MutableMapping[str, str]] = None) -> Any:
@@ -78,14 +97,21 @@ def __getattr__(name: str):
 
         `os.environ/OPENAI_API_KEY` in the LiteLLM config resolves to the
         placeholder KryptCode exports as OPENAI_API_KEY for the agent
-        (KRYPTCODE_AGENT, default "litellm"). A name KryptCode does not
-        export resolves to nothing, never to a real key from the environment.
+        (KRYPTCODE_AGENT, default "litellm").
+
+        When a secret manager has no answer or fails, LiteLLM reads the
+        environment itself. So a name that KryptCode does not export but the
+        environment has resolves to `kryptcode-has-no-value-for-NAME-...`,
+        which no provider accepts, also when KryptCode cannot be reached.
+        LiteLLM's own settings, such as LITELLM_MASTER_KEY and OPENAI_API_BASE,
+        still come from the environment.
         """
 
         def __init__(self, agent: Optional[str] = None, gateway: Any = None, **kwargs: Any):
             super().__init__(secret_manager_name="kryptcode", **kwargs)
             self._agent = agent or os.environ.get("KRYPTCODE_AGENT") or "litellm"
             self._gw = gateway
+            self._nonce = secrets.token_hex(16)
 
         def _gateway(self):
             if self._gw is None:
@@ -97,9 +123,27 @@ def __getattr__(name: str):
         def sync_read_secret(self, secret_name: str, optional_params=None, timeout=None) -> Optional[str]:
             name = secret_name.split("os.environ/", 1)[-1]
             try:
-                return self._gateway().placeholder(name)
+                gw = self._gateway()
+                value = gw.placeholder(name)
+                # Without the kryptcode binary the gateway reads the environment, which can also hold real keys.
+                if not gw._from_environ or _looks_like_placeholder(value):
+                    return value
             except KeyError:
+                pass
+            except Exception as e:  # LiteLLM would answer any error with the environment's value
+                _log.warning("no placeholder for %s: %s", name, e)
+            return self._unknown(name)
+
+        def _unknown(self, name: str) -> Optional[str]:
+            value = os.environ.get(name)
+            if not value:
+                return None  # LiteLLM finds nothing in the environment either
+            if _looks_like_placeholder(value):
+                return value  # what `kryptcode exec` put there; KryptCode cannot be asked right now
+            if _LITELLM_OWN.fullmatch(name) or value.lower() in _SWITCH:
                 return None
+            # The random end keeps it from being a password anyone can guess, should LiteLLM use it as one.
+            return f"kryptcode-has-no-value-for-{name}-{self._nonce}"
 
         async def async_read_secret(self, secret_name: str, optional_params=None, timeout=None) -> Optional[str]:
             return self.sync_read_secret(secret_name, optional_params, timeout)

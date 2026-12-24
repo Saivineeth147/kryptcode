@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 import pytest
@@ -26,6 +27,11 @@ model_list:
       model: openai/m
       api_base: {api_base}
       api_key: os.environ/OPENAI_API_KEY
+  - model_name: other
+    litellm_params:
+      model: openai/m
+      api_base: {api_base}
+      api_key: os.environ/OTHER_REAL_KEY
 general_settings:
   key_management_system: custom
   key_management_settings:
@@ -62,6 +68,8 @@ def test_litellm_proxy_with_placeholders_only(lab2, tmp_path):
     gw = kryptcode.connect("alpha", config=str(lab2.config))
     env = gw.env()  # what `kryptcode exec --agent alpha` would give the proxy
     master = "sk-test-" + secrets.token_hex(16)  # LiteLLM's own client auth, not a provider key
+    # KryptCode does not know this one. It is the key the fake API accepts, so a call that used it would work.
+    env["OTHER_REAL_KEY"] = lab2.openai_key
     env.update(LITELLM_MASTER_KEY=master, KRYPTCODE_CONFIG=str(lab2.config), KRYPTCODE_BIN=lab2.bin, LITELLM_LOCAL_MODEL_COST_MAP="True",
                LITELLM_TELEMETRY="False")
     port = _port()
@@ -80,15 +88,19 @@ def test_litellm_proxy_with_placeholders_only(lab2, tmp_path):
                 if p.poll() is not None or time.time() > deadline:
                     pytest.fail("litellm proxy did not start:\n" + (tmp_path / "litellm.log").read_text()[-3000:])
                 time.sleep(1)
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
-                                     data=json.dumps({"model": "lab", "messages": [{"role": "user", "content": "ping"}]}).encode(),
-                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {master}"})
-        body = json.loads(opener.open(req, timeout=60).read())
-        assert body["choices"][0]["message"]["content"] == "pong from lab"
+        def ask(model):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions",
+                                         data=json.dumps({"model": model, "messages": [{"role": "user", "content": "ping"}]}).encode(),
+                                         headers={"Content-Type": "application/json", "Authorization": f"Bearer {master}"})
+            return json.loads(opener.open(req, timeout=60).read())
+
+        assert ask("lab")["choices"][0]["message"]["content"] == "pong from lab"
         seen = lab2.upstream.seen
         assert seen and all(s["key_ok"] for s in seen)
-        # The real key never entered LiteLLM's process environment.
-        assert lab2.openai_key not in json.dumps(env)
+        n = len(seen)
+        with pytest.raises(urllib.error.HTTPError):
+            ask("other")
+        assert len(seen) > n and not any(s["key_ok"] for s in seen[n:])
     finally:
         p.terminate()
         try:

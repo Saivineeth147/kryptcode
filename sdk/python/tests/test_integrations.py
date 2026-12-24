@@ -159,9 +159,15 @@ def test_langchain_openai_sync_async_stream(alpha, upstream, seen):
 
 
 def test_langchain_anthropic(alpha, upstream, seen):
-    pytest.importorskip("langchain_anthropic")
+    ChatAnthropic = pytest.importorskip("langchain_anthropic").ChatAnthropic
     from kryptcode.integrations.langchain import chat_anthropic
 
+    if "http_client" not in ChatAnthropic.model_fields:
+        # Before 1.7.13, the last one for Python 3.10 included.
+        with pytest.raises(ImportError, match="1.7.13"):
+            chat_anthropic(alpha, model="m", base_url=upstream, max_tokens=16)
+        assert not seen.all()
+        return
     llm = chat_anthropic(alpha, model="m", base_url=upstream, max_tokens=16)
     assert llm.invoke("ping").content == "pong from lab"
     assert seen.all()[-1]["key_ok"]
@@ -289,12 +295,87 @@ def test_litellm_secret_manager(alpha):
     assert isinstance(m, CustomSecretManager)
     assert m.sync_read_secret("os.environ/OPENAI_API_KEY") == "kcp_openai"
     assert m.sync_read_secret("ANTHROPIC_API_KEY") == "sk-ant-kryptcode-lab"
-    # Not exported by KryptCode: never falls back to a real value.
-    os.environ["SOME_REAL_KEY_FOR_TEST"] = "real-value-123"
-    try:
-        assert m.sync_read_secret("os.environ/SOME_REAL_KEY_FOR_TEST") is None
-    finally:
-        del os.environ["SOME_REAL_KEY_FOR_TEST"]
+
+
+@pytest.fixture
+def litellm_with(monkeypatch):
+    """Set a KryptCode secret manager as LiteLLM's own, the way its proxy does."""
+    litellm = pytest.importorskip("litellm")
+    pytest.importorskip("litellm.integrations.custom_secret_manager")
+    from litellm.types.secret_managers.main import KeyManagementSettings, KeyManagementSystem
+
+    def use(manager):
+        monkeypatch.setattr(litellm, "secret_manager_client", manager)
+        monkeypatch.setattr(litellm, "_key_management_system", KeyManagementSystem.CUSTOM)
+        monkeypatch.setattr(litellm, "_key_management_settings", KeyManagementSettings())
+        from litellm.secret_managers.main import get_secret
+        return get_secret
+
+    return use
+
+
+def test_litellm_never_reads_a_real_key(alpha, litellm_with, monkeypatch):
+    from kryptcode.integrations.litellm import KryptCodeSecretManager
+
+    monkeypatch.setenv("SOME_REAL_KEY", "sk-real-value-123")
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", "sk-real-value-123")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIA-real-value-123")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-real-value-123")
+    get_secret = litellm_with(KryptCodeSecretManager(gateway=alpha))
+    assert get_secret("os.environ/OPENAI_API_KEY") == "kcp_openai"
+    for name in ("SOME_REAL_KEY", "LITELLM_PROXY_API_KEY", "AWS_ACCESS_KEY_ID"):
+        got = get_secret(f"os.environ/{name}")
+        assert got.startswith(f"kryptcode-has-no-value-for-{name}-")
+    # Not the same in every process: LiteLLM could use it as a password.
+    other = KryptCodeSecretManager(gateway=alpha)
+    assert other.sync_read_secret("SOME_REAL_KEY") != get_secret("SOME_REAL_KEY")
+    # A name that is set nowhere stays unset.
+    monkeypatch.delenv("NOT_SET_KEY", raising=False)
+    assert get_secret("os.environ/NOT_SET_KEY") is None
+
+
+def test_litellm_own_settings_still_work(alpha, litellm_with, monkeypatch):
+    from kryptcode.integrations.litellm import KryptCodeSecretManager
+
+    get_secret = litellm_with(KryptCodeSecretManager(gateway=alpha))
+    for name, value in {"LITELLM_MASTER_KEY": "sk-master", "DATABASE_URL": "postgresql://u:p@db/x", "REDIS_PASSWORD": "pw",
+                        "OPENAI_BASE_URL": "https://api.example.com/v1", "AZURE_API_VERSION": "2024-06-01",
+                        "AWS_REGION_NAME": "us-east-1"}.items():
+        monkeypatch.setenv(name, value)
+        assert get_secret(name) == value
+    monkeypatch.setenv("STORE_MODEL_IN_DB", "True")
+    assert get_secret("STORE_MODEL_IN_DB") in (True, "True")
+
+
+@pytest.mark.parametrize("broken", ["no binary", "gateway down"])
+def test_litellm_real_key_when_kryptcode_fails(lab, litellm_with, monkeypatch, tmp_path, broken):
+    from kryptcode.integrations.litellm import KryptCodeSecretManager
+
+    monkeypatch.setenv("SOME_REAL_KEY", "sk-real-value-123")
+    if broken == "no binary":
+        monkeypatch.setenv("KRYPTCODE_BIN", str(tmp_path / "none"))
+    else:
+        cfg = lab.config.with_name("down.yaml")
+        cfg.write_text(lab.config.read_text().replace(f"127.0.0.1:{lab.kc_port}", "127.0.0.1:1"))
+        cfg.chmod(0o600)
+        monkeypatch.setenv("KRYPTCODE_CONFIG", str(cfg))
+    get_secret = litellm_with(KryptCodeSecretManager(agent="alpha"))
+    assert get_secret("os.environ/SOME_REAL_KEY").startswith("kryptcode-has-no-value-for-SOME_REAL_KEY-")
+
+
+def test_litellm_inside_exec_without_the_binary(alpha, litellm_with, monkeypatch):
+    from kryptcode import Gateway
+    from kryptcode._discover import from_environ
+    from kryptcode.integrations.litellm import KryptCodeSecretManager
+
+    env = {**alpha.env({}), "OTHER_REAL_KEY": "sk-real-value-123"}
+    for k in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTHER_REAL_KEY"):
+        monkeypatch.setenv(k, env[k])
+    exports, unsets = from_environ(env)
+    get_secret = litellm_with(KryptCodeSecretManager(gateway=Gateway(exports, unsets, from_environ=True)))
+    assert get_secret("OPENAI_API_KEY") == "kcp_openai"
+    assert get_secret("ANTHROPIC_API_KEY") == "sk-ant-kryptcode-lab"
+    assert get_secret("OTHER_REAL_KEY").startswith("kryptcode-has-no-value-for-OTHER_REAL_KEY-")
 
 
 # ----- CrewAI -----
