@@ -288,8 +288,8 @@
   background: var(--surface-2);
 }
 
-/* On phones a table with three or more columns shows each row as a block,
-   every cell under its column name (see src/lib/table-code-wrap.mjs). */
+/* On phones each docs table shows each row as a block, every cell under its
+   column name (see src/lib/table-code-wrap.mjs). */
 @media (max-width: 600px) {
   .prose table.stack thead {
     position: absolute;
@@ -312,7 +312,7 @@
     background: none;
   }
   .prose table.stack td {
-    padding: 0;
+    padding: 0 8px 0 0;
     border: 0;
   }
   .prose table.stack td + td {
@@ -330,8 +330,15 @@
     font-weight: 600;
     color: var(--muted);
   }
-  .prose table.stack td[data-label=""]::before {
+  .prose table.stack td[data-label=""]::before,
+  .prose table.stack.two td::before {
     content: none;
+  }
+  .prose table.stack.two td:first-child {
+    font-weight: 600;
+  }
+  .prose table.stack.two td + td {
+    margin-top: 4px;
   }
 }
 

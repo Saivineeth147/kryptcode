@@ -5,10 +5,11 @@
 // never splits at its hyphen. Code that holds a space gets class="can-wrap",
 // which docs.css lets break at spaces, so long messages do not widen a table.
 //
-// Tables with three or more columns get class="stack" and a data-label on each
-// cell. On a phone docs.css shows each row as a block, every cell under its
-// column name, instead of a table that runs off the right edge. The role
-// attributes keep them tables for screen readers when shown as blocks.
+// Every table gets class="stack" and a data-label on each cell. On a phone
+// docs.css shows each row as a block, every cell under its column name (two
+// columns, class "two": the first cell as the term, the second under it),
+// instead of a table that runs off the right edge. The role attributes keep
+// them tables for screen readers when shown as blocks.
 
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -41,7 +42,7 @@ export function stackWideTables(html) {
     const head = body.match(THEAD);
     if (!head) return whole;
     const labels = [...head[2].matchAll(TH)].map((m) => text(m[2]));
-    if (labels.length < 3 || /\bclass=/.test(tattrs)) return whole;
+    if (labels.length < 2 || /\bclass=/.test(tattrs)) return whole;
     const thead = head[0]
       .replace(/^<thead/, '<thead role="rowgroup"')
       .replace(ROW, (r, a = '', inner) => `<tr${a} role="row">${inner}</tr>`)
@@ -58,7 +59,8 @@ export function stackWideTables(html) {
       });
       return `<tbody${battrs} role="rowgroup">${out}</tbody>`;
     });
-    return `<table${tattrs} class="stack" role="table">${thead}${rest}</table>`;
+    const cls = labels.length === 2 ? 'stack two' : 'stack';
+    return `<table${tattrs} class="${cls}" role="table">${thead}${rest}</table>`;
   });
 }
 

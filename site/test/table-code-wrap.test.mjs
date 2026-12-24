@@ -63,9 +63,15 @@ test('labels are escaped for the attribute', () => {
   assert.match(stackWideTables(t), /data-label="A &quot;b&quot; &amp; c &amp; d"/);
 });
 
-test('two-column tables, tables with a class and tables without a head are left alone', () => {
+test('two-column tables get class two', () => {
   const two = '<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>';
-  assert.equal(stackWideTables(two), two);
+  assert.match(stackWideTables(two), /^<table class="stack two" role="table">/);
+  assert.match(stackWideTables(two), /<td role="cell" data-label="B">2<\/td>/);
+});
+
+test('one-column tables, tables with a class and tables without a head are left alone', () => {
+  const one = '<table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>';
+  assert.equal(stackWideTables(one), one);
   const classed = t3.replace('<table>', '<table class="x">');
   assert.equal(stackWideTables(classed), classed);
   const headless = '<table><tbody><tr><td>1</td><td>2</td><td>3</td></tr></tbody></table>';
