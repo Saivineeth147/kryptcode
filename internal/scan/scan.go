@@ -921,10 +921,10 @@ func (a *analyzer) ignoredLine(w *workflow, line int, rule string) bool {
 	return false
 }
 
-// geminiShellRe finds Gemini CLI's shell tool, under its new or old name
-// and with no command after it, in tools.allowed (allowedTools in older
-// versions). The file may hold comments, so it isn't read as JSON.
-var geminiShellRe = regexp.MustCompile(`"allowed(?:Tools)?"\s*:\s*\[[^\]]*"(?:run_shell_command|ShellTool)"`)
+var (
+	autoAcceptRe = regexp.MustCompile(`"autoAccept"\s*:\s*true`)
+	neverAskRe   = regexp.MustCompile(`approval_policy["']?\s*=\s*["']never["']`)
+)
 
 // checkAgentSettings looks at agent settings files committed to the
 // repository, which agents in CI load.
@@ -956,14 +956,14 @@ func (a *analyzer) checkAgentSettings() {
 				}
 			}
 		case "gemini":
-			if approvalYoloRe.MatchString(strings.ToLower(s)) || strings.Contains(s, `"autoAccept": true`) || strings.Contains(s, `"autoAccept":true`) {
+			if approvalYoloRe.MatchString(s) || autoAcceptRe.MatchString(s) {
 				why = append(why, "settings turn on yolo or auto-accept")
 			}
 			if geminiShellRe.MatchString(s) {
 				why = append(why, "tools.allowed includes run_shell_command with no limit, so shell commands run without asking")
 			}
 		case "codex":
-			if strings.Contains(s, "danger-full-access") || strings.Contains(s, `approval_policy = "never"`) {
+			if strings.Contains(s, "danger-full-access") || neverAskRe.MatchString(s) {
 				why = append(why, "config uses danger-full-access or approval_policy never")
 			}
 		}
