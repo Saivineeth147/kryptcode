@@ -364,37 +364,6 @@ func TestScan(t *testing.T) {
 	}
 }
 
-// verify.sh refuses to go on unless the last line says "scan complete".
-func TestScanSaysWhatItDidNotRead(t *testing.T) {
-	dir := t.TempDir()
-	key := "sk-ant-real-0123456789abcdef"
-	big := filepath.Join(dir, "big.bin")
-	if err := os.WriteFile(big, []byte(key), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Truncate(big, 2<<20); err != nil {
-		t.Fatal(err)
-	}
-	run := func(args ...string) (bool, string) {
-		t.Helper()
-		var out bytes.Buffer
-		found, err := cmdScan(append(args, dir), strings.NewReader("anthropic="+key+"\n"), &out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return found, out.String()
-	}
-	if found, out := run("--max-file-mb", "1"); found || !strings.HasPrefix(out, "scan complete") || !strings.Contains(out, "1 over 1 MB not read") {
-		t.Fatalf("large file: found %v, %s", found, out)
-	}
-	if found, out := run("--timeout", "-1s"); found || strings.Contains(out, "scan complete") || !strings.Contains(out, "INCOMPLETE") {
-		t.Fatalf("out of time: found %v, %s", found, out)
-	}
-	if found, out := run(); !found || !strings.Contains(out, "scan complete") {
-		t.Fatalf("found %v, %s", found, out)
-	}
-}
-
 func gqlCheck(t *testing.T, c *config.Config, body string) string {
 	t.Helper()
 	g := c.GraphQLFor("api.github.com", 443, "/graphql")

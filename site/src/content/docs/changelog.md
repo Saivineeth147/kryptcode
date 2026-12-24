@@ -19,6 +19,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - Python library, with LiteLLM's secret manager: a key that KryptCode does not know, or any key while KryptCode could not be reached, was read from the environment by LiteLLM itself and used. It now gets an invalid value instead.
 - Windows: a real key in a variable whose name differs only in upper and lower case from one that KryptCode sets (`openai_api_key` next to the placeholder in `OPENAI_API_KEY`) reached the agent in its place. `env`, `exec` and the client libraries now compare names as Windows does. Keys that KryptCode itself manages were found by their value before too, except by the Python library, which passed them on to child processes when the name was not in upper case.
 - The strict example `hardened.yaml` let an agent `git push` to any repository on github.com, with whatever credentials it found. Now it can only clone and fetch there.
+- GitHub Action: the search for copies of the secrets left out files written more than a minute before the action's own step, files with an old date (`cp -p`, `tar`) and files over 256 MB, and still said it was complete. It now reads everything that changed since the runner started, whatever the size, and also file names, links, `/dev/shm` and, in `run` mode, files in the workspace that only another user could read. The job fails when a part could not be searched. See [what it covers](https://github.com/Saivineeth147/kryptcode/blob/main/docs/ci/DESIGN.md#what-the-search-covers).
 - The container example let the agent reach services on the Docker host. Take the new `examples/docker/compose.yaml`, or add the `driver_opts` lines of its `agents` network to yours.
 
 ### Changed
@@ -32,8 +33,9 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - `check` and `run` warn about an MCP server or OAuth resource on `localhost`: agents reach it without KryptCode, so its rules do not apply. `check` shows the names of MCP tool rules.
 - Every refusal says `"error": "blocked by kryptcode"`, with the cause under `detail`. Two kinds had another text.
 - An OAuth placeholder inside `Authorization: Basic` is listed under `unbound_placeholders` in the audit log. It was never swapped, but was listed as used.
-- GitHub Action: with `github-write`, more repository settings are refused (topics, interaction limits, security settings, imports, security advisories and others). The job fails when the search for copies of the secrets does not finish.
-- `kryptcode scan` reports, as low, model calls without tools (such as `actions/ai-inference` and PR-Agent) that anyone can start or whose prompt holds outsiders' text. It also finds `allow-bots: true` on issues, Aider's `--yes`, and Gemini CLI settings that allow every shell command.
+- GitHub Action: with `github-write`, more repository settings are refused (topics, interaction limits, security settings, imports, security advisories and others).
+- `kryptcode scan` reports, as low, model calls without tools (such as `actions/ai-inference` and PR-Agent) that anyone can start or whose prompt holds outsiders' text. It also finds `allow-bots: true` on issues, Aider's `--yes`, OpenCode's `--auto`, Cursor's `--force`, and Gemini CLI settings that allow every shell command.
+- `kryptcode scan` finds options that turn off an agent's limits however they are written: in quotes, in lists, after a `${{ }}` or a prompt of several lines, or through a variable. It names every local action, script or called workflow that it could not read, and then does not say "No problems found".
 - Python library: `chat_anthropic` needs langchain-anthropic 1.7.13 (Python 3.11) and says so, and the LiteLLM secret manager needs LiteLLM 1.79.3.
 
 ### Fixed
@@ -52,6 +54,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - Windows: text with line breaks, or longer than about 8,000 characters, reaches an agent that npm installed. It was cut off at the first line break.
 - TypeScript library: it loads on every Node version from 20.19 (undici 8 is no longer installed), and `denial(err)` gives the rule and the audit id for errors of the AI SDK, OpenAI, LangChain.js and the OpenAI Agents SDK.
 - Both libraries: no warning about variables that are set to nothing, such as `npm_config_noproxy` under `npm run`.
+- Repo checker: a local action behind a symbolic link or in a submodule, or a workflow called from another repository, is listed as not checked, and the result is not shown as complete.
 - Repo checker: it follows local actions in the main folder (`uses: ./`) and in every way of writing them, like the command.
 - Container example: programs that use Node's own `fetch` have a network.
 - `install.sh` says when `awk` is missing, and what to do about `PATH` in other shells.
