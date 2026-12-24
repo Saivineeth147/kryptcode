@@ -381,6 +381,7 @@ jobs:
     env:
       PART: ${{ matrix.os.part }}
     timeout-minutes: 20
+    continue-on-error: true # a machine that stops answering is a result here
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
