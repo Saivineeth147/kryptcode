@@ -151,6 +151,7 @@ jobs:
           (Get-Command kryptcode).Source
           kryptcode init; if ($LASTEXITCODE) { throw 'init failed' }
           $env:GITHUB_TOKEN = 'made-up-value'; kryptcode check; if ($LASTEXITCODE) { throw 'check failed' }
+          Remove-Item Env:GITHUB_TOKEN # Scoop would send it to GitHub
           scoop list
           scoop uninstall kryptcode
           Write-Host "--- $env:OLD, then the manifest changes to $env:NEW"
@@ -172,7 +173,7 @@ jobs:
           [IO.File]::WriteAllText("$web\kryptcode.json", ($new | ConvertTo-Json -Depth 9))
           scoop update kryptcode
           if ((kryptcode version) -ne "kryptcode $env:NEW") { throw 'scoop update did not update' }
-          kryptcode check; if ($LASTEXITCODE) { throw 'the setup did not survive the update' }
+          $env:GITHUB_TOKEN = 'made-up-value'; kryptcode check; if ($LASTEXITCODE) { throw 'the setup did not survive the update' }
           scoop uninstall kryptcode
           Stop-Process $srv.Id
           if (Get-Command kryptcode -ErrorAction SilentlyContinue) { throw 'still installed' }
@@ -329,7 +330,7 @@ jobs:
       - name: Start the lab
         run: |
           mkdir -p "$RUN/bin"; curl -fsSL -o k.zip "https://github.com/Saivineeth147/kryptcode/releases/download/v$NEW/kryptcode_${NEW}_windows_amd64.zip"
-          unzip -o -q k.zip kryptcode.exe -d "$RUN/bin"   # the published program, not a build of the checkout
+          python -m zipfile -e k.zip "$RUN/bin"   # the published program, not a build of the checkout
           bash test/agents/start-lab.sh
           bash test/agents/kc-setup.sh
       - name: Check the plugins

@@ -22,12 +22,12 @@ Need ((kryptcode version) -eq $new) "it is $new"
 kryptcode init | Out-Null; Need ($LASTEXITCODE -eq 0) 'init'
 $env:GITHUB_TOKEN = 'made-up-value-0123456789'
 kryptcode check | Out-Null; Need ($LASTEXITCODE -eq 0) 'check'
-$before = Sums
 $run = Start-Process kryptcode run -PassThru -WindowStyle Hidden; Start-Sleep 3
 Need (-not $run.HasExited) 'run'
 kryptcode doctor | Out-Host; Need ($LASTEXITCODE -eq 0) 'doctor'
 kryptcode exec --agent claude-code -- cmd /c "echo %GITHUB_TOKEN%" | Tee-Object -Variable said | Out-Host
 Need ("$said" -like '*kcp_github*' -and "$said" -notlike '*made-up*') 'an agent sees the placeholder'
+$before = Sums # exec has written its curl settings by now
 Installer; Need (-not $run.HasExited) 'an update leaves the running copy alone'
 Stop-Process $run.Id; Start-Sleep 1
 Installer "-Version v$env:OLD"; Need ((kryptcode version) -eq $old) "back to $old"

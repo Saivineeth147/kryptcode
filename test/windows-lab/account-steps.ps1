@@ -7,7 +7,7 @@ function Need([bool]$c, [string]$m) { if ($c) { Write-Output "OK    $m" } else {
 Write-Output "user $([Security.Principal.WindowsIdentity]::GetCurrent().Name), profile $env:USERPROFILE"
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 Need (-not $admin) 'not an administrator'
-irm https://kryptcode.com/install.ps1 | iex
+try { irm https://kryptcode.com/install.ps1 | iex } catch { Write-Output "FAILED: $_ $($_.ScriptStackTrace)"; exit 1 }
 $exe = "$env:LOCALAPPDATA\Programs\kryptcode\kryptcode.exe"
 Need (Test-Path -LiteralPath $exe) 'installed without administrator rights'
 Need ([Environment]::GetEnvironmentVariable('Path', 'User') -like '*Programs\kryptcode*') 'on the user PATH'
