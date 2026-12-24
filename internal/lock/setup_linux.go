@@ -161,7 +161,7 @@ func (p *plan) mount() error {
 		return err
 	}
 	src := sources{}
-	for _, d := range slices.Concat(devices, p.Keep) {
+	for _, d := range slices.Concat(devices, p.Keep, p.Work) {
 		if err := src.open(d); err != nil {
 			return err
 		}
@@ -219,6 +219,19 @@ func (p *plan) mount() error {
 	}
 	for _, d := range p.Pins {
 		if err := mount(d, d, "", syscall.MS_BIND|syscall.MS_REC, ""); err != nil {
+			return err
+		}
+	}
+	for _, d := range p.Drives {
+		if err := mount(d, d, "", syscall.MS_BIND|syscall.MS_REC, ""); err != nil {
+			return err
+		}
+		if err := setReadOnly(d, true); err != nil {
+			return err
+		}
+	}
+	for _, d := range p.Work {
+		if err := src.bind(d, d); err != nil {
 			return err
 		}
 	}

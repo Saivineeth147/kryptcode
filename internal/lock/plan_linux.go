@@ -32,6 +32,8 @@ type plan struct {
 	Hidden   []hiddenDir       `json:"hidden"`    // folders that look empty
 	Sockets  []string          `json:"sockets"`   // sockets of programs outside
 	ReadOnly []string          `json:"read_only"` // files and folders that cannot be changed
+	Drives   []string          `json:"drives"`    // Windows' drives under WSL, read-only too
+	Work     []string          `json:"work"`      // folders on them that can still be changed
 	Dir      string            `json:"dir"`       // working directory
 }
 
@@ -83,6 +85,21 @@ func makePlan(o *Options, cwd, scratch string) (*plan, error) {
 	}
 	if d := os.Getenv("CODEX_HOME"); filepath.IsAbs(d) {
 		dirs = append(dirs, filepath.Join(d, "app-server-control"))
+	}
+	mounts, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return nil, err
+	}
+	p.Drives = windowsDrives(mounts)
+	for _, d := range p.Drives {
+		for _, w := range []string{realCwd, home} {
+			if within(w, d) && !slices.Contains(p.Work, w) {
+				p.Work = append(p.Work, w)
+			}
+		}
+		// A KryptCode of the same person on the Windows side.
+		own, _ := filepath.Glob(filepath.Join(d, "Users", "*", ".kryptcode"))
+		dirs = append(dirs, own...)
 	}
 	for _, d := range dirs {
 		if realPath, err := filepath.EvalSymlinks(d); err == nil {
@@ -257,6 +274,24 @@ func (p *plan) readOnly(home, cwd string) {
 		p.ReadOnly = append(p.ReadOnly, realPath)
 		p.pinAbove(realPath)
 	}
+}
+
+// windowsDrives returns where WSL shows the drives of Windows. Programs that
+// Windows starts by itself lie there, such as those in the Startup folder.
+func windowsDrives(mountinfo []byte) []string {
+	var out []string
+	for line := range strings.Lines(string(mountinfo)) {
+		before, after, _ := strings.Cut(line, " - ")
+		at, fs := strings.Fields(before), strings.Fields(after)
+		if len(at) < 5 || len(fs) < 3 {
+			continue
+		}
+		drive := fs[0] == "drvfs" || fs[0] == "9p" && strings.Contains(fs[2], "aname=drvfs") || fs[0] == "virtiofs" && strings.HasPrefix(fs[1], "drvfs")
+		if d := unescape(at[4]); drive && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // otherPaths returns the other places where dir can be reached because its

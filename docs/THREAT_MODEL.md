@@ -79,4 +79,4 @@ What it does not cover:
 - **On macOS, shared places.** `/tmp` and shared memory are the same as outside, and what the agent left in the background goes on, in the lock, after it ended.
 - **On macOS, launchd's switches.** The agent cannot add, start, stop or change background jobs, but it can mark one of yours as disabled or enabled for the next login (`launchctl disable`, `enable`).
 - **On macOS, Apple's promise.** Apple calls `sandbox-exec` deprecated, though macOS itself and other agents' sandboxes rely on it. If it goes away, `exec --lock` refuses.
-- **Windows.** `--lock` refuses to start there.
+- **Windows.** `--lock` refuses to start there. It works in WSL2, for agents that run inside WSL.

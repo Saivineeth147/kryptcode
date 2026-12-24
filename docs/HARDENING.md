@@ -44,7 +44,7 @@ Do not switch the restriction off for the whole system.
 
 ## Containers
 
-Use this on Windows, or where the lock does not work.
+Use this where the lock does not work, or on Windows without WSL2.
 
 [`examples/docker/`](../examples/docker/) runs KryptCode and an agent in two containers:
 

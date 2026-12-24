@@ -226,7 +226,7 @@ Without `--lock`, a program that ignores the proxy settings goes around KryptCod
 
 If any part of the lock cannot be put in place, `exec` says why, exits 1, and does not start the agent. It never falls back to running without the lock. When it is on, `exec` says so on stderr, `kryptcode status` inside reports it, and `KRYPTCODE_LOCK=1` is set.
 
-On Windows, `exec --lock` refuses.
+On Windows, `exec --lock` refuses. In WSL2 it works: install KryptCode and your agent inside WSL, as on Linux.
 
 #### On Linux
 
@@ -242,6 +242,7 @@ What works differently inside:
 - Unix datagram sockets do not work (`EPROTONOSUPPORT`). Few programs use them, mostly to write to the system log. Stream and seqpacket sockets do.
 - `connect` is made by the lock's own process 1. A program inside that asks a Unix socket who is at the other end (`SO_PEERCRED`) gets the right user, but process number 1. If a program limits its own connections with Landlock, that limit does not hold in the lock.
 - Something that answers system calls itself (a seccomp listener), such as a second lock, cannot run inside, and the lock cannot start inside such a program.
+- In WSL2, the drives of Windows (`/mnt/c`) are read-only, except for the folder you start the agent in, and `.kryptcode` folders of Windows users on them look empty. Windows programs, such as `code` or `powershell.exe`, do not start.
 - These files are read-only if they exist: the `kryptcode` program, and files that run by themselves later (`.bashrc`, `.profile`, `.zshrc` and their relatives, `.gitconfig`, and `.ssh`, `fish`, `git`, `systemd`, `autostart` and `environment.d` settings).
 - The agent's own sandbox keeps working inside: checked with bubblewrap, as Claude Code's uses it, and with Codex.
 

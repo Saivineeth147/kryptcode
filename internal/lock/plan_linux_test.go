@@ -138,6 +138,21 @@ func TestWithin(t *testing.T) {
 
 // A folder can be reachable twice, as home folders are on Fedora's atomic
 // desktops, where the root file system is mounted at /sysroot too.
+func TestWindowsDrives(t *testing.T) {
+	got := windowsDrives([]byte(`70 60 8:48 / / rw,relatime - ext4 /dev/sdd rw
+71 70 0:40 / /mnt/c rw,noatime - 9p C:\134 rw,aname=drvfs;path=C:\;uid=0;gid=0,cache=0x5,access=client
+72 70 0:41 / /mnt/My\040disk rw - 9p D:\134 rw,aname=drvfs;path=D:\
+73 70 0:42 / /usr/lib/wsl/drivers ro - 9p drivers ro,aname=drivers;fmask=222
+74 70 0:43 / /mnt/e rw - virtiofs drvfsaE rw
+75 70 0:44 / /srv rw - virtiofs share rw
+76 70 0:45 / /mnt/f rw shared:3 - drvfs F: rw
+broken
+`))
+	if want := []string{"/mnt/c", "/mnt/My disk", "/mnt/e", "/mnt/f"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestOtherPaths(t *testing.T) {
 	top, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
