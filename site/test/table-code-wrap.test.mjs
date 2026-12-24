@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markWrappingCode } from '../src/lib/table-code-wrap.mjs';
+import { markWrappingCode, stackWideTables } from '../src/lib/table-code-wrap.mjs';
 
 test('code with a space in a table cell gets the wrap class', () => {
   assert.equal(
@@ -39,4 +39,41 @@ test('every code in a cell is judged on its own', () => {
 test('markup inside the code does not count as a space', () => {
   const s = '<td><code><span class="x">--json</span></code></td>';
   assert.equal(markWrappingCode(s), s);
+});
+
+
+const t3 = '<table><thead><tr><th>Flag</th><th>Default</th><th>Meaning</th></tr></thead>' +
+  '<tbody><tr><td><code>--a</code></td><td></td><td>Says "hi" &amp; <em>more</em></td></tr></tbody></table>';
+
+test('tables with three columns get labels and roles', () => {
+  const out = stackWideTables(t3);
+  assert.match(out, /^<table class="stack" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Flag<\/th>/);
+  assert.match(out, /<tbody role="rowgroup"><tr role="row"><td role="cell" data-label="Flag"><code>--a<\/code><\/td>/);
+  assert.match(out, /<td role="cell" data-label="Default"><\/td>/);
+  assert.match(out, /<td role="cell" data-label="Meaning">Says "hi" &amp; <em>more<\/em><\/td>/);
+});
+
+test('blank cells become empty so they can be hidden', () => {
+  const out = stackWideTables(t3.replace('<td></td>', '<td>  \n </td>'));
+  assert.match(out, /data-label="Default"><\/td>/);
+});
+
+test('labels are escaped for the attribute', () => {
+  const t = t3.replace('<th>Default</th>', '<th>A "b" &amp; <code>c</code> & d</th>');
+  assert.match(stackWideTables(t), /data-label="A &quot;b&quot; &amp; c &amp; d"/);
+});
+
+test('two-column tables, tables with a class and tables without a head are left alone', () => {
+  const two = '<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>';
+  assert.equal(stackWideTables(two), two);
+  const classed = t3.replace('<table>', '<table class="x">');
+  assert.equal(stackWideTables(classed), classed);
+  const headless = '<table><tbody><tr><td>1</td><td>2</td><td>3</td></tr></tbody></table>';
+  assert.equal(stackWideTables(headless), headless);
+});
+
+test('cell attributes stay, and each row counts from its first cell', () => {
+  const t = t3.replace('</tbody>', '<tr><td style="text-align:right">x</td><td>y</td><td>z</td></tr></tbody>');
+  const out = stackWideTables(t);
+  assert.match(out, /<td style="text-align:right" role="cell" data-label="Flag">x<\/td><td role="cell" data-label="Default">y<\/td>/);
 });
