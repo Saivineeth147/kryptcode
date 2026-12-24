@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -69,10 +70,10 @@ func TestAgentEnvCurlHome(t *testing.T) {
 	}
 	dir := filepath.Dir(c.Path)
 	home := filepath.Join(dir, "curl")
-	if env["CURL_HOME"] != home {
-		t.Fatalf("CURL_HOME = %q, want %q", env["CURL_HOME"], home)
+	if env["CURL_HOME"] != asciiName(home) {
+		t.Fatalf("CURL_HOME = %q, want %q", env["CURL_HOME"], asciiName(home))
 	}
-	want := curlConfig(filepath.Join(dir, "ca-bundle.pem"))
+	want := curlConfig(asciiName(filepath.Join(dir, "ca-bundle.pem")))
 	for _, name := range []string{".curlrc", "_curlrc"} {
 		b, err := os.ReadFile(filepath.Join(home, name))
 		if err != nil || !bytes.Equal(b, want) {
@@ -94,7 +95,7 @@ func TestAgentEnvCurlHome(t *testing.T) {
 	for _, kv := range envl {
 		if strings.HasPrefix(kv, "CURL_HOME=") {
 			n++
-			if kv != "CURL_HOME="+home {
+			if kv != "CURL_HOME="+asciiName(home) {
 				t.Fatalf("agent got %s", kv)
 			}
 		}
@@ -104,10 +105,57 @@ func TestAgentEnvCurlHome(t *testing.T) {
 	}
 }
 
+func TestTrustForGit(t *testing.T) {
+	for _, tc := range []struct{ count, want string }{
+		{"", "GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.schannelUseSSLCAInfo GIT_CONFIG_KEY_1=http.schannelCheckRevoke GIT_CONFIG_VALUE_0=true GIT_CONFIG_VALUE_1=false"},
+		{"0", "GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.schannelUseSSLCAInfo GIT_CONFIG_KEY_1=http.schannelCheckRevoke GIT_CONFIG_VALUE_0=true GIT_CONFIG_VALUE_1=false"},
+		{"3", "GIT_CONFIG_COUNT=5 GIT_CONFIG_KEY_3=http.schannelUseSSLCAInfo GIT_CONFIG_KEY_4=http.schannelCheckRevoke GIT_CONFIG_VALUE_3=true GIT_CONFIG_VALUE_4=false"},
+		{"x", ""},
+		{"-1", ""},
+	} {
+		env := map[string]string{}
+		trustForGit(env, func(string) string { return tc.count })
+		var got []string
+		for k, v := range env {
+			got = append(got, k+"="+v)
+		}
+		sort.Strings(got)
+		if g := strings.Join(got, " "); g != tc.want {
+			t.Errorf("count %q: got %s, want %s", tc.count, g, tc.want)
+		}
+	}
+}
+
 func TestWriteCurlHomeFailsWhenFolderIsAFile(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "curl"), []byte("x"), 0o600)
 	if _, err := writeCurlHome(dir, filepath.Join(dir, "ca-bundle.pem")); err == nil {
 		t.Fatal("no error when DIR/curl is a file")
+	}
+}
+
+// Windows curl cannot open a path outside its code page.
+func TestAsciiName(t *testing.T) {
+	plain := t.TempDir()
+	if isASCII(plain) && asciiName(plain) != plain {
+		t.Errorf("changed %s to %s", plain, asciiName(plain))
+	}
+	dir := filepath.Join(plain, "Zoë Müller 日本")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := filepath.Join(dir, "a file.pem")
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := asciiName(f)
+	if b, err := os.ReadFile(got); err != nil || string(b) != "x" {
+		t.Errorf("%s does not name the file: %v", got, err)
+	}
+	if short := shortName(f); short != "" && (got != short || !isASCII(got)) {
+		t.Errorf("got %s, Windows says %s", got, short)
+	}
+	if gone := filepath.Join(dir, "gone"); asciiName(gone) != gone {
+		t.Errorf("a missing file became %s", asciiName(gone))
 	}
 }

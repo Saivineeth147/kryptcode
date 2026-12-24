@@ -4,6 +4,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 
@@ -23,6 +24,13 @@ func TestMain(m *testing.M) {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "lock-probe" {
 		os.Exit(lockProbe(os.Args[2:]))
+	}
+	if out := os.Getenv("KRYPTCODE_TEST_ARGS"); out != "" {
+		b, _ := json.Marshal(os.Args[1:])
+		if err := os.WriteFile(out, b, 0o600); err != nil {
+			os.Exit(3)
+		}
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }

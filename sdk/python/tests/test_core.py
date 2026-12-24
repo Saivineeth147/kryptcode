@@ -290,7 +290,25 @@ def test_upstream_403_is_not_a_denial(alpha, upstream):
     assert r.status_code == 403 and kryptcode.denial(r) is None
 
 
+def test_config_folder_outside_ascii(lab, tmp_path):
+    d = tmp_path / "Zoë Müller 日本"  # a user's name, on Windows
+    subprocess.run([lab.bin, "init", "--config", str(d / "kryptcode.yaml")], check=True, capture_output=True)
+    gw = kryptcode.connect("codex", config=str(d / "kryptcode.yaml"), check=False)
+    assert os.path.samefile(gw.ca_bundle, d / "ca-bundle.pem")
+    with gw.httpx_client():  # loads the CA from there
+        pass
+
+
 # ----- subprocess environment -----
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows takes two spellings of a name for one")
+def test_env_ignores_case_on_windows(alpha):
+    gw = kryptcode.Gateway(alpha._exports, ["lab_openai_key", "npm_config_https_proxy"])
+    base = {"LAB_OPENAI_KEY": "a-real-key", "NPM_CONFIG_HTTPS_PROXY": "http://bypass:1", "openai_api_key": "another-real-key", "Path": "kept"}
+    env = gw.env(base)
+    assert not {"a-real-key", "another-real-key", "http://bypass:1"} & set(env.values())
+    assert env["Path"] == "kept" and env["OPENAI_API_KEY"] == "kcp_openai"
+
 
 def test_env_for_child_process(alpha, lab, monkeypatch):
     monkeypatch.setenv("LAB_OPENAI_KEY", lab.openai_key)  # a real secret in the parent
@@ -298,11 +316,11 @@ def test_env_for_child_process(alpha, lab, monkeypatch):
     with pytest.warns(kryptcode.KryptCodeWarning) as rec:
         gw = kryptcode.connect("alpha", config=str(lab.config))  # `kryptcode env` sees the parent's environment
     msg = str(rec[0].message)
-    assert "LAB_OPENAI_KEY" in msg and "npm_config_https_proxy" in msg
+    assert "LAB_OPENAI_KEY" in msg and "npm_config_https_proxy" in msg.lower()  # Python on Windows sets names in upper case
     assert lab.openai_key not in msg  # names only, never values
     env = gw.env()
     assert "LAB_OPENAI_KEY" not in env
-    assert "npm_config_https_proxy" not in env
+    assert "npm_config_https_proxy" not in {k.lower() for k in env}
     assert env["OPENAI_API_KEY"] == "kcp_openai"
     assert env["HTTPS_PROXY"] == gw._proxy_url and env["KRYPTCODE_AGENT"] == "alpha"
     out = subprocess.run(

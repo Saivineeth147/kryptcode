@@ -7,6 +7,21 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Security
+
+- Windows: `kryptcode exec` did not protect the arguments of an agent that is installed as a batch file, which is how npm installs Codex, Claude Code, Grok and Copilot. `&`, `|`, `<`, `>`, `^` and `%NAME%` in them changed the text, and a part of it could run as a command of yours, outside the agent and its questions. This matters when the text comes from someone else, such as an issue that a script passes to `codex exec`. What you type inside the agent was never affected. `exec` now starts the program behind npm's batch files directly, so arguments arrive unchanged, and refuses what another batch file cannot take safely. Versions 0.5.0 and earlier are affected, on Windows only.
+- Windows: a real key in a variable whose name differs only in upper and lower case from one that KryptCode sets (`openai_api_key` next to the placeholder in `OPENAI_API_KEY`) reached the agent in its place. `env`, `exec` and the client libraries now compare names as Windows does. Keys that KryptCode itself manages were found by their value before too, except by the Python library, which passed them on to child processes when the name was not in upper case.
+
+### Fixed
+
+- Windows: agents started at the same moment for the first time, or while a virus scanner held a file, could fail with `Access is denied`.
+- Key and token files saved by Notepad or Windows PowerShell work: a byte order mark at the start was taken for a part of the key, and UTF-16, which PowerShell's `>` writes, was refused.
+- Windows: Git did not trust the KryptCode CA when it was set up to use Windows' own certificate check (Schannel).
+- Windows: curl, and in some languages Python, did not trust the KryptCode CA when the path to KryptCode's folder has letters outside ASCII, such as in the user's name.
+- Python library on Windows: it did not find the CA when the path to KryptCode's folder has letters outside ASCII, such as in the user's name.
+- Windows: `~\` at the start of a path in the config means the home folder, as `~/` does.
+- Windows: text with line breaks, or longer than about 8,000 characters, reaches an agent that npm installed. It was cut off at the first line break.
+
 ## [0.5.0] - 2026-12-24
 
 ### Security

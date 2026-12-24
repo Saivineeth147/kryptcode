@@ -43,7 +43,7 @@ known "1a trunc/pcttrunc/cutat at every cut point (3 secrets): no part >= 12 cha
 mkdir -p "$L/r4-m8"; for f in "${P[@]}"; do sed -e 's/sk-ant-kryptcode-anthropic/<PH_ANTHROPIC>/g' -e 's/sk-kryptcode-openai/<PH_OPENAI>/g' "$f" > "$L/r4-m8/$(basename "$f")"; done
 PL --min 8 "$L"/r4-m8/*.txt > "$L/r4-partial-min8.txt" 2>&1; r8=$?
 known "1b same, no part >= 8 chars (partialleak --min 8, placeholder text masked)" test $r8 = 0
-check "1c full-form leakcheck on partial probes: 0 hits" LK "${P[@]}"
+check "1c no whole secret in the partial probes (parts: see 1a and 1b)" LK --whole "${P[@]}"
 # a cut point that leaves >= 8 bytes of the secret must end in the placeholder
 python3 -I - "$L" > "$L/r4-partial-verdict.txt" 2>&1 <<'EOF'
 import re, sys, glob

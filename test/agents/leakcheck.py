@@ -1,6 +1,7 @@
 r"""Search files for real secret or token values, raw and encoded.
 
 Usage: python3 -I leakcheck.py FILE_OR_DIR...
+       python3 -I leakcheck.py --whole FILE_OR_DIR...   (parts of a secret do not count)
        python3 -I leakcheck.py --mask DESTDIR FILE...   (copy files with every secret form masked)
 Secrets come from $RUN/secrets.env, every token in
 $RUN/idp-tokens.txt, every access/refresh token in $RUN/kc/home/grants/*.json
@@ -116,12 +117,16 @@ def main():
         for src in sys.argv[3:]:
             mask(src, os.path.join(dst, os.path.basename(src)))
         return
+    args = sys.argv[1:]
+    only_whole = args[0] == "--whole"
+    if only_whole:
+        args = args[1:]
     sec = secrets()
     pats = [(name, form, p) for name, v in sec.items() for form, ps in forms(v).items() for p in ps]
-    pieces = parts(sec)
+    pieces = {} if only_whole else parts(sec)
     hits = 0
     n = 0
-    for path in files(sys.argv[1:]):
+    for path in files(args):
         try:
             data = open(path, "rb").read()
         except Exception:

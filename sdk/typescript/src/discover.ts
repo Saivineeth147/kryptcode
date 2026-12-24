@@ -16,6 +16,11 @@ export const GATEWAY_VARS = new Set([
   "CURL_HOME", "KRYPTCODE_AGENT",
 ]);
 
+/** GATEWAY_VARS, and the numbered GIT_CONFIG_* settings set on Windows. */
+export function isGatewayVar(name: string): boolean {
+  return GATEWAY_VARS.has(name) || name.startsWith("GIT_CONFIG_");
+}
+
 export interface EnvOutput {
   exports: Record<string, string>;
   unsets: string[];

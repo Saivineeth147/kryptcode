@@ -26,6 +26,11 @@ GATEWAY_VARS = frozenset(
 )
 
 
+def is_gateway_var(name: str) -> bool:
+    """GATEWAY_VARS, and the numbered GIT_CONFIG_* settings set on Windows."""
+    return name in GATEWAY_VARS or name.startswith("GIT_CONFIG_")
+
+
 def _unquote(v: str) -> str:
     """Undo kryptcode's shell quoting: '...' with ' written as '\\''."""
     if len(v) < 2 or v[0] != "'" or v[-1] != "'":
@@ -81,7 +86,7 @@ def run_env(agent: str, *, config: Optional[str], binary: Optional[str], timeout
     if config:
         args += ["--config", config]
     try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+        p = subprocess.run(args, capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=timeout,
                            env=dict(environ) if environ is not None else None)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise GatewayNotFound(f"could not run kryptcode env: {e}") from None

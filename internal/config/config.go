@@ -6,6 +6,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +17,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"unicode/utf16"
 
 	"gopkg.in/yaml.v3"
 
@@ -656,16 +659,16 @@ const keychainPromptMax = 128
 func (c *Config) withoutOwnSecrets(environ []string) []string {
 	own := map[string]bool{}
 	for _, k := range c.PrivateEnv {
-		own[k] = true
+		own[EnvKey(k)] = true
 	}
 	for _, s := range c.Secrets.List() {
 		if s.FromEnv != "" {
-			own[s.FromEnv] = true
+			own[EnvKey(s.FromEnv)] = true
 		}
 	}
 	out := []string{} // not nil, which would mean all of it
 	for _, kv := range environ {
-		if k, _, _ := strings.Cut(kv, "="); !own[k] {
+		if k, _, _ := strings.Cut(kv, "="); !own[EnvKey(k)] {
 			out = append(out, kv)
 		}
 	}
@@ -725,7 +728,7 @@ func (c *Config) PrivateValues(getenv func(string) string, except string) []Priv
 	}
 	for name, path := range c.secretFiles {
 		if b, err := os.ReadFile(path); err == nil {
-			add("secret "+name, strings.TrimRight(string(b), "\r\n"))
+			add("secret "+name, fileText(b))
 		}
 	}
 	for _, o := range c.OAuth {
@@ -747,11 +750,37 @@ func readSecretFile(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	v := strings.TrimRight(string(b), "\r\n")
+	v := fileText(b)
 	if v == "" {
 		return "", fmt.Errorf("%s is empty", path)
 	}
 	return v, nil
+}
+
+// fileText is the text of a key or token file without the line break at its
+// end. Notepad and Windows PowerShell put a mark in front that is not part of
+// the text, and PowerShell's > writes UTF-16.
+func fileText(b []byte) string {
+	for mark, order := range map[string]binary.ByteOrder{"\xff\xfe": binary.LittleEndian, "\xfe\xff": binary.BigEndian} {
+		if rest, ok := bytes.CutPrefix(b, []byte(mark)); ok && len(rest)%2 == 0 {
+			u := make([]uint16, len(rest)/2)
+			for i := range u {
+				u[i] = order.Uint16(rest[2*i:])
+			}
+			b = []byte(string(utf16.Decode(u)))
+			break
+		}
+	}
+	return strings.TrimRight(strings.TrimPrefix(string(b), "\ufeff"), "\r\n")
+}
+
+// EnvKey is the name of an environment variable the way this system compares
+// names: on Windows, upper and lower case are the same.
+func EnvKey(name string) string {
+	if runtime.GOOS == "windows" {
+		return strings.ToUpper(name)
+	}
+	return name
 }
 
 func expandIfSet(p, baseDir string, getenv func(string) string) string {
@@ -762,7 +791,7 @@ func expandIfSet(p, baseDir string, getenv func(string) string) string {
 }
 
 func expand(p, baseDir string, getenv func(string) string) string {
-	if p == "~" || strings.HasPrefix(p, "~/") {
+	if p == "~" || strings.HasPrefix(p, "~/") || runtime.GOOS == "windows" && strings.HasPrefix(p, `~\`) {
 		home := getenv("HOME")
 		if home == "" {
 			home, _ = os.UserHomeDir()

@@ -153,17 +153,17 @@ func credentialVars(c *config.Config) func(name string) bool {
 func revealer(c *config.Config) func(text string) string {
 	named, placeholders := map[string]bool{}, map[string]bool{"": true}
 	for _, k := range c.PrivateEnv {
-		named[k] = true
+		named[config.EnvKey(k)] = true
 	}
 	for _, s := range c.Secrets.List() {
 		placeholders[s.Placeholder] = true
 		if s.FromEnv != "" {
-			named[s.FromEnv] = true
+			named[config.EnvKey(s.FromEnv)] = true
 		}
 	}
 	vals := slices.DeleteFunc(c.PrivateValues(os.Getenv, ""), func(v config.PrivateValue) bool { return strings.HasPrefix(v.Label, "token of agent ") })
 	return func(text string) string {
-		if k, v, ok := strings.Cut(text, "="); ok && (named[k] || opensVault(k)) && !placeholders[v] {
+		if k, v, ok := strings.Cut(text, "="); ok && (named[config.EnvKey(k)] || opensVault(k)) && !placeholders[v] {
 			return k
 		}
 		for _, v := range vals {

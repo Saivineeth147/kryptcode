@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Saivineeth147/kryptcode/internal/config"
 )
 
 // Some agents can work outside the environment that exec prepares. Codex and
@@ -463,7 +465,10 @@ type optionCheck func(bin, option string, env []string) bool
 func knows(bin, option string, env []string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, option, "--version") //nolint:gosec // the agent that exec is about to run
+	cmd, err := agentCommand(ctx, bin, option, "--version")
+	if err != nil {
+		return true // the real start will fail the same way and say why
+	}
 	cmd.Env = env
 	cmd.WaitDelay = time.Second
 	return !isUsageError(cmd.Run()) || ctx.Err() != nil
@@ -507,7 +512,7 @@ func codexServer(env []string) string {
 func lookup(env []string, name string) string {
 	v := ""
 	for _, kv := range env {
-		if k, val, ok := strings.Cut(kv, "="); ok && k == name {
+		if k, val, ok := strings.Cut(kv, "="); ok && config.EnvKey(k) == config.EnvKey(name) {
 			v = val
 		}
 	}

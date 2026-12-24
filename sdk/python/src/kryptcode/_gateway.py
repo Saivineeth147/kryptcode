@@ -53,7 +53,7 @@ class Gateway:
         """Environment variable name -> placeholder, for every secret exported to this agent."""
         if self._from_environ:
             return {}
-        return {k: v for k, v in self._exports.items() if k not in _discover.GATEWAY_VARS}
+        return {k: v for k, v in self._exports.items() if not _discover.is_gateway_var(k)}
 
     def placeholder(self, name: str) -> str:
         """The placeholder exported under `name` (for example "OPENAI_API_KEY")."""
@@ -140,10 +140,13 @@ class Gateway:
         bypass KryptCode) and adds the gateway settings and placeholders.
         """
         out = dict(os.environ if base is None else base)
-        for k in self._unsets:
-            out.pop(k, None)
+        # Windows does not tell case apart, and os.environ has every name in upper case there.
+        same = str.upper if os.name == "nt" else str
+        drop = {same(k) for k in self._unsets}
+        if os.name == "nt":
+            drop.update(same(k) for k in self._exports)
         for k in list(out):
-            if k.lower() in ("https_proxy", "http_proxy", "all_proxy", "no_proxy"):
+            if same(k) in drop or k.lower() in ("https_proxy", "http_proxy", "all_proxy", "no_proxy"):
                 out.pop(k)
         out.update(self._exports)
         return out

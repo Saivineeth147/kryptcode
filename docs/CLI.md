@@ -200,6 +200,10 @@ An agent that is meant to use 1Password itself, with a token of its own, has to 
 
 Some agents can hand a session to a background process shared by all their sessions, which keeps the environment it was first started with. `exec` keeps them out of it: it adds `--no-daemon` to an interactive `codex` and `--no-leader` to `grok`, and says so on stderr. It refuses to start `codex --remote`, `codex app-server proxy`, `grok --leader`, and a Codex before 0.156 while a background server is running (on Windows, always). Behind another program, such as `npx codex` or `sh -c grok`, it adds nothing and refuses until the option is there. It cannot look into scripts and aliases. It also asks for a choice about Muse Code's network sandbox. See [Codex](agents/codex.md), [Grok Build](agents/grok-build.md) and [Muse Code](agents/muse-code.md).
 
+On Windows, npm installs agents behind batch files, such as `codex.cmd`. `exec` starts the program behind a batch file of npm's directly, so its arguments arrive unchanged, whatever characters they hold. Any other batch file is started through `cmd.exe`, which cannot take every text safely: `exec` refuses a line break, a double quote together with one of `& | < > ^ ( )`, and more than about 8,000 characters. Give such text to the agent on its standard input or in a file.
+
+Windows takes names of variables that differ only in upper and lower case for one variable, and so does `exec` there: a `github_token` of yours does not get in the way of the placeholder in `GITHUB_TOKEN`.
+
 The exit code is the agent's. If COMMAND cannot be started, `exec` exits 1. If the agent is killed by a signal, the exit code is 255 on Linux and macOS.
 
 ```sh
@@ -498,9 +502,10 @@ Read because the config names them (see [CONFIG.md](CONFIG.md)):
 | `NO_PROXY`, `no_proxy` | `localhost,127.0.0.1,::1` |
 | `NODE_EXTRA_CA_CERTS` | `DIR/ca.pem` |
 | `NODE_USE_ENV_PROXY` | `1` |
-| `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `CODEX_CA_CERTIFICATE` | `DIR/ca-bundle.pem` |
+| `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `CODEX_CA_CERTIFICATE` | `DIR/ca-bundle.pem`. On Windows, these paths use the short names of folders whose names have letters outside ASCII, since curl and Python cannot open the long ones. |
 | `KRYPTCODE_CONFIG` | The config file, only when it is not `~/.kryptcode/kryptcode.yaml`, so that `kryptcode status` finds the right CA |
 | `CURL_HOME` | Windows only: `DIR/curl`, a curl config that names `DIR/ca-bundle.pem` and checks revocation only where it can. Windows curl ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE`. Inside `exec`, curl reads this config instead of your own `.curlrc`. |
+| `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Windows only: `http.schannelUseSSLCAInfo=true` and `http.schannelCheckRevoke=false`, after any that are already set. A Git set up to use Windows' own certificate check ignores `GIT_SSL_CAINFO` without them. |
 | `KRYPTCODE_AGENT` | the agent name |
 | `KRYPTCODE_LOCK` | `1`, only with `exec --lock`. On Linux, the proxy address is then `127.0.0.1` with the port of `LISTEN`. |
 | each name in a secret's or OAuth connection's `export_as` | that secret's placeholder |

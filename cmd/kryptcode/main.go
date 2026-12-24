@@ -682,7 +682,7 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 	if _, err := os.Stat(ca.CertPath(dir)); err != nil {
 		return nil, fmt.Errorf("no CA yet; run: kryptcode init")
 	}
-	bundle := filepath.Join(dir, "ca-bundle.pem")
+	bundle := asciiName(filepath.Join(dir, "ca-bundle.pem"))
 	u := &url.URL{Scheme: "http", Host: dialAddr(c.Listen)}
 	if ag.Token != "" {
 		u.User = url.UserPassword(agent, ag.Token)
@@ -693,7 +693,7 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 	env := map[string]string{
 		"HTTPS_PROXY": p, "https_proxy": p, "HTTP_PROXY": p, "http_proxy": p, "ALL_PROXY": p, "all_proxy": p,
 		"NO_PROXY": "localhost,127.0.0.1,::1", "no_proxy": "localhost,127.0.0.1,::1",
-		"NODE_EXTRA_CA_CERTS":  ca.CertPath(dir),
+		"NODE_EXTRA_CA_CERTS":  asciiName(ca.CertPath(dir)),
 		"NODE_USE_ENV_PROXY":   "1",
 		"SSL_CERT_FILE":        bundle,
 		"CODEX_CA_CERTIFICATE": bundle,
@@ -713,6 +713,7 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 			return nil, err
 		}
 		env["CURL_HOME"] = home
+		trustForGit(env, os.Getenv)
 	}
 	for _, s := range c.Secrets.List() {
 		for _, e := range s.ExportAs {
@@ -827,14 +828,17 @@ type dropped struct{ name, why string }
 // kryptcode run reads them), and proxy settings that could route around
 // KryptCode. It also returns what was removed, by name, for a warning.
 func childEnv(c *config.Config, set map[string]string, agent string, environ []string, getenv func(string) string) ([]string, []dropped) {
-	private := map[string]bool{}
+	private, taken := map[string]bool{}, map[string]bool{}
 	for _, k := range c.PrivateEnv {
-		private[k] = true
+		private[config.EnvKey(k)] = true
 	}
 	for _, s := range c.Secrets.List() {
 		if s.FromEnv != "" {
-			private[s.FromEnv] = true
+			private[config.EnvKey(s.FromEnv)] = true
 		}
+	}
+	for k := range set {
+		taken[config.EnvKey(k)] = true
 	}
 	vals := c.PrivateValues(getenv, agent)
 	var out []string
@@ -846,12 +850,14 @@ func childEnv(c *config.Config, set map[string]string, agent string, environ []s
 		}
 		why := ""
 		switch {
-		case private[k]:
+		case private[config.EnvKey(k)]:
 			why = "KryptCode reads a credential from it"
 		case opensVault(k):
 			why = "it opens 1Password"
 		case bypassVars[strings.ToLower(k)]:
 			why = "proxy setting that could bypass KryptCode"
+		case taken[config.EnvKey(k)]: // on Windows, only one of them reaches the agent
+			why = "KryptCode sets this variable itself, and Windows does not tell upper and lower case apart"
 		default:
 			for _, pv := range vals {
 				if strings.Contains(v, pv.Value) {
@@ -913,7 +919,10 @@ func cmdExec(args []string) error {
 	if note != "" {
 		fmt.Fprintln(os.Stderr, "kryptcode:", note)
 	}
-	cmd := exec.CommandContext(context.Background(), rest[0], rest[1:]...) //nolint:gosec // running the user's chosen agent is what exec is for
+	cmd, err := agentCommand(context.Background(), rest[0], rest[1:]...)
+	if err != nil {
+		return err
+	}
 	cmd.Env = child
 	start := func() error {
 		return lock.WithoutPathPermission(cmd.Start, func(err error) {

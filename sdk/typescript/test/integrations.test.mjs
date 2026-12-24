@@ -117,6 +117,13 @@ test("LangChain.js: invoke and stream", async () => {
   await allKeysOk(2);
 });
 
+test("env() ignores upper and lower case on Windows", { skip: process.platform !== "win32" }, async () => {
+  const env = alpha.env({ openai_api_key: "another-real-key", Openai_Api_Key: "another-real-key", Path: "kept" });
+  assert.ok(!Object.values(env).includes("another-real-key"));
+  assert.equal(env.OPENAI_API_KEY, "kcp_openai");
+  assert.equal(env.Path, "kept");
+});
+
 test("Claude Agent SDK options: full env with no real secrets", async () => {
   process.env.LAB_ANTHROPIC_KEY = lab.real_anthropic_key;
   process.env.global_agent_https_proxy = "http://bypass:1";
@@ -125,7 +132,8 @@ test("Claude Agent SDK options: full env with no real secrets", async () => {
     const o = await claudeOptions(gw, { maxTurns: 1, env: { MY_VAR: "1", HTTPS_PROXY: "http://elsewhere:1" } });
     assert.equal(o.maxTurns, 1);
     assert.equal(o.env.MY_VAR, "1");
-    assert.equal(o.env.PATH, process.env.PATH);
+    const pathName = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH"); // Path on Windows
+    assert.equal(o.env[pathName], process.env.PATH);
     assert.equal(o.env.LAB_ANTHROPIC_KEY, undefined);
     assert.equal(o.env.global_agent_https_proxy, undefined);
     assert.equal(o.env.ANTHROPIC_API_KEY, "sk-ant-kryptcode-lab");

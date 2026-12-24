@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -77,6 +78,42 @@ func TestChildEnvDropsTokensAndClientSecrets(t *testing.T) {
 		if strings.Contains(out, leak) {
 			t.Fatalf("%s reached the agent environment:\n%s", leak, out)
 		}
+	}
+}
+
+// Windows takes GITHUB_TOKEN and github_token for one variable, and gives the
+// agent only one of them: it must be the placeholder.
+func TestChildEnvIgnoresCaseOnWindows(t *testing.T) {
+	windows := runtime.GOOS == "windows"
+	dir := t.TempDir()
+	env := func(k string) string {
+		if k == "SHORT_KEY" {
+			return "" // so that its value is not known, only its name
+		}
+		return "model-real-value-1"
+	}
+	p := filepath.Join(dir, "kryptcode.yaml")
+	os.WriteFile(p, []byte("agents:\n  - name: a\nsecrets:\n  - {name: m, from_env: MODEL_KEY, hosts: [m.com], export_as: [OPENAI_API_KEY]}\n  - {name: s, from_env: SHORT_KEY, hosts: [s.com]}\n"), 0o600)
+	c, err := config.LoadAgentSide(p, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	environ := []string{"openai_api_key=some-other-real-key", "Short_Key=real-short-key", "no_Proxy=*", "Keep_Me=fine", `=C:=C:\work`}
+	envl, drop := childEnv(c, map[string]string{"OPENAI_API_KEY": "kcp_m", "NO_PROXY": "localhost"}, "a", environ, env)
+	out := strings.Join(envl, "\n")
+	for _, name := range []string{"openai_api_key=", "Short_Key=", "no_Proxy="} {
+		if strings.Contains(out, name) == windows {
+			t.Errorf("%s: on Windows it must go, elsewhere it is another variable:\n%s", name, out)
+		}
+	}
+	if !strings.Contains(out, "OPENAI_API_KEY=kcp_m") || !strings.Contains(out, "Keep_Me=fine") || !strings.Contains(out, `=C:=C:\work`) {
+		t.Errorf("got:\n%s", out)
+	}
+	if windows != (len(drop) == 3) {
+		t.Errorf("dropped %v", drop)
+	}
+	if reveals := revealer(c); (reveals("short_key=real-short-key") != "") != windows {
+		t.Error("revealer does not compare names as the system does")
 	}
 }
 

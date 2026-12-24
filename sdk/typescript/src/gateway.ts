@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import http from "node:http";
 import { fetch as undiciFetch, Response as UndiciResponse, type Agent } from "undici";
-import { fromEnviron, GATEWAY_VARS, findBinary, runEnv, type EnvOutput } from "./discover.js";
+import { fromEnviron, isGatewayVar, findBinary, runEnv, type EnvOutput } from "./discover.js";
 import { GatewayNotFound, GatewayUnavailable, UntrustedCertificate, noteDenialBody } from "./errors.js";
 import { GatewayConnectError, TunnelRefused, tunnelAgent } from "./tunnel.js";
 
@@ -84,7 +84,7 @@ export class Gateway {
   get placeholders(): Record<string, string> {
     if (this.#fromEnviron) return {};
     const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(this.#exports)) if (!GATEWAY_VARS.has(k)) out[k] = v;
+    for (const [k, v] of Object.entries(this.#exports)) if (!isGatewayVar(k)) out[k] = v;
     return out;
   }
 
@@ -185,9 +185,12 @@ export class Gateway {
    */
   env(base: Record<string, string | undefined> = process.env): Record<string, string> {
     const out: Record<string, string> = {};
-    const drop = new Set(this.#unsets);
+    // Windows does not tell upper and lower case apart.
+    const windows = process.platform === "win32";
+    const same = (k: string) => (windows ? k.toUpperCase() : k);
+    const drop = new Set([...this.#unsets, ...(windows ? Object.keys(this.#exports) : [])].map(same));
     for (const [k, v] of Object.entries(base)) {
-      if (v === undefined || drop.has(k)) continue;
+      if (v === undefined || drop.has(same(k))) continue;
       if (["https_proxy", "http_proxy", "all_proxy", "no_proxy"].includes(k.toLowerCase())) continue;
       out[k] = v;
     }

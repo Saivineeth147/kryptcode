@@ -4,11 +4,13 @@
 package config
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
@@ -226,5 +228,67 @@ func TestSecretFilePermissions(t *testing.T) {
 	r := c.Secrets.Outbound("x", "a.com", 443, "/", secrets.InHeader, "Authorization")
 	if got := r.ReplaceString("kcp_f", nil); got != "file-secret-value" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// Key files as Windows tools write them: with a byte order mark, as UTF-16,
+// with Windows line ends.
+func TestKeyFileEncodings(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "tok")
+	y := "secrets:\n  - name: f\n    from_file: tok\n    hosts: [a.com]\n"
+	const key = "file-secret-valué"
+	wide := func(order binary.AppendByteOrder, s string) string {
+		var b []byte
+		for _, u := range utf16.Encode([]rune(s)) {
+			b = order.AppendUint16(b, u)
+		}
+		return string(b)
+	}
+	for name, text := range map[string]string{
+		"plain": key, "line end": key + "\r\n", "UTF-8 mark": "\ufeff" + key + "\r\n",
+		"UTF-16 LE": wide(binary.LittleEndian, "\ufeff"+key+"\r\n"), "UTF-16 BE": wide(binary.BigEndian, "\ufeff"+key),
+	} {
+		os.WriteFile(p, []byte(text), 0o600)
+		c, err := Parse([]byte(y), dir, goodEnv)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		r := c.Secrets.Outbound("x", "a.com", 443, "/", secrets.InHeader, "Authorization")
+		if got := r.ReplaceString("kcp_f", nil); got != key {
+			t.Errorf("%s: got %q", name, got)
+		}
+		cfg := filepath.Join(dir, "kryptcode.yaml")
+		os.WriteFile(cfg, []byte(y), 0o600)
+		if c, err = LoadAgentSide(cfg, goodEnv); err != nil {
+			t.Fatal(err)
+		}
+		if vals := c.PrivateValues(goodEnv, ""); len(vals) != 1 || vals[0].Value != key {
+			t.Errorf("%s: copies of the key are not found: %q", name, vals)
+		}
+	}
+	for _, text := range []string{"\ufeff", "\xff\xfe", "\xff\xfe\r\x00\n\x00", "\r\n"} {
+		os.WriteFile(p, []byte(text), 0o600)
+		if _, err := Parse([]byte(y), dir, goodEnv); err == nil || !strings.Contains(err.Error(), "is empty") {
+			t.Errorf("%q: got %v", text, err)
+		}
+	}
+	// An odd number of bytes is not UTF-16. Whatever it is, it does not get lost.
+	os.WriteFile(p, []byte("\xff\xfekey-value"), 0o600)
+	if _, err := Parse([]byte(y), dir, goodEnv); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestHomeInPaths(t *testing.T) {
+	home := t.TempDir()
+	env := func(k string) string { return map[string]string{"HOME": home}[k] }
+	want := filepath.Join(home, "a", "b")
+	if got := expand("~/a/b", "/base", env); got != want {
+		t.Errorf("got %s", got)
+	}
+	if got := expand(`~\a\b`, home, env); (got == want) != (runtime.GOOS == "windows") {
+		t.Errorf("got %s", got)
 	}
 }
