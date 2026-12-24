@@ -308,7 +308,7 @@ func windowsDrives(mountinfo []byte) []string {
 func ofWindows(dir, drive string) bool {
 	// one tells whether path is a folder that fits one of the patterns.
 	one := func(path string, patterns ...string) bool {
-		st, err := os.Stat(path) //nolint:gosec // only looks
+		st, err := os.Stat(path)
 		return err != nil || slices.ContainsFunc(patterns, func(p string) bool {
 			found, _ := filepath.Glob(filepath.Join(drive, p))
 			return slices.ContainsFunc(found, func(f string) bool {
