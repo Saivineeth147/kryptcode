@@ -15,6 +15,7 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - Windows: a KryptCode folder outside your user folder, such as `C:\kryptcode`, could be read and changed by every account of the PC, the CA key and agent tokens included. KryptCode now makes its files and folders for your account only, closes the ones that older versions left open, and refuses a key file that all accounts can read. See [File rights on Windows](docs/CLI.md#file-rights-on-windows).
 - Python library, with LiteLLM's secret manager: a key that KryptCode does not know, or any key while KryptCode could not be reached, was read from the environment by LiteLLM itself and used. It now gets an invalid value instead.
 - Windows: a real key in a variable whose name differs only in upper and lower case from one that KryptCode sets (`openai_api_key` next to the placeholder in `OPENAI_API_KEY`) reached the agent in its place. `env`, `exec` and the client libraries now compare names as Windows does. Keys that KryptCode itself manages were found by their value before too, except by the Python library, which passed them on to child processes when the name was not in upper case.
+- Python library, with Google ADK before 2.8.0: `gemini` did not use KryptCode. Those versions drop the client they are given and make their own, which takes a real key from the environment if there is one. They are now refused.
 - The strict example `hardened.yaml` let an agent `git push` to any repository on github.com, with whatever credentials it found. Now it can only clone and fetch there.
 - The container example let the agent reach services on the Docker host. Take the new `examples/docker/compose.yaml`, or add the `driver_opts` lines of its `agents` network to yours.
 
@@ -31,7 +32,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - An OAuth placeholder inside `Authorization: Basic` is listed under `unbound_placeholders` in the audit log. It was never swapped, but was listed as used.
 - GitHub Action: with `github-write`, more repository settings are refused (topics, interaction limits, security settings, imports, security advisories and others). The job fails when the search for copies of the secrets does not finish.
 - `kryptcode scan` reports, as low, model calls without tools (such as `actions/ai-inference` and PR-Agent) that anyone can start or whose prompt holds outsiders' text. It also finds `allow-bots: true` on issues, Aider's `--yes`, and Gemini CLI settings that allow every shell command.
-- Python library: `chat_anthropic` needs langchain-anthropic 1.7.13 (Python 3.11) and says so, and the LiteLLM secret manager needs LiteLLM 1.79.3.
+- Python library: `chat_anthropic` needs langchain-anthropic 1.7.13 (Python 3.11) and says so.
+- Both libraries no longer accept versions of other packages with known security flaws that matter here. TypeScript: undici from 6.29.1 or 7.30.1, `@modelcontextprotocol/sdk` from 1.32, `@anthropic-ai/claude-agent-sdk` from 0.3.251. Python extras: `litellm` from 1.101.3, `mcp` from 1.30, `claude-agent-sdk` from 0.2.148, `google-adk` from 2.8, `pydantic-ai-slim` from 1.107.7, `langchain-openai` from 1.1.14.
 
 ### Fixed
 

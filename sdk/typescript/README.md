@@ -69,8 +69,8 @@ The library sends requests through KryptCode. It does not stop other code in the
 | Anthropic | `kryptcode/anthropic` | `anthropic(gw, options)` |
 | OpenAI Agents SDK | `kryptcode/openai-agents` | `useKryptCode(gw)`, `model(gw, name)` |
 | LangChain.js, LangGraph.js | `kryptcode/langchain` | `chatOpenAI(gw, fields)` |
-| Claude Agent SDK | `kryptcode/claude-agent-sdk` | `options(gw, options)`, `env(gw)` |
-| MCP SDK (remote servers) | `kryptcode/mcp` | `streamableHttpTransport(gw, url)` |
+| Claude Agent SDK (0.3.251 or newer) | `kryptcode/claude-agent-sdk` | `options(gw, options)`, `env(gw)` |
+| MCP SDK 1.32 or newer (remote servers) | `kryptcode/mcp` | `streamableHttpTransport(gw, url)` |
 
 Anything else that takes a custom `fetch` works with `gw.fetch`.
 

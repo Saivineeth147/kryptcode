@@ -68,9 +68,9 @@ The library sends requests through KryptCode. It does not stop other code in the
 | LangChain, LangGraph | `kryptcode.integrations.langchain` | `chat_openai`, `chat_anthropic` (Python 3.11 or newer, langchain-anthropic 1.7.13 or newer) |
 | Pydantic AI | `kryptcode.integrations.pydantic_ai` | `openai_provider`, `anthropic_provider`, `http_client` |
 | Claude Agent SDK | `kryptcode.integrations.claude_agent_sdk` | `options`, `env` |
-| Google ADK, google-genai | `kryptcode.integrations.google_adk` | `gemini`, `genai_client` |
+| Google ADK, google-genai | `kryptcode.integrations.google_adk` | `gemini` (google-adk 2.8.0 or newer), `genai_client` |
 | CrewAI | `kryptcode.integrations.crewai` | `llm` |
-| LiteLLM SDK and proxy | `kryptcode.integrations.litellm` | `configure`, `KryptCodeSecretManager` (LiteLLM 1.79.3 or newer) |
+| LiteLLM SDK and proxy | `kryptcode.integrations.litellm` | `configure`, `KryptCodeSecretManager` (LiteLLM 1.101.3 or newer) |
 | MCP SDK (remote servers) | `kryptcode.integrations.mcp` | `client_factory` |
 
 Each module imports its framework only when used, so install the framework yourself next to the library.

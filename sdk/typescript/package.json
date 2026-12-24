@@ -26,15 +26,15 @@
     "test": "npm run build && node --test --test-concurrency=1 test/core.test.mjs test/integrations.test.mjs test/claude-e2e.test.mjs"
   },
   "dependencies": {
-    "undici": ">=6.21.0 <8"
+    "undici": "^6.29.1 || ^7.30.1"
   },
   "peerDependencies": {
     "openai": ">=5",
     "@anthropic-ai/sdk": ">=0.50",
     "@openai/agents": ">=0.1",
     "@langchain/openai": ">=0.5",
-    "@anthropic-ai/claude-agent-sdk": ">=0.1",
-    "@modelcontextprotocol/sdk": ">=1.10"
+    "@anthropic-ai/claude-agent-sdk": ">=0.3.251",
+    "@modelcontextprotocol/sdk": ">=1.32"
   },
   "peerDependenciesMeta": {
     "openai": { "optional": true },
