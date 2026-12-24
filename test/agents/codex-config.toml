@@ -1,3 +1,5 @@
+# A newer Codex asks at the start whether to update, and takes the first key typed for a yes.
+check_for_update_on_startup = false
 # Codex lab config (copied to $RUN/codex-home/config.toml)
 model = "lab-model"
 model_provider = "lab"
