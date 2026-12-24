@@ -40,6 +40,7 @@ func MemoryWith(files map[string][]byte, o Options) (*Result, error) {
 		}
 		clean[c] = v
 	}
+	missing := map[string]bool{}
 	get := func(rel string) ([]byte, error) {
 		c, ok := memPath(rel)
 		if !ok {
@@ -47,6 +48,7 @@ func MemoryWith(files map[string][]byte, o Options) (*Result, error) {
 		}
 		b, ok := clean[c]
 		if !ok {
+			missing[c] = true
 			return nil, fmt.Errorf("%s: %w", c, fs.ErrNotExist)
 		}
 		if len(b) > maxFile {
@@ -65,7 +67,14 @@ func MemoryWith(files map[string][]byte, o Options) (*Result, error) {
 		}
 	}
 	sort.Strings(wfs)
-	return a.run(".", wfs, func(f string) ([]byte, error) { return get(a.rel(f)) })
+	res, err := a.run(".", wfs, func(f string) ([]byte, error) { return get(a.rel(f)) })
+	if err != nil {
+		return nil, err
+	}
+	for p := range byName(missing) {
+		res.Missing = append(res.Missing, p)
+	}
+	return res, nil
 }
 
 // memPath cleans a repository-relative slash path. ok is false for paths

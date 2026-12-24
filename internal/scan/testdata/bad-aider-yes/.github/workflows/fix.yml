@@ -1,0 +1,11 @@
+on:
+  issues:
+    types: [opened]
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: aider --yes --message-file task.md
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

@@ -1,0 +1,9 @@
+on: push
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: gemini -p "Update the docs."
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

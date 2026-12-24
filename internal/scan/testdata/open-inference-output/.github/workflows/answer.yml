@@ -1,0 +1,21 @@
+on:
+  issues:
+    types: [opened]
+permissions:
+  models: read
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.d.outputs.run }}
+    steps:
+      - id: d
+        run: ./decide.sh >> "$GITHUB_OUTPUT"
+  answer:
+    needs: decide
+    if: needs.decide.outputs.run == 'yes'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/ai-inference@v2
+        with:
+          prompt: Write a greeting.

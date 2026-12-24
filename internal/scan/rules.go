@@ -486,7 +486,7 @@ func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx
 		}
 	}
 	if perms.Set && (perms.All == "write-all" || perms.Scopes["id-token"] == "write") {
-		r.OIDC = true
+		r.OIDC = ag.Tools // a model with no tools can't ask for a token
 	}
 	return r
 }
@@ -541,8 +541,12 @@ func builtinGate(ag agentStep, triggers []trigger) (on bool, opened string) {
 		switch {
 		case star("allow-users"):
 			return false, `allow-users: "*" lets any GitHub user trigger it`
-		case strings.EqualFold(strings.TrimSpace(in["allow-bots"].Text), "true") && hasPR:
-			return false, "allow-bots: true lets bot accounts skip the write-access check, and Dependabot can be made the actor by anyone"
+		case strings.EqualFold(strings.TrimSpace(in["allow-bots"].Text), "true"):
+			why := "allow-bots: true lets bot accounts skip the write-access check, and anyone can make a GitHub App"
+			if hasPR {
+				why += " or make Dependabot the actor of a run"
+			}
+			return false, why
 		case hasPR && dependabot("allow-bot-users"):
 			return false, "allow-bot-users includes Dependabot, and anyone can make Dependabot the actor of a run"
 		}
@@ -761,7 +765,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			reported = true
 		}
 		// 1. Anyone can start an agent that holds secrets.
-		if !reported && outsider && (ag.Tools || r.sensitive()) {
+		if !reported && outsider {
 			sev := Low
 			title := fmt.Sprintf("Anyone can start %s here", ag.Name)
 			switch {
@@ -781,9 +785,16 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			} else {
 				why = append(why, "nothing checks who triggered it (no author_association or actor check in if:)")
 			}
+			if !ag.Tools {
+				why = append(why, "it only calls a model and has no tools, so it cannot read secrets; an outsider can use up your model quota and shape its answer")
+			}
 			why = appendUnsafe(why, unsafe, inj)
 			f := Finding{Rule: RuleOutsiderStart, Severity: sev, where: loc, Title: title, Why: why, Reaches: r.list(), Fix: fixOutsider(ag, opened != "", outsiderEvents), Kryptcode: r.Kryptcode}
-			if un := a.unresolvedFor(wf, j, s, ctx, ag); len(un) > 0 {
+			un := a.unresolvedFor(wf, j, s, ctx, ag)
+			if dependsOn != "" {
+				un = append([]string{fmt.Sprintf("whether it runs depends on what job %q outputs", dependsOn)}, un...)
+			}
+			if len(un) > 0 {
 				f.Certainty, f.Unresolved = CertaintyUnclear, un
 			}
 			add(f)
@@ -809,10 +820,13 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			add(Finding{Rule: RuleOutsiderText, Severity: sev, where: loc, Title: fmt.Sprintf("%s reads text from outsiders and can reach %s", ag.Name, short(r.list())), Why: why, Reaches: r.list(), Fix: fixOutsiderText(), Kryptcode: r.Kryptcode})
 			reported = true
 		}
-		// 3. Outsider text pasted into the prompt.
-		if len(inj) > 0 && (ag.Tools || r.sensitive()) {
+		// 3. Outsider text pasted into the prompt. With no tools, it only
+		// matters where the run holds the project's secrets or quota.
+		if len(inj) > 0 && (ag.Tools || textUntrusted) {
 			sev := Low
 			switch {
+			case !ag.Tools:
+				// The text can only change the model's answer.
 			case outsider:
 				sev = High
 			case textUntrusted:

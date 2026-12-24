@@ -32,6 +32,10 @@ type Result struct {
 	Notes     []string  `json:"notes,omitempty"`
 	Errors    []string  `json:"errors,omitempty"`
 	Generated []string  `json:"skipped_generated,omitempty"`
+	// Missing lists files that Memory was not given but that the rules
+	// asked for: local actions, called workflows and scripts. A caller that
+	// downloads files one by one can add them and scan again.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // Options change how a scan reads a repository. The zero value is fine.
@@ -917,6 +921,11 @@ func (a *analyzer) ignoredLine(w *workflow, line int, rule string) bool {
 	return false
 }
 
+// geminiShellRe finds Gemini CLI's shell tool, under its new or old name
+// and with no command after it, in tools.allowed (allowedTools in older
+// versions). The file may hold comments, so it isn't read as JSON.
+var geminiShellRe = regexp.MustCompile(`"allowed(?:Tools)?"\s*:\s*\[[^\]]*"(?:run_shell_command|ShellTool)"`)
+
 // checkAgentSettings looks at agent settings files committed to the
 // repository, which agents in CI load.
 func (a *analyzer) checkAgentSettings() {
@@ -949,6 +958,9 @@ func (a *analyzer) checkAgentSettings() {
 		case "gemini":
 			if approvalYoloRe.MatchString(strings.ToLower(s)) || strings.Contains(s, `"autoAccept": true`) || strings.Contains(s, `"autoAccept":true`) {
 				why = append(why, "settings turn on yolo or auto-accept")
+			}
+			if geminiShellRe.MatchString(s) {
+				why = append(why, "tools.allowed includes run_shell_command with no limit, so shell commands run without asking")
 			}
 		case "codex":
 			if strings.Contains(s, "danger-full-access") || strings.Contains(s, `approval_policy = "never"`) {

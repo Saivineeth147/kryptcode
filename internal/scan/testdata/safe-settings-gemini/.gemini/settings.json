@@ -1,0 +1,6 @@
+{
+  "tools": {
+    "core": ["run_shell_command"],
+    "allowed": ["read_file", "run_shell_command(git status)"]
+  }
+}

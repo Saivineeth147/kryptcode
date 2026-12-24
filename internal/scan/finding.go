@@ -150,6 +150,10 @@ func fixOutsider(ag agentStep, opened bool, events []string) string {
 		b.WriteString(`Let only trusted users start it, for example: if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), ` + field + `). `)
 	}
 	b.WriteString("Give the job only the permissions it needs. ")
+	if !ag.Tools {
+		b.WriteString("Check the model's answer before a later step acts on it.")
+		return b.String()
+	}
 	b.WriteString(keepKeysOff)
 	return b.String()
 }

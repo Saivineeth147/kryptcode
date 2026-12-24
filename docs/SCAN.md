@@ -23,7 +23,7 @@ The scan looks at all three for every agent step it finds:
 
 - Actions: `anthropics/claude-code-action`, `anthropics/claude-code-base-action`, `anthropics/claude-code-security-review`, `openai/codex-action`, `google-github-actions/run-gemini-cli`, `google-gemini/gemini-cli-action`, `actions/ai-inference`, `qodo-ai/pr-agent`, `coderabbitai/ai-pr-reviewer`, `sst/opencode`, `warpdotdev/oz-agent-action`.
 - Commands in `run:` steps: `claude`, `codex`, `gemini`, `opencode run`, `copilot`, `cursor-agent`, `aider`, `goose run`, `amp`, `qwen`, `droid exec`, including through `npx`, `pnpm dlx`, `bunx`, `sudo`, `env` and `timeout`. Comments, `echo` text and here-document bodies are not counted.
-- Local composite actions (`uses: ./path`), followed up to four levels, with their `inputs.*` filled in from the caller.
+- Local composite actions (`uses: ./path`), followed up to five levels deep, with their `inputs.*` filled in from the caller.
 - Reusable workflows in the same repository (`uses: ./.github/workflows/x.yml`), checked with the caller's triggers and only the secrets the caller passes. A reusable workflow with no caller in the repository is checked for its own settings only.
 - [GitHub Agentic Workflows](https://github.github.com/gh-aw/) markdown files. Their generated `.lock.yml` files are skipped, because the compiler adds a firewall and keeps model keys in a proxy that the lock file's agent command does not show.
 - Agent settings committed to the repository: `.claude/settings.json`, `.gemini/settings.json` and `.codex/config.toml`.
@@ -60,11 +60,24 @@ Add a comment on the step's first line, on the line above it, or on the job's li
 
 ## In CI
 
-Upload SARIF to GitHub code scanning, next to other workflow checkers:
+Upload SARIF to GitHub code scanning, next to other workflow checkers. As a workflow of its own, for example `.github/workflows/kryptcode-scan.yml` (on a private repository, code scanning needs GitHub Code Security, and the job also needs `actions: read`):
 
 ```yaml
+name: kryptcode scan
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  security-events: write      # upload the results
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL https://kryptcode.com/install.sh | sh
       - run: kryptcode scan --format sarif --fail-on none > kryptcode.sarif
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: kryptcode.sarif
           category: kryptcode-scan
@@ -91,7 +104,7 @@ Most fixes come down to three things:
 - **critical**: anyone can start the agent, it can reach secrets, and it also runs with no limits or with outsider text in its prompt.
 - **high**: anyone can steer an agent that can reach secrets or a token that can change code, or outsider-controlled output runs as code.
 - **medium**: the agent is started only by trusted users but reads outsiders' text while holding secrets, or a narrower leak path exists.
-- **low**: worth fixing, with less at stake.
+- **low**: worth fixing, with less at stake, for example a model call with no tools that anyone can start.
 - **info**: a setting that only matters if the workflow later runs on outsiders' input. Hidden unless you pass `--min-severity info`.
 
 ## Rules
@@ -118,13 +131,13 @@ Fix: limit the agent's tools, keep secrets out of its job, and keep real keys ou
 
 ### event-text-in-prompt
 
-`${{ github.event.issue.body }}`, `${{ github.event.comment.body }}`, `${{ github.head_ref }}` or similar is pasted into the prompt, the system prompt or the agent's command line, directly or through an environment variable.
+`${{ github.event.issue.body }}`, `${{ github.event.comment.body }}`, `${{ github.head_ref }}` or similar is pasted into the prompt, the system prompt or the agent's command line, directly or through an environment variable. For a model call with no tools it is low, since the text can only change the model's answer, and it is not raised on `pull_request`, where runs from forks have no secrets.
 
 Fix: tell the agent which issue or pull request to look at, and let it read the text as data.
 
 ### agent-unrestricted
 
-The agent may run any command or skips its sandbox: `--dangerously-skip-permissions`, `bypassPermissions`, `Bash` or `Bash(*)` or an open `WebFetch` in allowed tools, Codex `danger-full-access`, `--dangerously-bypass-approvals-and-sandbox` or `safety-strategy: unsafe`, Gemini yolo mode, Copilot `--allow-all-tools`, Aider `--yes-always`. On workflows that outsiders can steer, this raises the other findings to critical or high. Alone it is info.
+The agent may run any command or skips its sandbox: `--dangerously-skip-permissions`, `bypassPermissions`, `Bash` or `Bash(*)` or an open `WebFetch` in allowed tools, Codex `danger-full-access`, `--dangerously-bypass-approvals-and-sandbox` or `safety-strategy: unsafe`, Gemini yolo mode, Copilot `--allow-all-tools`, Aider `--yes-always` (or `--yes`). On workflows that outsiders can steer, this raises the other findings to critical or high. Alone it is info.
 
 ### agent-output-in-shell
 
@@ -164,7 +177,7 @@ The agent gets a stored token (`github_token: ${{ secrets.MY_PAT }}`) instead of
 
 ### agent-config-unrestricted
 
-A committed `.claude/settings.json`, `.gemini/settings.json` or `.codex/config.toml` turns off permission prompts or allows any shell command, and agents in this repository's workflows load it.
+A committed `.claude/settings.json`, `.gemini/settings.json` or `.codex/config.toml` turns off permission prompts or allows any shell command (`Bash` in Claude Code's `permissions.allow`, `run_shell_command` in Gemini CLI's `tools.allowed`), and agents in this repository's workflows load it.
 
 ### agentic-workflow-open-roles
 

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -108,5 +109,27 @@ func TestMemoryEdges(t *testing.T) {
 	res, _ = Memory(map[string][]byte{".github/workflows/bad.yml": []byte("on: [\n")})
 	if len(res.Errors) != 1 {
 		t.Fatalf("bad yaml: errors=%v", res.Errors)
+	}
+}
+
+// A caller that has only the workflows learns which other files to add.
+func TestMemoryNamesMissingFiles(t *testing.T) {
+	files := map[string][]byte{".github/workflows/w.yml": []byte("on: issues\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - {uses: ./, with: {k: v}}\n      - uses: ./act@main\n      - uses: ./../outside\n      - uses: actions/checkout@v4\n")}
+	res, err := Memory(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"act/action.yaml", "act/action.yml", "action.yaml", "action.yml"}
+	if !slices.Equal(res.Missing, want) {
+		t.Fatalf("missing %q, want %q", res.Missing, want)
+	}
+	files["action.yml"] = []byte("runs:\n  using: composite\n  steps:\n    - uses: ./inner\n      shell: bash\n")
+	files["act/action.yaml"] = []byte("runs: {using: node20, main: x.js}\n")
+	if res, err = Memory(files); err != nil {
+		t.Fatal(err)
+	}
+	// act/action.yml is asked for first and still isn't there.
+	if want := []string{"act/action.yml", "inner/action.yaml", "inner/action.yml"}; !slices.Equal(res.Missing, want) {
+		t.Fatalf("missing %q, want %q", res.Missing, want)
 	}
 }

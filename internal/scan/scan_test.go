@@ -150,14 +150,25 @@ var fixtures = map[string][]string{
 	"bad-pr-author-on-review-comment": {"outsider-starts-agent critical"},
 	"bad-issue-assoc-on-comment":      {"outsider-starts-agent critical"},
 	"gated-issue-author-on-issues":    {"agent-unrestricted info"},
-	"safe-agentic":                    nil,
-	"safe-fork-pr":                    nil,
-	"safe-gated-author":               nil,
-	"safe-ignored":                    nil,
-	"safe-kryptcode":                  nil,
-	"safe-not-agents":                 nil,
-	"safe-reusable-no-caller":         nil,
-	"safe-trusted-triggers":           {"agent-unrestricted info"},
+	// A model call with no tools: anyone can start it or write its prompt,
+	// but there is nothing it could take, so low.
+	"open-inference":        {"event-text-in-prompt low", "outsider-starts-agent low"},
+	"open-inference-output": {"outsider-starts-agent low unclear"},
+	"open-pr-agent":         {"outsider-starts-agent low"},
+	"gated-inference":       nil,
+	// allow-bots opens every event, not only pull requests and comments.
+	"bad-codex-allow-bots":    {"outsider-starts-agent low"},
+	"bad-aider-yes":           {"outsider-starts-agent critical"},
+	"bad-settings-gemini":     {"agent-config-unrestricted low"},
+	"safe-settings-gemini":    nil,
+	"safe-agentic":            nil,
+	"safe-fork-pr":            nil,
+	"safe-gated-author":       nil,
+	"safe-ignored":            nil,
+	"safe-kryptcode":          nil,
+	"safe-not-agents":         nil,
+	"safe-reusable-no-caller": nil,
+	"safe-trusted-triggers":   {"agent-unrestricted info"},
 }
 
 func TestFixtures(t *testing.T) {

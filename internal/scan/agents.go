@@ -557,7 +557,8 @@ func unsafeMode(family string, inputs map[string]value, args string) []string {
 	case "copilot":
 		add(strings.Contains(all, "--allow-all-tools") || strings.Contains(all, "--allow-all") || strings.Contains(all, "--yolo"), "all tools allowed")
 	case "aider":
-		add(strings.Contains(all, "--yes-always") || yoloFlagRe.MatchString(all), "--yes-always")
+		// Aider takes any clear start of a flag, so --yes is --yes-always.
+		add(aiderYesRe.MatchString(all), "--yes-always")
 	default:
 		add(strings.Contains(all, "--dangerously-skip-permissions"), "--dangerously-skip-permissions")
 		add(strings.Contains(all, "--yolo"), "--yolo")
@@ -568,6 +569,7 @@ func unsafeMode(family string, inputs map[string]value, args string) []string {
 var (
 	bypassPermsRe  = regexp.MustCompile(`(?i)(--permission-mode[= ]+["']?bypassPermissions|"?defaultMode"?\s*:\s*"?bypassPermissions)`)
 	yoloFlagRe     = regexp.MustCompile(`(^|\s)(--yolo|-y|--yes-always)(\s|$|=)`)
+	aiderYesRe     = regexp.MustCompile(`(^|\s)--yes(-[a-z]*)?(\s|$|=)`)
 	approvalYoloRe = regexp.MustCompile(`--approval-mode[= ]+["']?yolo|"?approvalmode"?\s*:\s*"?yolo`)
 	toolTokenRe    = regexp.MustCompile(`(?:^|[\s,"'\[])(Bash|WebFetch)(\((\*|:\*)?\))?(?:$|[\s,"'\]])`)
 )

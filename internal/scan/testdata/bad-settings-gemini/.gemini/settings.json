@@ -1,0 +1,6 @@
+{
+  // Gemini CLI allows comments here.
+  "tools": {
+    "allowed": ["read_file", "run_shell_command"]
+  }
+}
