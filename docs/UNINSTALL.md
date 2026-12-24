@@ -37,6 +37,8 @@ Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit 
    kryptcode logout github     # once per connection in the config
    ```
 
+   If the connection has a `client_id_env` or `client_secret_env`, run this in the shell where that variable is set. The other secrets are not needed.
+
    If a provider has no revocation endpoint, `logout` says so. Remove the app's access in that provider's account settings.
 
 3. **Undo any trust you added for the KryptCode CA.** `kryptcode exec` and `kryptcode env` only point the agent's own environment at the CA, so there is nothing to undo unless you added it somewhere yourself. If you did, remove it there. Find it by the fingerprint `kryptcode ca` prints, or by its name, which starts with `KryptCode local CA`:

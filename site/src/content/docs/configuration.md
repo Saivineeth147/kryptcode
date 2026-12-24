@@ -5,7 +5,7 @@ source: "docs/CONFIG.md"
 ---
 Every key in `kryptcode.yaml`. For the commands, see [CLI.md](/docs/cli). For a full starter file, see [examples/kryptcode.yaml](https://github.com/Saivineeth147/kryptcode/blob/main/examples/kryptcode.yaml), or run `kryptcode init`.
 
-The config file is `$KRYPTCODE_CONFIG`, or `~/.kryptcode/kryptcode.yaml`, unless a command gets `--config`. `kryptcode check` reads it and lists every problem at once.
+The config file is `$KRYPTCODE_CONFIG`, or `~/.kryptcode/kryptcode.yaml`, unless a command gets `--config`. `kryptcode check` reads it and lists every problem at once. Unknown keys and values of the wrong type come first, on their own; the other problems show once those are fixed.
 
 ## General rules
 
@@ -26,9 +26,9 @@ The config file is `$KRYPTCODE_CONFIG`, or `~/.kryptcode/kryptcode.yaml`, unless
 | `require_agent_auth` | `false` | When true, every request must name an agent from `agents` and carry its token, and every agent must have `token_env` or `token_file`. When true, `agents` must not be empty. When false, a request with no agent name counts as agent `unknown`. Either way, a request that names a listed agent must carry that agent's token, if it has one. `kryptcode init` writes a config with this set to `true`. |
 | `home` | `~/.kryptcode` | Folder for OAuth sign-ins (`grants/`) and the default audit log. |
 | `audit_log` | `HOME/audit.jsonl` | Audit log file, one JSON object per line. HOME is the `home` key. |
-| `max_buffered_body_mb` | `16` | Request bodies up to this size (in MB) are read whole before the placeholder swap, and decompressed if gzip or deflate. Larger plain bodies are swapped as they stream; larger compressed bodies are passed on without being scanned. On an MCP server's host, larger bodies are refused. `0` means 16. Must not be negative. |
+| `max_buffered_body_mb` | `16` | Request bodies up to this size (in MB) are read whole before the placeholder swap, and decompressed if gzip or deflate. Larger plain bodies are swapped as they stream; larger compressed bodies, and bodies of any size in an encoding other than gzip or deflate (such as `br` or `zstd`), are passed on without being scanned or swapped, also with `unbound_placeholder: deny`. The audit log notes it. On an MCP server's host, larger bodies are refused. `0` means 16. Must not be negative. |
 | `unbound_placeholder` | `pass` | What to do with a placeholder where it may not be swapped (another host, another part of the request, another agent, plain HTTP). `pass` sends it on unchanged and notes it in the audit log. `deny` refuses the request with 403. See [Placeholders that are not swapped](#placeholders-that-are-not-swapped). |
-| `secrets_over_plain_http` | `false` | Swap placeholders in plain `http://` requests too. Off, secrets are only sent over HTTPS. |
+| `secrets_over_plain_http` | `false` | Swap placeholders in plain `http://` requests too. Off, secrets are only sent over HTTPS. Not for OAuth connections: their tokens are only ever sent over HTTPS. |
 | `upstream_proxy` | none | An `http://` or `https://` proxy URL for the requests KryptCode forwards for agents. Without it, they go out directly; `HTTPS_PROXY` in KryptCode's environment is not used for them. OAuth sign-in and token requests do not use this key; they follow the usual `HTTPS_PROXY` variables. |
 | `agents` | none | Agent identities. See [agents](#agents). |
 | `secrets` | none | Real secrets and their placeholders. See [secrets](#secrets). |
@@ -136,7 +136,7 @@ To really keep an agent away from your keys, run it where it cannot reach them: 
 
 ### Placeholders that are not swapped
 
-A placeholder is left as it is when its secret is not bound to the host, not allowed for the agent, not allowed in that part of the request, or the request is plain HTTP (unless `secrets_over_plain_http` is true). With `unbound_placeholder: pass` (the default) the request goes on and the audit log notes it; a placeholder is worthless on its own. With `deny`, the request is refused with 403. Agents often carry placeholders in their conversation, which goes to the model API, so `deny` can break agent sessions.
+A placeholder is left as it is when its secret is not bound to the host, not allowed for the agent, not allowed in that part of the request, or the request is plain HTTP (unless `secrets_over_plain_http` is true). With `unbound_placeholder: pass` (the default) the request goes on and the audit log notes it; a placeholder is worthless on its own. With `deny`, the request is refused with 403. Two cases are always refused with 403, also with `pass`, at a connection's resource host: an OAuth placeholder in `Authorization` with other text next to it, and one sent over plain HTTP. Agents often carry placeholders in their conversation, which goes to the model API, so `deny` can break agent sessions.
 
 ## rules
 
@@ -216,7 +216,7 @@ An OAuth connection lets agents call an OAuth-protected API without holding a re
 | `scope_on_refresh` | from provider | Whether the provider accepts a narrower scope on refresh. Per-agent `scopes` only take effect when true. |
 | `scopes` | none | Scopes to ask for at sign-in. For `mcp`, none means the scopes the server publishes. |
 | `resource_hosts` | from provider | [Host patterns](#host-patterns) the access token may be sent to. `*` is not allowed. Required for `generic`. |
-| `token_ttl` | `15m` | Longest life of an access token KryptCode hands out, between `1m` and `24h`. Never longer than the provider's own expiry. |
+| `token_ttl` | `15m` | Longest life of an access token KryptCode hands out, between `1m` and `24h`. Never longer than the provider's own expiry. It does not apply where an MCP server gives no refresh token: see [OAUTH.md](/docs/oauth#how-it-works). |
 | `dpop` | `auto` | `off`, `auto` (use DPoP if the server returns DPoP tokens) or `required` (refuse Bearer tokens). |
 | `placeholder` | `kcp_oauth_NAME` | What agents send instead of a token. Same format and uniqueness rules as a secret's placeholder. |
 | `export_as` | none | Environment variable names that get the placeholder in `kryptcode env` and `kryptcode exec`. Two secrets or connections cannot export the same name. |
@@ -224,7 +224,9 @@ An OAuth connection lets agents call an OAuth-protected API without holding a re
 | `redirect_port` | `0` (any free port) | Port on `127.0.0.1` for the sign-in redirect, `http://127.0.0.1:PORT/callback`. Set it if your app only accepts a fixed redirect URL. |
 | `agents` | every agent | A list of `{name, scopes}`. When set, only these agents may use the connection. An agent's `scopes` must be a subset of the connection's `scopes`. |
 
-`auth_url`, `token_url`, `revoke_url` and `resource` must be `https`, or `http` on `localhost`, `127.0.0.1` or `::1`. The placeholder is only swapped in the `Authorization` header, and only on the resource hosts.
+`auth_url`, `token_url` and `revoke_url` must be `https`, or `http` on `localhost`, `127.0.0.1` or `::1`. `resource` has to be `https` to be of use: `http` on this machine is accepted, but tokens are only sent over HTTPS, and `kryptcode exec` and `kryptcode env` tell agents to go to `localhost` directly. `check` and `run` warn about it.
+
+The placeholder is swapped only as `Authorization: Bearer PLACEHOLDER`, and only on the resource hosts. Inside `Authorization: Basic ...` it is passed on unchanged, and the audit log notes it under `unbound_placeholders`.
 
 Provider defaults:
 
@@ -267,7 +269,7 @@ Tool rules for remote MCP servers (JSON-RPC over HTTP). Every request with a bod
 | Key | Default | Meaning |
 |---|---|---|
 | `name` | required | Unique among MCP servers. |
-| `url` | required | The server's URL: `https`, or `http` on `localhost`, `127.0.0.1` or `::1`. Every path on its host and port is checked, not only this path. One MCP server per host and port. |
+| `url` | required | The server's URL: `https`, or `http` on `localhost`, `127.0.0.1` or `::1`. Agents started with `kryptcode exec` or `kryptcode env` go to a server on `localhost` directly, so the tool rules do not hold there; `check` and `run` warn about it. Every path on its host and port is checked, not only this path. One MCP server per host and port. |
 | `default` | `deny` | Action for a tool that no tool rule matches. |
 | `hide_denied` | `true` | Remove tools the agent may not call from `tools/list` replies. Tools set to `ask` stay listed. |
 | `tools` | none | Tool rules, in order. First match wins. |

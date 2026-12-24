@@ -24,6 +24,7 @@ kryptcode COMMAND [FLAGS] [ARGS]
 | [`logout`](#logout) | Forget an OAuth sign-in |
 | [`scan`](#scan) | Check CI workflows for AI agents that outsiders can steer |
 | [`ca`](#ca) | Show the CA file and fingerprint |
+| [`completion`](#completion) | Print a shell completion script |
 | [`hook`](#hook) | Answer a hook of the agent plugins |
 | [`version`](#version) | Print the version |
 | [`help`](#help) | Show help |
@@ -51,7 +52,9 @@ A missing `--agent` and a wrong number of arguments return 1, not 2.
 
 ## Which commands need the real secrets
 
-`run`, `check`, `login` and `logout` read the whole config, so every `from_env` and `from_file` secret, every agent token and every OAuth client setting (`client_id_env`, `client_secret_env`) must be available. Run them in the shell that holds the real secrets.
+`run` and `check` read the whole config, so every `from_env` and `from_file` secret, every agent token and every OAuth client setting (`client_id_env`, `client_secret_env`) must be available. Run them in the shell that holds the real secrets.
+
+`login NAME` and `logout NAME` need only the variables of that one connection (`client_id_env`, `client_secret_env`), if it has any. The other secrets do not need to be set.
 
 Only `run` and `check --read-keys` read keys from the macOS keychain (`from_keychain`), so only they can make macOS ask you to approve. They say on stderr which secret they are about to read, and wait up to 5 minutes for you.
 
@@ -75,11 +78,11 @@ kryptcode init [--config PATH]
 
 In the config file's folder (created with mode 0700), `init`:
 
-- creates the CA (`ca.pem`, and `ca-key.pem` with mode 0600) if there is none, and writes `ca-bundle.pem` (system roots plus the KryptCode CA) every time;
+- creates the CA (`ca.pem`, and `ca-key.pem` with mode 0600) if there is none, if it has expired or if one of the two files is missing, and says so; it writes `ca-bundle.pem` (system roots plus the KryptCode CA) every time;
 - writes the starter config (mode 0600) if the file does not exist, and leaves an existing one as it is;
 - writes a random token to `agents/claude-code.token`, `agents/codex.token`, `agents/copilot.token`, `agents/grok.token`, `agents/muse.token`, `agents/opencode.token` and `agents/openclaw.token` (mode 0600), keeping any that exist.
 
-It is safe to run again. The CA is valid for 2 years.
+It is safe to run again. The CA is valid for 2 years, and `run` and `doctor` warn from 30 days before it ends. Once it has expired, run `kryptcode init` again. After a new CA, restart `kryptcode run` and the agents.
 
 ```sh
 kryptcode init
@@ -99,11 +102,11 @@ kryptcode run [--config PATH] [--approval-timeout DURATION]
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
 | `--approval-timeout` | `1m` | How long an `ask` rule waits for an answer before refusing. |
 
-`run` loads the config (warnings are printed on stderr), creates the CA if it is missing, opens the audit log and listens on `listen`. It prints the address, the CA fingerprint, the audit log path and the secret names on stderr.
+`run` loads the config (warnings are printed on stderr), creates the CA if there is none, opens the audit log and listens on `listen`. With an expired CA it does not start, and says to run [`kryptcode init`](#init). It prints the address, the CA fingerprint, the audit log path and the secret names on stderr.
 
-When a request matches an `ask` rule (a host rule or an MCP tool rule), `run` asks in its own terminal: `y` allows once, `a` allows the same thing until KryptCode stops, `n` or Enter refuses. No answer within `--approval-timeout` means refused. If stdin is not a terminal, every `ask` is refused, and `run` says so when it starts.
+When a request matches an `ask` rule (a host rule or an MCP tool rule), `run` asks in its own terminal: `y` allows once, `n` or Enter refuses. `a` allows it until KryptCode stops: that agent may then send the same method to that host, whatever the path and also where another `ask` rule matches, or call that MCP tool. No answer within `--approval-timeout` means refused. If stdin is not a terminal, every `ask` is refused, and `run` says so when it starts.
 
-Ctrl-C or SIGTERM stops it. New requests are refused (`shutting_down`), an `ask` still waiting is refused, and open requests, also those inside HTTPS tunnels, get up to 5 seconds to finish. Requests still open after that are cut off and written to the audit log with the note `cut_off_at_shutdown`. A second Ctrl-C quits at once. The exit code is then 0.
+Ctrl-C or SIGTERM stops it. New requests are refused (`shutting_down`), an `ask` still waiting is refused, and open requests, also those inside HTTPS tunnels, get up to 5 seconds to finish. Requests still open after that are cut off and written to the audit log with the note `cut_off_at_shutdown`. The exit code is 0. A second Ctrl-C quits at once, and the exit code is then not 0.
 
 ```sh
 GITHUB_TOKEN=ghp_... kryptcode run
@@ -126,7 +129,7 @@ kryptcode check [--config PATH] [--json] [--read-keys]
 
 Without `--read-keys`, a key in the keychain is not read, and macOS asks you nothing. `check` then tests the names, and that this system has a keychain, and says `not read` for the secret (`state` in the JSON).
 
-`check` lists every problem in the config at once and exits 1, or prints a summary and exits 0: listen address, default action, audit log path, agents, secrets with their placeholders and hosts, OAuth connections (and whether each is signed in), MCP servers with their tool rules, and host rules in the order they are applied. Warnings are printed on stderr with a `warning:` prefix and do not fail the check.
+`check` lists every problem in the config at once and exits 1 (unknown keys and values of the wrong type come first, on their own), or prints a summary and exits 0: listen address, default action, audit log path, agents, secrets with their placeholders and hosts, OAuth connections (and whether each is signed in), MCP servers with their tool rules, and host rules in the order they are applied. Warnings are printed on stderr with a `warning:` prefix and do not fail the check.
 
 ```sh
 GITHUB_TOKEN=ghp_... kryptcode check
@@ -151,7 +154,7 @@ kryptcode doctor [--config PATH] [--agent NAME] [--json] [--timeout DURATION]
 Checks, in order:
 
 1. `config`: the config loads. Each config warning is a `warn` line.
-2. `ca`: the CA file exists, is a PEM certificate and has not expired. `ca key` fails if the CA key is readable by other users (not checked on Windows).
+2. `ca`: the CA file exists, is a PEM certificate and has not expired. In its last 30 days this is a `warn`. `ca key` fails if the CA key is readable by other users (not checked on Windows).
 3. `gateway`: something answers at `listen` with the KryptCode health reply.
 4. `agent NAME`: a request sent through the gateway as that agent, with its token, over TLS from the KryptCode CA. The gateway answers this request itself; nothing leaves your machine.
 5. `secret NAME`: for each secret the agent may use, the running gateway has a value for it, or, for an OAuth connection, a saved sign-in exists.
@@ -197,11 +200,11 @@ kryptcode exec --agent NAME [--config PATH] [--lock [--lock-allow-port PORT]...]
 | `--lock` | off | Linux and macOS. The operating system keeps the agent behind KryptCode: see [The lock](#the-lock). |
 | `--lock-allow-port` | none | With `--lock`, a port on this machine's `localhost` that the agent may also reach, for example a local database. On macOS the agent may also listen on it. Can be repeated. |
 
-Runs COMMAND with the current environment plus the variables in [Agent environment](#agent-environment). Before that it removes KryptCode's own credentials: every variable named by a secret's `from_env`, an agent's `token_env` or an OAuth connection's `client_secret_env`, and every other variable whose value contains a real secret, as `run` would read it (from `from_env` variables, `from_file` files and `value:`), an OAuth client secret, or another agent's token. So a second copy such as `GH_TOKEN` next to `GITHUB_TOKEN` does not reach the agent. It also removes proxy settings some tools read instead of `HTTPS_PROXY` (`npm_config_proxy`, `npm_config_https_proxy`, `npm_config_http_proxy`, `npm_config_noproxy`, `YARN_PROXY`, `YARN_HTTPS_PROXY`, `YARN_HTTP_PROXY`, `GLOBAL_AGENT_*_PROXY`, `SOCKS_PROXY`, `SOCKS5_PROXY`, `PIP_PROXY`, `CARGO_HTTP_PROXY`, `BUNDLE_HTTP_PROXY`, `BUNDLE_HTTPS_PROXY`, `GIT_PROXY_COMMAND`, any case). It also removes `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN` and `OP_SESSION_*`, which open 1Password. Each variable it removes for these reasons is named on stderr, never its value. Stdin, stdout and stderr are the terminal's. Ctrl-C goes to the agent, not to `exec`; SIGTERM and SIGHUP sent to `exec` are passed on to the agent.
+Runs COMMAND with the current environment plus the variables in [Agent environment](#agent-environment). Before that it removes KryptCode's own credentials: every variable named by a secret's `from_env`, an agent's `token_env` or an OAuth connection's `client_secret_env`, and every other variable whose value contains a real secret, as `run` would read it (from `from_env` variables, `from_file` files and `value:`), an OAuth client secret, or another agent's token. So a second copy such as `GH_TOKEN` next to `GITHUB_TOKEN` does not reach the agent. It also removes proxy settings some tools read instead of `HTTPS_PROXY` (`npm_config_proxy`, `npm_config_https_proxy`, `npm_config_http_proxy`, `npm_config_noproxy`, `YARN_PROXY`, `YARN_HTTPS_PROXY`, `YARN_HTTP_PROXY`, `GLOBAL_AGENT_*_PROXY`, `SOCKS_PROXY`, `SOCKS5_PROXY`, `PIP_PROXY`, `CARGO_HTTP_PROXY`, `BUNDLE_HTTP_PROXY`, `BUNDLE_HTTPS_PROXY`, `GIT_PROXY_COMMAND`, any case). It also removes `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN` and `OP_SESSION_*`, which open 1Password. It names on stderr each one that you may not expect (copies, proxy settings and `OP_*`), never its value. It does not name the variables that the config itself names. Stdin, stdout and stderr are the terminal's. Ctrl-C goes to the agent, not to `exec`; SIGTERM and SIGHUP sent to `exec` are passed on to the agent.
 
 An agent that is meant to use 1Password itself, with a token of its own, has to be started without `exec`: there is no option to let such a token through. Set up the proxy with [`env`](#env), then set the token in that terminal. The agent then holds a real credential, which KryptCode cannot limit.
 
-Some agents can hand a session to a background process shared by all their sessions, which keeps the environment it was first started with. `exec` keeps them out of it: it adds `--no-daemon` to an interactive `codex` and `--no-leader` to `grok`, and says so on stderr. It refuses to start `codex --remote`, `codex app-server proxy`, `grok --leader`, and a Codex before 0.156 while a background server is running (on Windows, always). Behind another program, such as `npx codex` or `sh -c grok`, it adds nothing and refuses until the option is there. It cannot look into scripts and aliases. It also asks for a choice about Muse Code's network sandbox. See [Codex](/docs/agents/codex), [Grok Build](/docs/agents/grok-build) and [Muse Code](/docs/agents/muse-code).
+Some agents can hand a session to a background process shared by all their sessions, which keeps the environment it was first started with. `exec` keeps them out of it: it adds `--no-daemon` to an interactive `codex`, `--no-leader` to `grok` and `--standalone` to OpenCode 2, and says so on stderr. It refuses to start `codex --remote`, `codex app-server proxy`, `grok --leader`, `opencode --server`, `opencode attach`, `claude --bg`, `claude agents`, and a Codex before 0.156 while a background server is running (on Windows, always). Behind another program, such as `npx @openai/codex` or `sh -c grok`, it adds nothing and refuses until the option is there. It cannot look into scripts and aliases. It also asks for a choice about Muse Code's network sandbox. See [Claude Code](/docs/agents/claude-code), [Codex](/docs/agents/codex), [OpenCode](/docs/agents/opencode), [Grok Build](/docs/agents/grok-build) and [Muse Code](/docs/agents/muse-code).
 
 On Windows, npm installs agents behind batch files, such as `codex.cmd`. `exec` starts the program behind a batch file of npm's directly, so its arguments arrive unchanged, whatever characters they hold. Any other batch file is started through `cmd.exe`, which cannot take every text safely: `exec` refuses a line break, a double quote together with one of `& | < > ^ ( )`, and more than about 8,000 characters. Give such text to the agent on its standard input or in a file.
 
@@ -317,6 +320,8 @@ The answer starts with `ALLOWED`, `ASKS FIRST` or `REFUSED`, with the `reason` a
 $ kryptcode why --agent codex --method DELETE https://api.github.com/repos/me/app
 REFUSED: DELETE https://api.github.com as agent codex (policy)
   Rule 3 "github-no-delete": deny DELETE to api.github.com.
+
+This answer comes from /home/me/.kryptcode/kryptcode.yaml. A gateway that is already running uses the config it started with; restart it after a change.
 ```
 
 - The request goes through the same code as in the gateway, with the network cut off. Nothing is sent, nobody is asked for approval, and nothing is written to the audit log.
@@ -355,7 +360,7 @@ It reads the last 4 MB of the log. It leaves out paths and arguments, which can 
 Answer a hook of the [agent plugins](/docs/agents/plugins). The plugins run it; you do not need to.
 
 ```
-kryptcode hook session-start [--config PATH]
+kryptcode hook [--config PATH] session-start
 ```
 
 It makes the same check as `status` with a 2 second limit and prints the result in the form the agent expects.
@@ -372,7 +377,7 @@ kryptcode login [--config PATH] NAME
 |---|---|---|
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
 
-NAME is an entry under `oauth:` in the config. `login` prints a link and tries to open it in your browser, then waits up to 5 minutes for the redirect to `http://127.0.0.1:PORT/callback` (PORT is `redirect_port`, or a free port). For `provider: mcp` it first finds the server's authorization server and registers a client, unless `client_id` is set. On success it saves the sign-in to `HOME/grants/NAME.json` (HOME is the config's `home`, default `~/.kryptcode`). Ctrl-C cancels. See [OAUTH.md](/docs/oauth) and [MCP.md](/docs/mcp).
+NAME is an entry under `oauth:` in the config. `login` prints a link and tries to open it in your browser, then waits up to 5 minutes for the redirect to `http://127.0.0.1:PORT/callback` (PORT is `redirect_port`, or a free port). For `provider: mcp` it first finds the server's authorization server and registers a client, unless `client_id` is set. On success it saves the sign-in to `HOME/grants/NAME.json` (HOME is the config's `home`, default `~/.kryptcode`). A running `kryptcode run` picks it up without a restart. Ctrl-C cancels. See [OAUTH.md](/docs/oauth) and [MCP.md](/docs/mcp).
 
 ```sh
 kryptcode login github
@@ -391,7 +396,7 @@ kryptcode logout [--config PATH] NAME
 |---|---|---|
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
 
-`logout` asks the provider to revoke the refresh token (or the access token, if there is no refresh token) at `revoke_url`, or at the revocation endpoint found when signing in to an MCP server. Then it deletes `HOME/grants/NAME.json`. If there is no revocation endpoint, it deletes the file and tells you to remove the app's access in the provider's settings. If revocation fails, it keeps the file so you can try again, and exits 1. A running `kryptcode run` keeps tokens it holds in memory until you restart it. If NAME is not signed in, `logout` says so and exits 0.
+`logout` asks the provider to revoke the refresh token (or the access token, if there is no refresh token) at `revoke_url`, or at the revocation endpoint found when signing in to an MCP server. Then it deletes `HOME/grants/NAME.json`. If there is no revocation endpoint, it deletes the file and tells you to remove the app's access in the provider's settings. If revocation fails, it keeps the file so you can try again, and exits 1. A running `kryptcode run` notices at its next refresh: it forgets the sign-in and answers `oauth_login_needed`. Until then, an access token it holds in memory can still be used, normally for no longer than `token_ttl`: restart `kryptcode run` to drop it at once. If NAME is not signed in, `logout` says so and exits 0.
 
 ```sh
 kryptcode logout github
@@ -490,14 +495,14 @@ Read because the config names them (see [CONFIG.md](/docs/configuration)):
 
 | Config key | Read by |
 |---|---|
-| `secrets[].from_env` | `run`, `check`, `login`, `logout` |
+| `secrets[].from_env` | `run`, `check`. If it is set, `env`, `exec` and `why` look at it too, to keep the value from the agent. |
 | `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN`, `OP_SESSION_*` | nothing. They open 1Password, so `env` and `exec` keep them from the agent. |
-| `agents[].token_env` | every command that loads the config (all but `init`, `ca`, `version` and `help`) |
+| `agents[].token_env` | `run`, `check`, `env`, `exec`, `doctor`, `why` |
 | `oauth[].client_id_env`, `oauth[].client_secret_env` | `run`, `check`, `login`, `logout` |
 
 ## Agent environment
 
-`env` prints these and `exec` sets them for the agent. `LISTEN` is the config's `listen`; `DIR` is the config file's folder.
+`env` prints these and `exec` sets them for the agent. `LISTEN` is the config's `listen`; `DIR` is the config file's folder, always as an absolute path.
 
 | Variable | Value |
 |---|---|

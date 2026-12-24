@@ -50,7 +50,7 @@ Windows, in PowerShell:
 irm https://kryptcode.com/install.ps1 | iex
 ```
 
-The installer checks the download, then offers to run `kryptcode init`. Other ways, such as `go install` and Docker, are on the [install page](https://kryptcode.com/docs/install).
+The installer checks the download, then offers to run `kryptcode init`. KryptCode runs on macOS (13 or newer), Windows (10 or Server 2016, or newer) and Linux (kernel 3.2 or newer), on amd64 and arm64. Other ways to install, such as `go install` and Docker, are on the [install page](https://kryptcode.com/docs/install).
 
 ```sh
 kryptcode init                      # local CA, agent tokens, starter config in ~/.kryptcode
@@ -68,7 +68,7 @@ kryptcode exec --agent claude-code -- sh -c 'echo $GITHUB_TOKEN; curl -s -o /dev
 # kcp_github    the agent only ever sees the placeholder
 # 200           GitHub got the real token
 
-tail -n 1 ~/.kryptcode/audit.jsonl  # one line per decision; secrets are never written
+tail -n 1 ~/.kryptcode/audit.jsonl  # one line per request; secrets are never written
 ```
 
 Now start your agent the same way:
@@ -132,7 +132,7 @@ Host patterns: `example.com`, `*.example.com` (subdomains only), `*`, IP address
 | Host with no allow rule | Tunnel refused before any TLS |
 | Path or method a rule denies (deny and ask rules also catch other letter case, a trailing slash or `;parameters` in the path) | `403`, reason `policy` |
 | Method not in upper case (`delete`) | `400`, reason `bad_method` |
-| Placeholder sent to a host its secret is not bound to, in a part of the request the secret is not allowed in, or over plain HTTP | never swapped: passed on unchanged (a placeholder is worthless) and noted in the audit log. With `unbound_placeholder: deny`, `403` with reason `placeholder_for_other_host`, `placeholder_not_allowed_here` or `secret_over_plain_http` |
+| Placeholder sent to a host its secret is not bound to, in a part of the request the secret is not allowed in, or over plain HTTP | never swapped: passed on unchanged (a placeholder is worthless) and noted in the audit log. With `unbound_placeholder: deny`, `403` with reason `placeholder_for_other_host`, `placeholder_not_allowed_here` or `secret_over_plain_http`. An OAuth placeholder with other text next to it, or over plain HTTP, is always refused |
 | MCP tool call that the tool rules deny | never reaches the server; the agent gets a tool error it can read |
 | Paths with `..`, `//`, `..;` or `;` segments, or encoded (or double-encoded) slashes and dots | `400`, reason `ambiguous_path`. An encoded slash alone (npm asks for `/@scope%2fname`) is passed on hosts where no rule looks at the path |
 | `Host` header or TLS name that differs from the tunnel's host | refused |
@@ -172,7 +172,7 @@ From code, the [Python and TypeScript libraries](sdk/) plug KryptCode into the O
 
 ## Know the limits
 
-KryptCode keeps secrets out of what the agent reads and sends through its normal tools. By itself it is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read KryptCode's files and process environment. On Linux and macOS, start the agent with `kryptcode exec --lock` to close both: it can then reach the network only through KryptCode, and cannot read KryptCode's files or keys. Elsewhere, for hard isolation, run KryptCode as a different OS user or in a container, and run the agent in a sandbox whose only way out is KryptCode; [docs/HARDENING.md](docs/HARDENING.md) has a ready Docker setup. Echoed keys are caught as plain text, escaped, hex or base64, but not when a server splits one across fields or hashes it. Traffic to `localhost` does not go through KryptCode, so local services and local (stdin and stdout) MCP servers are not covered. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+KryptCode keeps secrets out of what the agent reads and sends through its normal tools. By itself it is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read KryptCode's files and process environment. On Linux (5.12 or later) and macOS, start the agent with `kryptcode exec --lock` to close both: it can then reach the network only through KryptCode, and cannot read KryptCode's files or keys. On Windows, or where the lock does not work, for hard isolation, run KryptCode as a different OS user or in a container, and run the agent in a sandbox whose only way out is KryptCode; [docs/HARDENING.md](docs/HARDENING.md) has a ready Docker setup. Echoed keys are caught as plain text, escaped, hex or base64, but not when a server splits one across fields or hashes it, or when its answer ends partway through one: do not bind a key to a host that quotes requests back cut short. Traffic to `localhost` does not go through KryptCode, so local services and local (stdin and stdout) MCP servers are not covered. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ## Roadmap
 

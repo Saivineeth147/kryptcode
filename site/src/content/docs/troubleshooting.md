@@ -9,9 +9,9 @@ Start with:
 kryptcode doctor
 ```
 
-It checks the config, the CA, that the gateway is running, that each agent's token is accepted, that TLS through the KryptCode CA works, and that every secret is loaded or signed in. Each failed check prints the fix.
+It checks the config, the CA, that the gateway is running, that each agent's token is accepted, that TLS through the KryptCode CA works, and that every secret is loaded or signed in. A failed check prints the fix, where there is one.
 
-When KryptCode refuses a request, the agent gets a JSON body with `"error": "blocked by kryptcode"`, a `reason` and a request `id`, and the response carries `X-KryptCode-Reason`. KryptCode removes any `X-KryptCode-*` header or trailer a server sends, so these headers always come from KryptCode. The same `id` is in the audit log:
+When KryptCode refuses a request, the agent gets a JSON body with `"error": "blocked by kryptcode"`, a `reason` and a request `id`, and the response carries `X-KryptCode-Reason`. There are two exceptions: a wrong agent name or token gets `407` with plain text, and a refused MCP tool call gets a tool error that the model can read. KryptCode removes any `X-KryptCode-*` header or trailer a server sends, so these headers always come from KryptCode. The same `id` is in the audit log:
 
 ```sh
 grep '"id":"REQUEST_ID"' ~/.kryptcode/audit.jsonl
@@ -27,6 +27,13 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 | `407 Proxy Authentication Required`, or `unknown agent or wrong token` | The agent's name or token does not match the running gateway's config. | Start agents with `kryptcode exec --agent NAME` or `kryptcode env`. After changing agents or tokens, restart `kryptcode run`. |
 | The agent's requests never show up in the audit log | The agent ignores `HTTPS_PROXY`, or was started outside `kryptcode exec`. | Use `kryptcode exec`. Some tools need their own proxy setting; see the pages in [agents/](https://github.com/Saivineeth147/kryptcode/tree/main/docs/agents/). |
 | Requests to `localhost` bypass KryptCode | `NO_PROXY` keeps local traffic local, on purpose. | Nothing to fix. KryptCode only handles traffic to other hosts. |
+
+## The agent does not start
+
+| What you see | Why | Fix |
+|---|---|---|
+| `kryptcode exec` refuses `claude --bg`, `claude agents`, `codex --remote`, `opencode attach`, `opencode --server` or `grok --leader` | The session would run in a background process that may have been started without KryptCode. | The page of that agent in [agents/](https://github.com/Saivineeth147/kryptcode/tree/main/docs/agents/) names the way that works. |
+| `is a batch file, and Windows cannot pass it ...` or `cannot safely pass it ...` | The agent is started by a batch file that npm did not write, and Windows would change the text or run a part of it. | Give the text to the agent on its standard input or in a file, or name the program itself, for example its `.exe`, after `--`. |
 
 ## The lock
 
@@ -49,6 +56,8 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 | What you see | Why | Fix |
 |---|---|---|
 | `certificate signed by unknown authority`, `self-signed certificate in certificate chain`, `unable to get local issuer certificate` | The agent does not trust the KryptCode CA. | `kryptcode exec` sets `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO`. A tool that reads none of these needs the CA file from `kryptcode ca` in its own setting. |
+| `certificate has expired`, or `kryptcode run` does not start because the CA has expired | The KryptCode CA is valid for 2 years. | `kryptcode init` makes a new one. Then restart `kryptcode run` and the agents. If you added the old CA somewhere yourself, replace it there. |
+| `ca.pem` or `ca-key.pem` is missing | One of the two files was deleted or not copied. | The same: `kryptcode init`, then restart `kryptcode run` and the agents. |
 | `kryptcode run` logs `TLS handshake failed (does the agent trust the KryptCode CA?)` | Same as above, seen from the gateway. | Same as above. |
 | Windows curl: `SEC_E_UNTRUSTED_ROOT`, or `revocation status is unknown` | Windows curl (Windows' own and the one in Git Bash) uses Schannel. It ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE`, and refuses a certificate whose revocation it cannot check; the KryptCode CA publishes no revocation list. | Start the agent with `kryptcode exec` or `kryptcode env`, which set `CURL_HOME` to a curl config for this. For a curl started some other way, pass `--cacert DIR/ca-bundle.pem --ssl-revoke-best-effort`. |
 | Windows Git: `SEC_E_UNTRUSTED_ROOT` | Git was set up to use Schannel, and ignores `GIT_SSL_CAINFO`. | `kryptcode exec` and `kryptcode env` set this up since 0.5.1. Before that, run `git config --global http.schannelUseSSLCAInfo true` and `git config --global http.schannelCheckRevoke false`, or `git config --global http.sslBackend openssl`. |
@@ -66,10 +75,10 @@ kryptcode why --agent codex --method DELETE https://api.github.com/repos/me/app
 | `reason` | Why | Fix |
 |---|---|---|
 | `host_not_allowed` (on connect) or `policy` | No rule allows this host, path or method for this agent (default deny), or a deny rule matched. | `kryptcode why` names the rule, and `kryptcode check` shows them all. Add an allow rule. |
-| `needs_approval`, `not_approved` | An `ask` rule matched and nobody answered `y` in the terminal running `kryptcode run`, or the wait ran out. | Answer in that terminal, or raise `--approval-timeout`. |
+| `needs_approval`, `not_approved` | An `ask` rule matched and nobody answered `y` in the terminal running `kryptcode run`, or the wait ran out. `needs_approval` means that `kryptcode run` has no terminal to ask in. | Run `kryptcode run` in a terminal and answer there, or raise `--approval-timeout`. |
 | `mcp_tool_denied` | The MCP tool policy does not allow this tool for this agent. | See [MCP.md](/docs/mcp). |
-| `placeholder_not_allowed_here` | An OAuth placeholder was sent somewhere other than the whole `Authorization` credential. | Send it as `Authorization: Bearer kcp_oauth_NAME`. |
-| `secret_over_plain_http` | A secret or OAuth token would go over plain `http://`. | Use HTTPS. Only if you must, set `secrets_over_plain_http: true`. |
+| `placeholder_not_allowed_here` | An OAuth placeholder has other text next to it in `Authorization`. With `unbound_placeholder: deny`, also any placeholder in a part of the request where it may not be swapped. | Send an OAuth placeholder as `Authorization: Bearer kcp_oauth_NAME`. For a secret, see `in` and `headers` in [CONFIG.md](/docs/configuration#secrets). |
+| `secret_over_plain_http` | An OAuth placeholder was sent over plain `http://`. With `unbound_placeholder: deny`, also a secret's placeholder. | Use HTTPS. For a secret, and only if you must, set `secrets_over_plain_http: true`. OAuth tokens are only ever sent over HTTPS. |
 | `host_header_mismatch`, `ambiguous_path`, `bad_host`, `bad_method` | The request looks crafted to make KryptCode and the server read it differently (`bad_method`: a method not in upper case, such as `delete`). | Fix the client. These are refused on purpose. |
 | `arguments_too_long_to_show` | An MCP tool call under an `ask` rule has more than 16 KB of arguments, too much to show in the approval prompt. | Allow or deny that tool instead of asking, or have the agent send smaller calls. |
 | `shutting_down` | KryptCode was stopping when the request arrived, or while it waited for an answer. | Start `kryptcode run` again; the agent can retry. |
@@ -82,6 +91,7 @@ The server answers 401 and the audit line has `unbound_placeholders` instead of 
 - The host must be in the secret's `hosts`.
 - The agent must be in the secret's `agents`, if that is set.
 - The placeholder must be in an allowed part of the request (`in`, by default the auth headers) and, if set, one of its `headers`.
+- An OAuth placeholder is swapped only as `Authorization: Bearer kcp_oauth_NAME`, not inside `Basic`.
 
 `kryptcode check` shows each secret's bindings. `kryptcode doctor` shows which hosts get the real value. If the gateway has no value for a secret, set its `from_env` variable in the shell that runs `kryptcode run` and restart.
 
@@ -94,7 +104,6 @@ The server answers 401 and the audit line has `unbound_placeholders` instead of 
 | `the keychain has no such item` | No generic password item has exactly this service and account. | Compare with `security find-generic-password -s SERVICE -a ACCOUNT` (without `-g` or `-w` it does not print the key). A job that the system starts (a LaunchDaemon) does not see your keychains at all: start KryptCode from your own session. |
 | `macOS cannot ask you here` | Over SSH, macOS shows no prompts. The keychain is locked there, even if it is open on the Mac's screen, or the item was added with `-T ""`. | `security unlock-keychain` in that SSH session is enough for items without `-T ""`. For the others, start KryptCode from a terminal on the Mac's own screen. |
 | `security did not answer within 5m0s` | A prompt was waiting for someone. | If the prompt is still on the screen, press Deny there first, also after you stopped KryptCode with Ctrl-C. Then start it again. Asking again while a prompt is open can leave macOS unable to show any more keychain prompts, so every start ends like this. Restart the Mac then. |
-| `is a batch file, and Windows cannot pass it ...` or `cannot safely pass it ...` | The agent is started by a batch file that npm did not write, and Windows would change the text or run a part of it. | Give the text to the agent on its standard input or in a file, or name the program itself, for example its `.exe`, after `--`. |
 | `the keychain exists only on macOS` | `from_keychain` on Linux or Windows. | Use `from_env` or `from_file` there. |
 | `from_1password is not available yet`, `op_path is not available yet` | KryptCode does not read from 1Password yet. | Use `from_keychain`, `from_env` or `from_file`. |
 | `the value there has more than one line` | The item holds a note or a private key, not a single key. | Put the key alone in its own field. |

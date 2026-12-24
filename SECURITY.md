@@ -31,7 +31,7 @@ Until 1.0, only the latest release gets security fixes. After 1.0, the latest mi
 
 In scope: anything that lets a real secret, access token or refresh token reach an agent, a log, or a host it is not bound to; ways around host, path, method or agent rules; certificate or TLS handling flaws; flaws in the OAuth broker (PKCE, state, DPoP, refresh-token rotation); unsafe defaults.
 
-Out of scope, because they are documented limits (see [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)): an agent with a full shell as the same OS user reading KryptCode's files or process memory, or bypassing `HTTPS_PROXY`; data sent to hosts you allowed; secrets that a server echoes back split across fields, hashed, or in encodings KryptCode does not scan (see the threat model); WebSocket messages sent by the agent.
+Out of scope, because they are documented limits (see [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)): without `kryptcode exec --lock`, an agent with a full shell as the same OS user reading KryptCode's files or process memory, or bypassing `HTTPS_PROXY`; data sent to hosts you allowed; secrets that a server echoes back split across fields, hashed, or in encodings KryptCode does not scan (see the threat model); WebSocket messages sent by the agent.
 
 ## Safe harbor
 
