@@ -30,9 +30,12 @@ func needLock(t *testing.T) {
 		cmd := exec.Command("/bin/true")
 		uid := os.Getuid()
 		cmd.SysProcAttr = &syscall.SysProcAttr{
-			Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
-			UidMappings: []syscall.SysProcIDMap{{ContainerID: uid, HostID: uid, Size: 1}},
-			AmbientCaps: []uintptr{21},
+			Cloneflags: syscall.CLONE_NEWUSER,
+			// Ubuntu allows the user namespace, but nothing in it that needs a
+			// capability. This makes a mount in there.
+			Unshareflags: syscall.CLONE_NEWNS,
+			UidMappings:  []syscall.SysProcIDMap{{ContainerID: uid, HostID: uid, Size: 1}},
+			AmbientCaps:  []uintptr{21},
 		}
 		if err := cmd.Run(); err != nil {
 			why = "no user namespaces for this program here: " + err.Error()
