@@ -12,9 +12,7 @@ import (
 	"math/rand"
 	"net/url"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 )
 
 type chunkReader struct {
@@ -83,59 +81,134 @@ func TestReaderSplitEveryByte(t *testing.T) {
 	}
 }
 
-// The reader must not hold back bytes that cannot start a match, so that
-// streamed events reach the client without waiting for the next chunk.
-// A live reader lets held bytes go after a pause, so a stream that stops
-// (an event, then silence) still arrives whole without waiting for its end.
-func TestLiveReaderReleasesAfterPause(t *testing.T) {
-	r := NewReplacer(pairs("SECRETVALUE", "kcp_x"))
-	pr, pw := io.Pipe()
-	sr := NewLiveReader(pr, r, nil, 20*time.Millisecond)
-	defer sr.Close()
-	go pw.Write([]byte("data: hello\n\n"))
-	var got []byte
-	buf := make([]byte, 100)
-	deadline := time.Now().Add(2 * time.Second)
-	for string(got) != "data: hello\n\n" {
-		if time.Now().After(deadline) {
-			t.Fatalf("event not released after a pause: %q", got)
-		}
-		n, err := sr.Read(buf)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, buf[:n]...)
+// feed hands the reader its input piece by piece, and says what has come out
+// after each one. A nil piece ends the data in good order, or with err.
+type feed struct {
+	t   *testing.T
+	sr  *Reader
+	in  chan []byte
+	got chan []byte
+	err error
+}
+
+func (f *feed) Read(p []byte) (int, error) {
+	f.got <- nil // all that came before is out now
+	b := <-f.in
+	if b == nil {
+		return 0, f.err
 	}
-	go func() { pw.Write([]byte("SECRETVALUE end")); pw.Close() }()
-	rest, _ := io.ReadAll(sr)
-	if string(rest) != "kcp_x end" {
-		t.Fatalf("got %q", rest)
+	return copy(p, b), nil
+}
+
+func newFeed(t *testing.T, r *Replacer, end error) *feed {
+	f := &feed{t: t, in: make(chan []byte), got: make(chan []byte), err: end}
+	f.sr = NewReader(f, r, nil)
+	go func() {
+		p := make([]byte, 7)
+		for {
+			n, err := f.sr.Read(p)
+			f.got <- append([]byte{}, p[:n]...)
+			if err != nil {
+				close(f.got)
+				return
+			}
+		}
+	}()
+	<-f.got
+	return f
+}
+
+func (f *feed) send(piece string) string {
+	f.in <- []byte(piece)
+	return f.wait()
+}
+
+func (f *feed) end() string {
+	f.in <- nil
+	return f.wait()
+}
+
+func (f *feed) wait() string {
+	var out []byte
+	for b := range f.got {
+		if b == nil {
+			break
+		}
+		out = append(out, b...)
+	}
+	return string(out)
+}
+
+const testPEM = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIJ1hsZ3v\n-----END PRIVATE KEY-----\n"
+
+// secretKinds are secrets of every kind that matters for what can be held.
+var secretKinds = map[string]string{
+	"token":       "ghp_REALSECRET_1234567890abcdef",
+	"punctuation": `sk-t/a+K=b"c'&<d>/x9+=`,
+	"passphrase":  "correct horse battery staple",
+	"private key": testPEM,
+	"not ASCII":   "pässwörter-1234",
+}
+
+func allForms(name, secret string) *Replacer {
+	var ps []Pair
+	for _, v := range Variants([]byte(secret)) {
+		ps = append(ps, Pair{Name: name, From: v, To: []byte("kcp_x")})
+	}
+	return NewReplacer(ps)
+}
+
+// Events, lines and words go out at once, without waiting for what the server
+// sends next, if ever.
+func TestReaderDoesNotWait(t *testing.T) {
+	for kind, secret := range secretKinds {
+		f := newFeed(t, allForms(kind, secret), io.EOF)
+		for _, piece := range []string{"event: message\ndata: {\"a\":\"b c\"}\n\n", ": ping\r\n\r\n", "data: " + "x\n\n"} {
+			if got := f.send(piece); got != piece {
+				t.Errorf("%s: %q came out as %q", kind, piece, got)
+			}
+		}
+		f.end()
+	}
+	f := newFeed(t, allForms("token", secretKinds["token"]), io.EOF)
+	for _, piece := range []string{"{\"a\":1}\n", "Password: ", "a\tb\t", "\x00\x00\x01\x02frame\x00", "é"} {
+		if got := f.send(piece); got != piece {
+			t.Errorf("%q came out as %q", piece, got)
+		}
+	}
+	if got := f.send("word"); got != "" {
+		t.Errorf("a word that may go on came out as %q", got)
+	}
+	if got := f.end(); got != "word" {
+		t.Errorf("at the end: %q", got)
 	}
 }
 
-// A secret that a paused server finishes sending after its start was
-// released is still replaced from the pause on: the agent sees at most the
-// start, as with a response cut off midway.
-func TestReleasedStartThenRestOfSecret(t *testing.T) {
-	secret := "sk-0123456789abcdefghij"
-	r := NewReplacer([]Pair{{Name: "k", From: []byte(secret), To: []byte("kcp_k")}})
-	pr, pw := io.Pipe()
-	sr := NewLiveReader(pr, r, nil, 10*time.Millisecond)
-	defer sr.Close()
-	go func() {
-		pw.Write([]byte("x " + secret[:7]))
-		time.Sleep(100 * time.Millisecond)
-		pw.Write([]byte(secret[7:] + " end"))
-		pw.Close()
-	}()
-	got, _ := io.ReadAll(sr)
-	if string(got) != "x "+secret[:7]+"kcp_k end" {
-		t.Fatalf("got %q", got)
+// A server that pauses or stops in the middle of a secret, in any form and
+// at any byte, shows nothing of it.
+func TestPauseInSecretShowsNothing(t *testing.T) {
+	for kind, secret := range secretKinds {
+		r := allForms(kind, secret)
+		for _, form := range Variants([]byte(secret)) {
+			for n := 1; n < len(form); n++ {
+				f := newFeed(t, r, io.EOF)
+				if got := f.send("id=\n\n" + string(form[:n])); got != "id=\n\n" {
+					t.Fatalf("%s: %q, pause after %d bytes: %q", kind, form, n, got)
+				}
+				if got := f.send(string(form[n:])) + f.send(" end") + f.end(); got != "kcp_x end" {
+					t.Fatalf("%s: %q, after the pause at %d: %q", kind, form, n, got)
+				}
+				f = newFeed(t, r, io.ErrUnexpectedEOF)
+				if got := f.send("id=\n\n"+string(form[:n])) + f.end(); got != "id=\n\n" {
+					t.Fatalf("%s: %q, cut off after %d bytes: %q", kind, form, n, got)
+				}
+			}
+		}
 	}
 }
 
 func randomCase(rng *rand.Rand) ([]Pair, []byte) {
-	alpha := []byte("abAB_")
+	alpha := []byte("abAB_ \n")
 	var ps []Pair
 	n := 1 + rng.Intn(4)
 	for i := 0; i < n; i++ {
@@ -164,13 +237,7 @@ func TestReaderMatchesOneShotRandom(t *testing.T) {
 		for i := 0; i < len(in); i++ {
 			sizes = append(sizes, 1+rng.Intn(8))
 		}
-		var sr *Reader
-		if iter%2 == 1 {
-			sr = NewLiveReader(&chunkReader{data: append([]byte(nil), in...), sizes: sizes}, r, nil, time.Hour)
-		} else {
-			sr = NewReader(&chunkReader{data: append([]byte(nil), in...), sizes: sizes}, r, nil)
-		}
-		got, err := io.ReadAll(sr)
+		got, err := io.ReadAll(NewReader(&chunkReader{data: append([]byte(nil), in...), sizes: sizes}, r, nil))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -196,6 +263,17 @@ func FuzzReader(f *testing.F) {
 		}
 		if !bytes.Equal(got, want) {
 			t.Fatalf("got %q want %q", got, want)
+		}
+		// and at no time more is out than was final then
+		var out []byte
+		for st, i := NewStream(r, nil), 0; i < len(in); i += size {
+			end := min(i+size, len(in))
+			out = append(out, st.Push(in[i:end])...)
+			for _, next := range [][]byte{in[end:], a, b, append([]byte(" "), a...)} {
+				if all := r.Replace(append(append([]byte(nil), in[:end]...), next...), nil); !bytes.HasPrefix(all, out) {
+					t.Fatalf("%q was out after %q, but %q makes it %q", out, in[:end], next, all)
+				}
+			}
 		}
 	})
 }
@@ -320,21 +398,23 @@ func TestReaderEndGivesNoGuessingOracle(t *testing.T) {
 		b, _ := io.ReadAll(NewReader(&cutReader{data: data, err: err}, r, nil))
 		return string(b)
 	}
-	for _, end := range []error{io.EOF, io.ErrUnexpectedEOF} {
-		for n := 1; n < len(secret); n++ {
-			right := "echo=" + string(secret[:n])
-			wrong := "echo=" + string(secret[:n-1]) + "!"
-			if got := read([]byte(right), end); got != right {
-				t.Fatalf("%v: a correct guess of %d chars came back as %q", end, n, got)
-			}
-			if got := read([]byte(wrong), end); got != wrong {
-				t.Fatalf("%v: a wrong guess came back as %q", end, got)
-			}
+	for n := 1; n < len(secret); n++ {
+		right := "echo= " + string(secret[:n])
+		wrong := "echo= " + string(secret[:n-1]) + "!"
+		if got := read([]byte(right), io.EOF); got != right {
+			t.Fatalf("a correct guess of %d chars came back as %q", n, got)
 		}
-		// A whole secret is still replaced.
-		if got := read(append([]byte("echo="), secret...), end); got != "echo=kcp_k" {
-			t.Fatalf("%v: whole secret: %q", end, got)
+		if got := read([]byte(wrong), io.EOF); got != wrong {
+			t.Fatalf("a wrong guess came back as %q", got)
 		}
+		// Cut off: the last word is gone, whatever it is.
+		if a, b := read([]byte(right), io.ErrUnexpectedEOF), read([]byte(wrong), io.ErrUnexpectedEOF); a != "echo= " || b != a {
+			t.Fatalf("cut off after a guess of %d chars: right %q, wrong %q", n, a, b)
+		}
+	}
+	// A whole secret is still replaced.
+	if got := read(append([]byte("echo="), secret...), io.EOF); got != "echo=kcp_k" {
+		t.Fatalf("whole secret: %q", got)
 	}
 }
 
@@ -425,123 +505,35 @@ func TestReaderPiecesAtReadBoundaries(t *testing.T) {
 			if pad < 0 || size < 64 && pad > 4096 {
 				continue
 			}
-			for _, live := range []bool{false, true} {
+			for _, fill := range []string{".", " ", ". "} { // without and with breaks
 				shape := func(guess string) string {
-					body := append(bytes.Repeat([]byte("."), pad), guess...)
-					body = append(body, bytes.Repeat([]byte(","), 3*size)...)
-					src := &fixedReader{b: body, size: size}
-					if live {
-						sr := NewLiveReader(src, r, nil, time.Hour)
-						defer sr.Close()
-						return fmt.Sprint(pieces(sr))
-					}
-					return fmt.Sprint(pieces(NewReader(src, r, nil)))
+					body := append(bytes.Repeat([]byte(fill), pad), guess...)
+					body = append(body, bytes.Repeat([]byte(fill), 3*size)...)
+					return fmt.Sprint(pieces(NewReader(&fixedReader{b: body, size: size}, r, nil)))
 				}
 				if a, b := shape(right), shape(wrong); a != b {
-					t.Fatalf("read size %d, pad %d, live %v: right %.200s, wrong %.200s", size, pad, live, a, b)
+					t.Fatalf("read size %d, pad %d, fill %q: right %.200s, wrong %.200s", size, pad, fill, a, b)
 				}
 			}
 		}
 	}
 }
 
-// When the server pauses right after the guess, the held bytes go out after
-// the same pause whatever they are.
+// When the server pauses right after the guess, the same goes out during the
+// pause and after it, whether the guess is right or wrong.
 func TestReaderPauseAfterGuess(t *testing.T) {
 	secret := "sk-0123456789abcdefghij"
 	r := NewReplacer([]Pair{{Name: "k", From: []byte(secret), To: []byte("kcp_k")}})
-	shape := func(guess string) []int {
-		pr, pw := io.Pipe()
-		sr := NewLiveReader(pr, r, nil, 20*time.Millisecond)
-		defer sr.Close()
-		go func() {
-			pw.Write([]byte("echo=" + guess))
-			time.Sleep(150 * time.Millisecond)
-			pw.Write([]byte(" tail"))
-			pw.Close()
-		}()
-		return pieces(sr)
+	shape := func(guess, next string) []int {
+		f := newFeed(t, r, io.EOF)
+		return []int{len(f.send("echo= " + guess)), len(f.send(next)), len(f.end())}
 	}
 	for n := 1; n < len(secret); n++ {
-		a, b := shape(secret[:n]), shape(secret[:n-1]+"!")
-		if fmt.Sprint(a) != fmt.Sprint(b) {
-			t.Fatalf("guess of %d chars: right %v, wrong %v", n, a, b)
+		for _, next := range []string{" tail", "tail", "\n\n"} {
+			a, b := shape(secret[:n], next), shape(secret[:n-1]+"!", next)
+			if fmt.Sprint(a) != fmt.Sprint(b) {
+				t.Fatalf("guess of %d chars, then %q: right %v, wrong %v", n, next, a, b)
+			}
 		}
-	}
-}
-
-// blockingSource counts reads; each blocks until Close.
-type blockingSource struct {
-	mu     sync.Mutex
-	reads  int
-	closed chan struct{}
-}
-
-func (b *blockingSource) Read([]byte) (int, error) {
-	b.mu.Lock()
-	b.reads++
-	b.mu.Unlock()
-	<-b.closed
-	return 0, io.ErrClosedPipe
-}
-
-func (b *blockingSource) Close() error {
-	close(b.closed)
-	return nil
-}
-
-func (b *blockingSource) count() int {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.reads
-}
-
-// A live reader reads nothing before its first Read (reading a response
-// body can fill in shared state, such as its trailers), Close waits for its
-// goroutine, and Read after Close fails instead of hanging.
-func TestLiveReaderStartsOnReadAndStopsOnClose(t *testing.T) {
-	r := NewReplacer(pairs("SECRETVALUE", "kcp_x"))
-	src := &blockingSource{closed: make(chan struct{})}
-	sr := NewLiveReader(src, r, nil, 20*time.Millisecond)
-	time.Sleep(50 * time.Millisecond)
-	if n := src.count(); n != 0 {
-		t.Fatalf("source read %d times before the first Read", n)
-	}
-	got := make(chan error, 1)
-	go func() { _, err := sr.Read(make([]byte, 10)); got <- err }()
-	for src.count() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	if err := sr.Close(); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-sr.pumped:
-	default:
-		t.Fatal("Close returned before the read goroutine stopped")
-	}
-	select {
-	case err := <-got:
-		if err == nil {
-			t.Fatal("pending Read got no error after Close")
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("pending Read hangs after Close")
-	}
-	if _, err := sr.Read(make([]byte, 10)); err == nil {
-		t.Fatal("Read after Close got no error")
-	}
-
-	// closed before any Read: no goroutine, no wait, Read fails
-	src = &blockingSource{closed: make(chan struct{})}
-	sr = NewLiveReader(src, r, nil, 20*time.Millisecond)
-	if err := sr.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sr.Read(make([]byte, 10)); err == nil {
-		t.Fatal("Read after Close got no error")
-	}
-	if n := src.count(); n != 0 {
-		t.Fatalf("source read %d times after Close", n)
 	}
 }

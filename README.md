@@ -36,14 +36,28 @@ KryptCode sits between your agents and the internet. Agents only ever hold place
 
 ## Quick start
 
-About five minutes. You need Go 1.21 or newer (the go command fetches Go 1.27.5, the minimum KryptCode builds with, if yours is older) and a GitHub token to try it with.
+About five minutes. You need a GitHub token to try it with.
+
+macOS and Linux:
 
 ```sh
-go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
+curl -fsSL https://kryptcode.com/install.sh | sh
+```
 
+Windows, in PowerShell:
+
+```powershell
+irm https://kryptcode.com/install.ps1 | iex
+```
+
+The installer checks the download, then offers to run `kryptcode init`. Other ways, such as `go install` and Docker, are on the [install page](https://kryptcode.com/docs/install).
+
+```sh
 kryptcode init                      # local CA, agent tokens, starter config in ~/.kryptcode
 GITHUB_TOKEN=ghp_... kryptcode run  # the real secret lives only in KryptCode's environment
 ```
+
+In PowerShell, that second line is `$env:GITHUB_TOKEN = 'ghp_...'; kryptcode run`.
 
 In another terminal, check the setup, then see the swap happen:
 
@@ -158,7 +172,7 @@ From code, the [Python and TypeScript libraries](sdk/) plug KryptCode into the O
 
 ## Know the limits
 
-KryptCode keeps secrets out of what the agent reads and sends through its normal tools. It is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read KryptCode's files and process environment. For hard isolation, run KryptCode as a different OS user or in a container, and run the agent in a sandbox whose only way out is KryptCode; [docs/HARDENING.md](docs/HARDENING.md) has a ready Docker setup. Echoed keys are caught as plain text, escaped, hex or base64, but not when a server splits one across fields or hashes it. Traffic to `localhost` does not go through KryptCode, so local services and local (stdin and stdout) MCP servers are not covered. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+KryptCode keeps secrets out of what the agent reads and sends through its normal tools. By itself it is not a sandbox. An agent with an unrestricted shell running as your user can ignore `HTTPS_PROXY`, and can read KryptCode's files and process environment. On Linux and macOS, start the agent with `kryptcode exec --lock` to close both: it can then reach the network only through KryptCode, and cannot read KryptCode's files or keys. Elsewhere, for hard isolation, run KryptCode as a different OS user or in a container, and run the agent in a sandbox whose only way out is KryptCode; [docs/HARDENING.md](docs/HARDENING.md) has a ready Docker setup. Echoed keys are caught as plain text, escaped, hex or base64, but not when a server splits one across fields or hashes it. Traffic to `localhost` does not go through KryptCode, so local services and local (stdin and stdout) MCP servers are not covered. Details in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ## Roadmap
 

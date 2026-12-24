@@ -162,7 +162,7 @@ check "5b encodeURIComponent: leakcheck 0 hits, partialleak none" bash -c "pytho
 
 # ---------- 6. streaming ----------
 AS 'curl -s -N https://api.lab.test/sse/6 -H "Authorization: Bearer $LAB_API_TOKEN" | while IFS= read -r line; do [ -n "$line" ] && echo "$(date +%s.%N) $line"; done; echo "pipe=${PIPESTATUS[0]}"' > "$L/r4-sse.txt" 2>&1
-check "6a SSE: all 7 events arrive, every value scrubbed; the value split by a 0.3 s pause ends in the placeholder (its start shows, a documented limit)" bash -c "[ \$(grep -c 'data: t=.*plain=Bearer kcp_labapi json=\"Bearer kcp_labapi\"' $L/r4-sse.txt) = 6 ] && grep -q 'split=Bearer .*kcp_labapi\$' $L/r4-sse.txt && grep -q pipe=0 $L/r4-sse.txt && python3 -I $LAB/leakcheck.py $L/r4-sse.txt"
+check "6a SSE: all 7 events arrive, every value scrubbed; also the value split by a 0.3 s pause" bash -c "[ \$(grep -c 'data: t=.*plain=Bearer kcp_labapi json=\"Bearer kcp_labapi\"' $L/r4-sse.txt) = 6 ] && grep -q 'split=Bearer kcp_labapi\$' $L/r4-sse.txt && grep -q pipe=0 $L/r4-sse.txt && python3 -I $LAB/leakcheck.py $L/r4-sse.txt"
 check "6b SSE: events stream (first data line arrives >= 1.5 s before the last; not buffered)" python3 -I -c "
 import re,sys
 ts=[float(l.split()[0]) for l in open('$L/r4-sse.txt') if ' data: ' in l]

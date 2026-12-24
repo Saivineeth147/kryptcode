@@ -1,0 +1,41 @@
+---
+// The same command for macOS/Linux and for Windows. The page opens on the
+// visitor's system, and a choice in one place applies to the whole page.
+import { icons } from './icons';
+interface Props {
+  id: string;
+  unix: string;
+  windows: string;
+  label?: string;
+  what?: string;
+}
+const { id, unix, windows, label = 'Your system', what = 'install command' } = Astro.props;
+const systems = [
+  { os: 'unix', name: 'macOS / Linux', prompt: '$ ', cmd: unix },
+  { os: 'windows', name: 'Windows', prompt: 'PS> ', cmd: windows },
+];
+---
+<div class="os-tabs tabs" data-tabs>
+  <div role="tablist" aria-label={label}>
+    {systems.map((s, i) => (
+      <button role="tab" id={`${id}-t-${s.os}`} data-os={s.os} aria-controls={`${id}-p-${s.os}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>{s.name}</button>
+    ))}
+  </div>
+  {systems.map((s, i) => (
+    <div role="tabpanel" id={`${id}-p-${s.os}`} aria-labelledby={`${id}-t-${s.os}`} class="code" hidden={i !== 0}>
+      <pre><code><span class="c-prompt">{s.prompt}</span>{s.cmd}</code></pre>
+      <button class="copy-btn" type="button" data-copy={s.cmd} aria-label={`Copy the ${s.name} ${what}`}><span set:html={icons.copy} /><span class="lbl">Copy</span></button>
+    </div>
+  ))}
+</div>
+
+<style>
+  .os-tabs {
+    text-align: left;
+  }
+  .os-tabs pre {
+    padding-right: 96px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+</style>

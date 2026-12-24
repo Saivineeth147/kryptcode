@@ -70,7 +70,8 @@ Each secret has a real value, which stays in KryptCode, and a placeholder, which
 | `placeholder` | `kcp_NAME` | What agents use instead of the value. 5 to 128 letters, digits, `_`, `.` or `-`. Each placeholder must be unique, and none may contain another. |
 | `from_env` | none | Read the value from this environment variable of `kryptcode run`. |
 | `from_file` | none | Read the value from this file. |
-| `value` | none | The value, written in the config. Works, but gives a warning; prefer `from_env` or `from_file`. |
+| `from_keychain` | none | Read the value from the macOS keychain: `{service: NAME, account: NAME}`. See [below](#keys-from-the-macos-keychain). |
+| `value` | none | The value, written in the config. Works, but gives a warning; prefer any of the others. |
 | `hosts` | required | [Host patterns](#host-patterns) the value may be sent to. `*` is not allowed. |
 | `agents` | every agent | Agents that may use the secret. |
 | `export_as` | none | Environment variable names that get the placeholder in `kryptcode env` and `kryptcode exec`. Two secrets or connections cannot export the same name. |
@@ -78,7 +79,7 @@ Each secret has a real value, which stays in KryptCode, and a placeholder, which
 | `headers` | see below | Header names the swap may happen in (case does not matter). `["*"]` means any header. Only valid when `in` includes `header`. |
 | `paths` | every path | [Path globs](#path-globs) the value may be sent to, on any of its `hosts`. Matched exactly as sent, as allow rules are, so another spelling of a listed path gets the placeholder. A host with a path-limited secret refuses encoded slashes in paths. |
 
-Set exactly one of `from_env`, `from_file` or `value`. The value must be at least 8 characters, have no line breaks, and not contain any placeholder.
+Set exactly one of `from_env`, `from_file`, `from_keychain` or `value`. The value must be at least 8 characters, have no line breaks, and not contain any placeholder.
 
 The default `headers` are `Authorization`, `X-Api-Key`, `Api-Key`, `X-Auth-Token`, `Private-Token`, `X-Goog-Api-Key` and `Ocp-Apim-Subscription-Key`. Keeping the swap to auth headers stops an agent from writing the real secret into stored content (an issue, a gist, a file) on a host the secret may reach. A placeholder inside `Authorization: Basic ...` is decoded, swapped and encoded again.
 
@@ -95,6 +96,43 @@ secrets:
     in: [query]
     agents: [codex]
 ```
+
+### Keys from the macOS keychain
+
+With `from_keychain`, the key is in no file and in no environment variable. `kryptcode run` reads it once when it starts, keeps it in memory and never writes it anywhere. If a key changes, restart `kryptcode run`.
+
+```yaml
+secrets:
+  - name: github
+    from_keychain: {service: kryptcode, account: github}
+    hosts: [api.github.com]
+    export_as: [GITHUB_TOKEN]
+```
+
+`service` and `account` are both required and must match the item exactly. Only generic password items in your own keychains are found, not website passwords or items in the Passwords app. KryptCode reads them with `/usr/bin/security`, which is part of macOS. On other systems a `from_keychain` secret stops `run` and `check` with an error.
+
+Two ways to add a key:
+
+- In the Keychain Access app: File > New Password Item. The item name is the `service`. Use this for keys longer than 128 characters.
+- In a terminal. It asks for the key, so the key does not end up in your shell history:
+
+  ```sh
+  security add-generic-password -s kryptcode -a github -T "" -w
+  ```
+
+  At that prompt macOS silently cuts a key after 128 characters, and some API keys are longer. `run` warns when a value is exactly 128 long.
+
+`-T ""` means that no program may read the item without asking you. When macOS asks, choose **Allow**, not **Always Allow**: see the limits below.
+
+**Limits.** An agent runs as you, and can start `security` itself. The keychain does not change that. [`exec --lock`](/docs/cli#the-lock) does: inside it, `security` cannot reach the keychain. Without the lock:
+
+- **Items that do not ask:** an item added without `-T ""`, or one for which you once chose Always Allow, can be read by any program you run, the agent included, without a prompt. That is no safer than a file.
+- **Prompts:** if macOS asks for approval when you have not just started KryptCode, refuse. The agent may be asking.
+- **Copies:** `exec` finds copies of `from_env` and `from_file` keys under other names in your environment and removes them. It cannot do that for these keys, because it does not read them. With `exec --lock` on macOS, KryptCode looks for them too: the agent is not started while its environment, or another program's, shows one.
+
+1Password is not available yet: a config with `from_1password` or `op_path` is refused. If you use 1Password's own tool, `op`, do not approve it in a window where you start agents: 1Password then lets everything in that window use it for a while. `kryptcode env` and `kryptcode exec` never pass `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN` or `OP_SESSION_*` to an agent.
+
+To really keep an agent away from your keys, run it where it cannot reach them: see [HARDENING.md](/docs/hardening).
 
 ### Placeholders that are not swapped
 

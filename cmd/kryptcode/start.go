@@ -75,12 +75,13 @@ var inert = []string{
 
 // ownProcess returns argv changed so that the agent stays in the environment
 // exec gives it, a note for the user when it was, and an error when it might
-// not and that cannot be prevented. env is the agent's environment.
-func ownProcess(argv, env []string) ([]string, string, error) {
+// not and that cannot be prevented. env is the agent's environment, and ask
+// tells whether an agent has an option.
+func ownProcess(argv, env []string, ask optionCheck) ([]string, string, error) {
 	bin := program(argv[0])
 	for _, h := range hazards {
 		if slices.Contains(h.bins, bin) {
-			return h.direct(argv, env)
+			return h.direct(argv, env, ask)
 		}
 	}
 	for _, h := range hazards {
@@ -92,7 +93,7 @@ func ownProcess(argv, env []string) ([]string, string, error) {
 }
 
 // direct handles a start where the agent is the command itself.
-func (h hazard) direct(argv, env []string) ([]string, string, error) {
+func (h hazard) direct(argv, env []string, ask optionCheck) ([]string, string, error) {
 	args := argv[1:]
 	if why := h.refuse(args); why != "" {
 		return nil, "", errors.New(why)
@@ -108,7 +109,7 @@ func (h hazard) direct(argv, env []string) ([]string, string, error) {
 			return argv, "this works with Codex's background server. If that is already running, it keeps the environment it was started with, KryptCode or not. To be sure: codex app-server daemon stop, then start it through kryptcode exec", nil
 		}
 	}
-	if !knows(argv[0], h.add, env) {
+	if !ask(argv[0], h.add, env) {
 		if h.add != "--no-daemon" {
 			return argv, "", nil // too old to have the shared process
 		}
@@ -454,6 +455,9 @@ func museSafe(args []string) bool {
 	return chosen
 }
 
+// optionCheck runs an agent to see whether it has an option.
+type optionCheck func(bin, option string, env []string) bool
+
 // knows asks the agent whether it has the option. Only a clear no counts as
 // one: otherwise the option is added, and at worst the agent refuses it.
 func knows(bin, option string, env []string) bool {
@@ -462,9 +466,12 @@ func knows(bin, option string, env []string) bool {
 	cmd := exec.CommandContext(ctx, bin, option, "--version") //nolint:gosec // the agent that exec is about to run
 	cmd.Env = env
 	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	return !isUsageError(cmd.Run()) || ctx.Err() != nil
+}
+
+func isUsageError(err error) bool {
 	var ee *exec.ExitError
-	return !errors.As(err, &ee) || ctx.Err() != nil || ee.ExitCode() != 2 // 2: usage error
+	return errors.As(err, &ee) && ee.ExitCode() == 2
 }
 
 // codexServer returns the control socket of a Codex background server that is

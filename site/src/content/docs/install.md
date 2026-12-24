@@ -1,20 +1,99 @@
 ---
 title: "Install"
-description: "Install KryptCode with the one-line installer, a release binary, go install, from source, or in Docker."
+description: "Install KryptCode in one line on macOS, Linux and Windows, or by hand, with go install, from source or in Docker."
 ---
-KryptCode is a single static binary for macOS, Linux and Windows. Each [release](https://github.com/Saivineeth147/kryptcode/releases) has binaries for all of them, with a signed checksum file and build provenance.
+KryptCode is a single program with nothing else to install. It runs on macOS, Linux and Windows, on Intel, AMD and Arm.
 
-## One-line installer
+## macOS and Linux
 
-The quickest way on Linux and macOS:
-
-```text
+```sh
 curl -fsSL https://kryptcode.com/install.sh | sh
 ```
 
-The script downloads the archive for your OS and CPU from the GitHub release, checks it against the release's `checksums.txt` (and its Sigstore signature when `cosign` is installed), and puts `kryptcode` in `/usr/local/bin` or `~/.local/bin`. It changes nothing else. You can read it first in the repo: [scripts/install.sh](https://github.com/Saivineeth147/kryptcode/blob/main/scripts/install.sh).
+This puts `kryptcode` in `/usr/local/bin` if you can write there without `sudo`, and in `~/.local/bin` if not. If that folder is not on your `PATH`, the installer prints the one line to add. It does not edit your shell profile.
 
-## With go install
+## Windows
+
+In PowerShell:
+
+```powershell
+irm https://kryptcode.com/install.ps1 | iex
+```
+
+From the old Command Prompt (`cmd.exe`):
+
+```text
+powershell -c "irm https://kryptcode.com/install.ps1 | iex"
+```
+
+This puts `kryptcode.exe` in `%LOCALAPPDATA%\Programs\kryptcode` and adds that folder to your user `PATH`. It needs no administrator rights. Windows PowerShell 5.1, which comes with Windows, is enough.
+
+In WSL, use the Linux command.
+
+## What the installer does
+
+1. Finds the latest release and downloads the archive for your system and CPU.
+2. Checks it against the release's `checksums.txt`, and refuses to install on a mismatch. When [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) is installed, it also checks the release's signature, and installs nothing if that check fails or cannot reach Sigstore.
+3. Tries the new program, then puts it in place. A copy that is running keeps running until you restart it.
+4. Asks whether to run `kryptcode init`, if there is no setup yet and you are at a terminal.
+
+You can read the scripts first: [install.sh](https://kryptcode.com/install.sh) and [install.ps1](https://kryptcode.com/install.ps1).
+
+### Options
+
+| macOS and Linux | Windows | Environment variable | What it does |
+|---|---|---|---|
+| `--version v0.4.1` | `-Version v0.4.1` | `KRYPTCODE_VERSION` | Installs that release instead of the latest |
+| `--dir ~/bin` | `-Dir C:\tools` | `KRYPTCODE_INSTALL_DIR` | Installs to another folder |
+| `--no-init` | `-NoInit` | `KRYPTCODE_NO_INIT=1` | Does not ask about `kryptcode init` |
+| | `-NoPath` | `KRYPTCODE_NO_PATH=1` | Leaves your `PATH` alone |
+| `--no-cosign` | `-NoCosign` | `KRYPTCODE_NO_COSIGN=1` | Checks the SHA-256 only, also when `cosign` is installed. For networks that cannot reach Sigstore |
+| `--dry-run` | `-DryRun` | | Shows what it would do and changes nothing |
+
+```sh
+curl -fsSL https://kryptcode.com/install.sh | sh -s -- --version v0.4.1 --dir ~/bin
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://kryptcode.com/install.ps1))) -Version v0.4.1 -Dir C:\tools
+```
+
+In scripts and CI, where there is no terminal, the installers never ask anything.
+
+## Set it up
+
+If you did not let the installer do it:
+
+```sh
+kryptcode init
+```
+
+`init` creates `~/.kryptcode` (on Windows, `%USERPROFILE%\.kryptcode`) with:
+
+| File | What it is |
+|---|---|
+| `kryptcode.yaml` | Starter config: default deny, a `github` secret, rules for model APIs, GitHub and package registries |
+| `ca.pem`, `ca-key.pem` | A local certificate authority, made on your machine. The key is readable only by your user |
+| `ca-bundle.pem` | Your system's CA list plus the KryptCode CA, for tools that need one file |
+| `agents/*.token` | One token per agent (Claude Code, Codex, OpenCode, OpenClaw and others), so KryptCode knows which agent sent a request |
+
+Then continue with the [quick start](/docs/quickstart).
+
+## Other ways to install
+
+### With Scoop
+
+On Windows, with [Scoop](https://scoop.sh):
+
+```powershell
+scoop install https://kryptcode.com/scoop/kryptcode.json
+```
+
+### By hand
+
+Each [release](https://github.com/Saivineeth147/kryptcode/releases) has an archive for every system, a signed checksum file, a list of contents (SBOM) and build provenance. Download the one for your system, check it against `checksums.txt`, and put `kryptcode` in a folder on your `PATH`.
+
+### With go install
 
 You need Go 1.21 or newer (the go command fetches Go 1.27.5, the minimum KryptCode builds with, if yours is older). If `GOTOOLCHAIN` is set to `local` (the official Go Docker images do this), install Go 1.27.5 or newer yourself ([go.dev/dl](https://go.dev/dl/)).
 
@@ -22,13 +101,9 @@ You need Go 1.21 or newer (the go command fetches Go 1.27.5, the minimum KryptCo
 go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
 ```
 
-The binary goes to `$(go env GOPATH)/bin` (usually `~/go/bin`). Make sure that folder is on your `PATH`, then check:
+The binary goes to `$(go env GOPATH)/bin` (usually `~/go/bin`). Make sure that folder is on your `PATH`.
 
-```sh
-kryptcode version
-```
-
-## From source
+### From source
 
 ```sh
 git clone https://github.com/Saivineeth147/kryptcode.git
@@ -42,7 +117,7 @@ make build
 make tools && make check
 ```
 
-## In Docker
+### In Docker
 
 The repo has a `Dockerfile` that builds KryptCode on a distroless image, running as a non-root user. Build it from a clone:
 
@@ -51,23 +126,6 @@ docker build -t kryptcode:latest .
 ```
 
 The point of running it in a container is to give the agent no other way out. [`examples/docker/`](https://github.com/Saivineeth147/kryptcode/tree/main/examples/docker/) puts the agent on an internal network where KryptCode is its only route to the internet. The steps are in [Hardening](/docs/hardening).
-
-## Set it up
-
-```sh
-kryptcode init
-```
-
-`init` creates `~/.kryptcode` with:
-
-| File | What it is |
-|---|---|
-| `kryptcode.yaml` | Starter config: default deny, a `github` secret, rules for model APIs, GitHub and package registries |
-| `ca.pem`, `ca-key.pem` | A local certificate authority, made on your machine. The key is readable only by your user |
-| `ca-bundle.pem` | Your system's CA list plus the KryptCode CA, for tools that need one file |
-| `agents/*.token` | One token per agent (Claude Code, Codex, OpenCode, OpenClaw), so KryptCode knows which agent sent a request |
-
-Then continue with the [quick start](/docs/quickstart).
 
 ## About the local CA
 

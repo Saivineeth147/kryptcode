@@ -47,7 +47,8 @@ When the agent plugin needs a command that is new in this release, `main` moves 
 
 ## Install and verify
 
-curl -fsSL https://kryptcode.com/install.sh | sh -s -- --version vX.Y.Z
+macOS and Linux: curl -fsSL https://kryptcode.com/install.sh | sh -s -- --version vX.Y.Z
+Windows: & ([scriptblock]::Create((irm https://kryptcode.com/install.ps1))) -Version vX.Y.Z
 
 Verify by hand: see "Verifying a release" in docs/maintainers/RELEASING.md.
 ```
@@ -64,9 +65,15 @@ sha256sum --ignore-missing -c checksums.txt
 gh attestation verify kryptcode_*_linux_amd64.tar.gz --repo Saivineeth147/kryptcode
 ```
 
-## Install script
+## Install scripts
 
-`scripts/install.sh` downloads `kryptcode_VERSION_OS_ARCH.tar.gz` and `checksums.txt` from the release, so keep the archive `name_template` in `.goreleaser.yaml` as it is. The script checks the SHA-256, and the Sigstore signature when `cosign` is installed. To test it against a local copy of a release, serve `dist/` in GitHub's layout and set `KRYPTCODE_DOWNLOAD_BASE`.
+`scripts/install.sh` (macOS, Linux) and `scripts/install.ps1` (Windows) download `kryptcode_VERSION_OS_ARCH.tar.gz` or `.zip` and `checksums.txt` from the release, so keep the archive `name_template` in `.goreleaser.yaml` as it is. They check the SHA-256, and the Sigstore signature when `cosign` is installed. The site serves its own copies, made by `site/scripts/sync-docs.mjs`, so a change is live only after a site deploy.
+
+`go test ./scripts` runs them against a local copy of a release. On Windows it uses Windows PowerShell 5.1 and PowerShell 7, whichever are installed, and with `CI` set it also checks the user `PATH` in the registry. To try a script by hand, serve files in GitHub's layout on `http://127.0.0.1:PORT` (or over https) and set `KRYPTCODE_DOWNLOAD_BASE`.
+
+## Package managers
+
+After the release is published, follow [PACKAGES.md](PACKAGES.md).
 
 ## Versioning
 

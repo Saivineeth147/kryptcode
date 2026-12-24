@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { faqs } from '../data/faq';
 import { summary } from '../data/bench';
-import { INSTALL_GO, REPO } from '../data/site';
+import { INSTALL_PS, INSTALL_SH } from '../data/site';
 
 export const GET: APIRoute = () => {
   const text = `# KryptCode
@@ -12,11 +12,19 @@ Your agents hold placeholders, never real keys. KryptCode adds the real key on t
 
 ## Install
 
+macOS and Linux:
+
 \`\`\`sh
-${INSTALL_GO}
+${INSTALL_SH}
 \`\`\`
 
-Needs Go 1.27.5 or newer (Go 1.21 and later fetch it for you). Prebuilt, checksummed binaries for macOS, Linux and Windows are on the [releases page](${REPO}/releases).
+Windows (PowerShell):
+
+\`\`\`powershell
+${INSTALL_PS}
+\`\`\`
+
+Both check the download against the release's checksums and offer to run kryptcode init. Other ways: https://kryptcode.com/docs/install
 
 ## Quick start
 
@@ -25,6 +33,8 @@ kryptcode init                      # local CA, agent tokens, starter config in 
 GITHUB_TOKEN=ghp_... kryptcode run  # the real secret lives only in KryptCode's environment
 kryptcode exec --agent claude-code -- claude   # in another terminal
 \`\`\`
+
+In PowerShell, start it with \`$env:GITHUB_TOKEN = 'ghp_...'; kryptcode run\`.
 
 ## How it works
 

@@ -33,6 +33,7 @@ import (
 	"github.com/Saivineeth147/kryptcode/internal/audit"
 	"github.com/Saivineeth147/kryptcode/internal/ca"
 	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/lock"
 	"github.com/Saivineeth147/kryptcode/internal/oauth"
 	"github.com/Saivineeth147/kryptcode/internal/policy"
 	"github.com/Saivineeth147/kryptcode/internal/proxy"
@@ -62,8 +63,9 @@ var commands = []struct{ name, args, summary, example string }{
 	{"check", "", "check the config and show what it allows", "kryptcode check"},
 	{"doctor", "", "check that the gateway is running and swaps secrets as configured", "kryptcode doctor --agent claude-code"},
 	{"env", "--agent NAME", "print shell exports for an agent", "eval \"$(kryptcode env --agent codex)\""},
-	{"exec", "--agent NAME -- CMD", "run an agent with KryptCode set up", "kryptcode exec --agent claude-code -- claude"},
+	{"exec", "--agent NAME [--lock] -- CMD", "run an agent with KryptCode set up", "kryptcode exec --agent claude-code -- claude"},
 	{"status", "", "say whether this session runs behind KryptCode", "kryptcode status"},
+	{"why", "URL", "say which rule allows, asks about or blocks a request", "kryptcode why --agent codex --method DELETE https://api.github.com/repos/me/app"},
 	{"refusals", "", "list recently refused requests from the audit log", "kryptcode refusals --agent claude-code"},
 	{"login", "NAME", "sign in to an OAuth connection in your browser", "kryptcode login github"},
 	{"logout", "NAME", "forget an OAuth sign-in", "kryptcode logout github"},
@@ -118,6 +120,9 @@ func editDistance(a, b string) int {
 }
 
 func main() {
+	if code, ok := lock.Stage(os.Args); ok {
+		os.Exit(code)
+	}
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usageText())
 		os.Exit(2)
@@ -142,6 +147,8 @@ func runMain(cmd string, args []string) int {
 		err = cmdExec(args)
 	case "status":
 		err = cmdStatus(args)
+	case "why":
+		err = cmdWhy(args)
 	case "refusals":
 		err = cmdRefusals(args)
 	case "hook":
@@ -244,20 +251,56 @@ func parse(fs *flag.FlagSet, args []string) error {
 }
 
 func load(path string) (*config.Config, error) {
-	return loadWith(path, config.Load)
+	return loadWith(path, config.Options{Reading: sayReading})
+}
+
+// loadForSignIn is for login and logout. They need the OAuth settings, not
+// the keys, so nobody is asked to unlock a key store.
+func loadForSignIn(path string) (*config.Config, error) {
+	return loadWith(path, config.Options{SkipStores: true})
+}
+
+// sayReading announces each read from a key store.
+func sayReading(secret, store string) {
+	fmt.Fprintf(os.Stderr, "kryptcode: reading secret %q from %s; approve it if you are asked\n", secret, store)
 }
 
 // loadAgentSide is for env and exec, which run where the agent runs: the
 // real secrets are not in that shell, and are not needed.
 func loadAgentSide(path string) (*config.Config, error) {
-	return loadWith(path, config.LoadAgentSide)
+	return loadWith(path, config.Options{AgentSide: true})
 }
 
-func loadWith(path string, loader func(string, func(string) string) (*config.Config, error)) (*config.Config, error) {
-	c, err := loader(path, os.Getenv)
+// opensVault names the variables that open 1Password for its command line
+// tool: tokens, and the sessions of op signin, one per account. An agent
+// that has one can read every key there.
+func opensVault(name string) bool {
+	name = strings.ToUpper(name) // Windows does not tell case apart
+	return name == "OP_SERVICE_ACCOUNT_TOKEN" || name == "OP_CONNECT_TOKEN" || strings.HasPrefix(name, "OP_SESSION_")
+}
+
+// readConfig reads the config, and wipes the keys that it names from where
+// macOS shows the environment of this process. It does so before it reads a
+// key store too, which can wait minutes for an answer.
+func readConfig(path string, o config.Options) (*config.Config, error) {
+	o.Getenv = os.Getenv
+	if lock.ShowsEnvironments {
+		if c, err := config.LoadAgentSide(path, os.Getenv); err == nil {
+			lock.WipeEnv(credentialVars(c))
+		}
+	}
+	c, err := config.LoadWith(path, o)
+	if err == nil {
+		lock.WipeEnv(credentialVars(c))
+	}
+	return c, err
+}
+
+func loadWith(path string, o config.Options) (*config.Config, error) {
+	c, err := readConfig(path, o)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("no config at %s; run: kryptcode init", path)
+		if configGone(path, err) {
+			return nil, missingConfig(path)
 		}
 		return nil, fmt.Errorf("%s:\n%w", path, err)
 	}
@@ -324,16 +367,20 @@ func cmdInit(args []string) error {
 		bin = found[0]
 		agent = agentBinaries[bin]
 	}
+	run := "GITHUB_TOKEN=... kryptcode run"
+	if runtime.GOOS == "windows" {
+		run = "$env:GITHUB_TOKEN = '...'; kryptcode run" // PowerShell
+	}
 	fmt.Printf(`
 Next:
   1. Edit the config: which secrets, which hosts.
   2. Start KryptCode with the real secrets in its own environment:
-       GITHUB_TOKEN=... kryptcode run
+       %s
   3. In another terminal, check the setup:
        kryptcode doctor
   4. Start your agent through it:
        %s
-`, startCommand(agent, bin))
+`, run, startCommand(agent, bin))
 	return nil
 }
 
@@ -429,7 +476,11 @@ func buildCheck(path string, c *config.Config) checkReport {
 	sort.Strings(r.Agents)
 	for _, s := range c.Secrets.List() {
 		if !s.Dynamic {
-			r.Secrets = append(r.Secrets, checkSecret{Name: s.Name, Placeholder: s.Placeholder, Hosts: raws(s.Hosts)})
+			cs := checkSecret{Name: s.Name, Placeholder: s.Placeholder, Hosts: raws(s.Hosts)}
+			if store := c.NotRead[s.Name]; store != "" {
+				cs.State = "not read from " + store
+			}
+			r.Secrets = append(r.Secrets, cs)
 		}
 	}
 	for _, o := range c.OAuth {
@@ -458,18 +509,25 @@ func buildCheck(path string, c *config.Config) checkReport {
 func cmdCheck(args []string) error {
 	fs, path := flags("check")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
+	readKeys := fs.Bool("read-keys", false, "also read the keys in the keychain, which may ask you to approve")
 	if err := parse(fs, args); err != nil {
 		return err
+	}
+	// No prompt, and no approval that something else could use, without
+	// being told to read.
+	o := config.Options{Getenv: os.Getenv, CheckStores: true}
+	if *readKeys {
+		o.CheckStores, o.Reading = false, sayReading
 	}
 	var c *config.Config
 	var err error
 	if *asJSON {
-		c, err = config.Load(*path, os.Getenv) // warnings go in the JSON, not stderr
-		if errors.Is(err, os.ErrNotExist) {
-			err = fmt.Errorf("no config at %s; run: kryptcode init", *path)
+		c, err = readConfig(*path, o) // warnings go in the JSON, not stderr
+		if configGone(*path, err) {
+			err = missingConfig(*path)
 		}
 	} else {
-		c, err = load(*path)
+		c, err = loadWith(*path, o)
 	}
 	if err != nil {
 		return err
@@ -487,7 +545,14 @@ func cmdCheck(args []string) error {
 	}
 	fmt.Println("Secrets:")
 	for _, s := range r.Secrets {
-		fmt.Printf("  %-14s placeholder %-28s only to %s\n", s.Name, s.Placeholder, strings.Join(s.Hosts, ", "))
+		state := ""
+		if s.State != "" {
+			state = "; " + s.State
+		}
+		fmt.Printf("  %-14s placeholder %-28s only to %s%s\n", s.Name, s.Placeholder, strings.Join(s.Hosts, ", "), state)
+	}
+	if len(c.NotRead) > 0 {
+		fmt.Println("  To test reading the keys too: kryptcode check --read-keys")
 	}
 	if len(r.OAuth) > 0 {
 		fmt.Println("OAuth connections:")
@@ -601,7 +666,7 @@ func cmdRun(args []string) error {
 	} else if hasAsk(c) {
 		logger.Printf("stdin is not a terminal, so requests that ask rules match will be refused")
 	}
-	srv := proxy.New(proxy.Options{Config: c, CA: authority, Audit: al, Logger: logger, Hooks: hooks})
+	srv := proxy.New(proxy.Options{Config: c, CA: authority, Audit: al, Logger: logger, Hooks: hooks, Exposed: exposedCheck(c)})
 	fmt.Fprintf(os.Stderr, "kryptcode %s listening on %s\n  CA: %s (sha256 %s...)\n  audit log: %s\n  secrets: %s\n",
 		versionString(), ln.Addr(), ca.CertPath(caDir), authority.Fingerprint()[:16], c.AuditLog, strings.Join(c.Secrets.Names(), ", "))
 	return srv.ListenAndServe(ctx, ln)
@@ -783,6 +848,8 @@ func childEnv(c *config.Config, set map[string]string, agent string, environ []s
 		switch {
 		case private[k]:
 			why = "KryptCode reads a credential from it"
+		case opensVault(k):
+			why = "it opens 1Password"
 		case bypassVars[strings.ToLower(k)]:
 			why = "proxy setting that could bypass KryptCode"
 		default:
@@ -810,12 +877,18 @@ func childEnv(c *config.Config, set map[string]string, agent string, environ []s
 func cmdExec(args []string) error {
 	fs, path := flags("exec")
 	agent := fs.String("agent", "", "agent name from the config")
+	locked := fs.Bool("lock", false, "let the agent reach the network only through KryptCode and hide KryptCode's files from it (Linux, macOS)")
+	ports := portList{}
+	fs.Var(&ports, "lock-allow-port", "with --lock, a `PORT` on this machine's localhost that the agent may also reach (can be repeated)")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
 	rest := fs.Args()
 	if *agent == "" || len(rest) == 0 {
-		return fmt.Errorf("usage: kryptcode exec --agent NAME -- COMMAND [ARGS...]")
+		return fmt.Errorf("usage: kryptcode exec --agent NAME [--lock] -- COMMAND [ARGS...]")
+	}
+	if len(ports) > 0 && !*locked {
+		return fmt.Errorf("--lock-allow-port only means something with --lock")
 	}
 	c, err := loadAgentSide(*path)
 	if err != nil {
@@ -825,8 +898,15 @@ func cmdExec(args []string) error {
 	if err != nil {
 		return err
 	}
+	ask := knows
+	if *locked {
+		if err := insideLock(env); err != nil {
+			return err
+		}
+		ask = knowsLocked(c)
+	}
 	child, drop := childEnv(c, env, *agent, os.Environ(), os.Getenv)
-	rest, note, err := ownProcess(rest, child)
+	rest, note, err := ownProcess(rest, child, ask)
 	if err != nil {
 		return err
 	}
@@ -835,6 +915,22 @@ func cmdExec(args []string) error {
 	}
 	cmd := exec.CommandContext(context.Background(), rest[0], rest[1:]...) //nolint:gosec // running the user's chosen agent is what exec is for
 	cmd.Env = child
+	start := func() error {
+		return lock.WithoutPathPermission(cmd.Start, func(err error) {
+			fmt.Fprintln(os.Stderr, "kryptcode: the agent keeps this system's permission to create user namespaces, which the AppArmor profile gives kryptcode:", err)
+		})
+	}
+	if *locked {
+		if err := checkPlace(); err != nil {
+			return notStarted(err)
+		}
+		l, err := newLock(c, rest, child, ports)
+		if err != nil {
+			return notStarted(err)
+		}
+		defer l.Close()
+		cmd, start = l.Cmd, l.Start
+	}
 	for _, d := range drop {
 		if d.why != "KryptCode reads a credential from it" {
 			fmt.Fprintf(os.Stderr, "kryptcode: not passing %s to the agent: %s\n", d.name, d.why)
@@ -848,9 +944,19 @@ func cmdExec(args []string) error {
 	allowCtrlC() // before Start: the agent inherits it
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	if *locked {
+		// Ctrl-\ is for the agent. Without the lock it may outlive exec.
+		signal.Notify(sigs, syscall.SIGQUIT)
+	}
 	defer signal.Stop(sigs)
-	if err := cmd.Start(); err != nil {
+	if err := start(); err != nil {
+		if *locked {
+			return notStarted(err)
+		}
 		return err
+	}
+	if *locked {
+		fmt.Fprintln(os.Stderr, "kryptcode: lock on: the agent reaches the network only through KryptCode, and cannot see KryptCode's files")
 	}
 	done := make(chan struct{})
 	defer close(done)
@@ -858,7 +964,7 @@ func cmdExec(args []string) error {
 		for {
 			select {
 			case sig := <-sigs:
-				if sig != os.Interrupt {
+				if sig != os.Interrupt && sig != syscall.SIGQUIT {
 					_ = cmd.Process.Signal(sig) // the agent may already be gone
 				}
 			case <-done:
@@ -895,7 +1001,7 @@ func cmdLogin(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: kryptcode login NAME")
 	}
-	c, err := load(*path)
+	c, err := loadForSignIn(*path)
 	if err != nil {
 		return err
 	}
@@ -917,7 +1023,7 @@ func cmdLogin(args []string) error {
 	}
 	g, err := oauth.Login(ctx, lp, func(u string) error {
 		fmt.Printf("Open this link to sign in to %s:\n\n  %s\n\nWaiting for the browser...\n", oc.Name, u)
-		openBrowser(u)
+		openBrowser(u, credentialVars(c))
 		return nil
 	})
 	if err != nil {
@@ -961,7 +1067,7 @@ func cmdLogout(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: kryptcode logout NAME")
 	}
-	c, err := load(*path)
+	c, err := loadForSignIn(*path)
 	if err != nil {
 		return err
 	}
@@ -999,8 +1105,10 @@ func cmdLogout(args []string) error {
 	return nil
 }
 
-// openBrowser tries the platform's opener; failure is fine, the link is printed.
-func openBrowser(u string) {
+// openBrowser tries the platform's opener; failure is fine, the link is
+// printed. A browser that it starts keeps the environment for as long as it
+// runs, so the variables that hold KryptCode's credentials are left out.
+func openBrowser(u string, secret func(name string) bool) {
 	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		return
 	}
@@ -1014,6 +1122,11 @@ func openBrowser(u string) {
 		cmd = exec.CommandContext(context.Background(), "rundll32", "url.dll,FileProtocolHandler", u) //nolint:gosec // fixed program, URL argument checked above
 	default:
 		cmd = exec.CommandContext(context.Background(), "xdg-open", u) //nolint:gosec // fixed program, URL argument checked above
+	}
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); !secret(name) {
+			cmd.Env = append(cmd.Env, kv)
+		}
 	}
 	_ = cmd.Start() // the link is printed too, so a failure here is fine
 }

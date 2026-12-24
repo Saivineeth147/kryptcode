@@ -1,6 +1,7 @@
 ---
 import { icons } from './icons';
-import { REPO, INSTALL_GO } from '../data/site';
+import OsTabs from './OsTabs.astro';
+import { INSTALL_SH, INSTALL_PS } from '../data/site';
 
 const agents = [
   {
@@ -53,7 +54,7 @@ const agents = [
           <span class="n">1</span>
           <div>
             <h3>Install</h3>
-            <div class="code"><pre><code><span class="c-prompt">$ </span>{INSTALL_GO}</code></pre><button class="copy-btn" type="button" data-copy={INSTALL_GO} aria-label="Copy install command"><span set:html={icons.copy} /><span class="lbl">Copy</span></button></div>
+            <OsTabs id="qs1" unix={INSTALL_SH} windows={INSTALL_PS} />
           </div>
         </li>
         <li>
@@ -67,7 +68,7 @@ const agents = [
           <span class="n">3</span>
           <div>
             <h3>Start the gateway with your real secrets</h3>
-            <div class="code"><pre><code><span class="c-prompt">$ </span>GITHUB_TOKEN=ghp_... kryptcode run</code></pre></div>
+            <OsTabs id="qs3" unix="GITHUB_TOKEN=ghp_... kryptcode run" windows="$env:GITHUB_TOKEN = 'ghp_...'; kryptcode run" what="start command" />
             <p class="hint">The real value lives only in KryptCode's environment. Keep this terminal open: <code>ask</code> rules show up here. In a second terminal, <code>kryptcode doctor</code> checks the whole setup.</p>
           </div>
         </li>

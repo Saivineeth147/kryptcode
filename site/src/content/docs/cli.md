@@ -18,6 +18,7 @@ kryptcode COMMAND [FLAGS] [ARGS]
 | [`env`](#env) | Print shell exports for an agent |
 | [`exec`](#exec) | Run an agent with KryptCode set up |
 | [`status`](#status) | Say whether this session runs behind KryptCode |
+| [`why`](#why) | Say which rule allows, asks about or blocks a request |
 | [`refusals`](#refusals) | List recently refused requests from the audit log |
 | [`login`](#login) | Sign in to an OAuth connection in your browser |
 | [`logout`](#logout) | Forget an OAuth sign-in |
@@ -52,7 +53,9 @@ A missing `--agent` and a wrong number of arguments return 1, not 2.
 
 `run`, `check`, `login` and `logout` read the whole config, so every `from_env` and `from_file` secret, every agent token and every OAuth client setting (`client_id_env`, `client_secret_env`) must be available. Run them in the shell that holds the real secrets.
 
-`env`, `exec` and `doctor` run where the agent runs. They read placeholders and agent tokens, but not secret values or OAuth client credentials, so those variables do not need to be set there. Secrets written as `value:` in the config are still read.
+Only `run` and `check --read-keys` read keys from the macOS keychain (`from_keychain`), so only they can make macOS ask you to approve. They say on stderr which secret they are about to read, and wait up to 5 minutes for you.
+
+`env`, `exec`, `doctor` and `why` run where the agent runs. They read placeholders and agent tokens, but not secret values or OAuth client credentials, so those variables do not need to be set there. Secrets written as `value:` in the config are still read.
 
 `init` and `ca` only use the config's folder. `scan` uses no config.
 
@@ -112,13 +115,16 @@ kryptcode run --approval-timeout 2m
 Check the config and show what it allows.
 
 ```
-kryptcode check [--config PATH] [--json]
+kryptcode check [--config PATH] [--json] [--read-keys]
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
 | `--json` | off | Print the summary as JSON on stdout, with warnings in a `warnings` list instead of on stderr. |
+| `--read-keys` | off | Also read the keys in the keychain, as `run` does. |
+
+Without `--read-keys`, a key in the keychain is not read, and macOS asks you nothing. `check` then tests the names, and that this system has a keychain, and says `not read` for the secret (`state` in the JSON).
 
 `check` lists every problem in the config at once and exits 1, or prints a summary and exits 0: listen address, default action, audit log path, agents, secrets with their placeholders and hosts, OAuth connections (and whether each is signed in), MCP servers with their tool rules, and host rules in the order they are applied. Warnings are printed on stderr with a `warning:` prefix and do not fail the check.
 
@@ -181,15 +187,19 @@ eval "$(kryptcode env --agent codex)"
 Run an agent with KryptCode set up.
 
 ```
-kryptcode exec --agent NAME [--config PATH] -- COMMAND [ARGS...]
+kryptcode exec --agent NAME [--config PATH] [--lock [--lock-allow-port PORT]...] -- COMMAND [ARGS...]
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--agent` | none (required) | Agent name from the config, as for `env`. |
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+| `--lock` | off | Linux and macOS. The operating system keeps the agent behind KryptCode: see [The lock](#the-lock). |
+| `--lock-allow-port` | none | With `--lock`, a port on this machine's `localhost` that the agent may also reach, for example a local database. On macOS the agent may also listen on it. Can be repeated. |
 
-Runs COMMAND with the current environment plus the variables in [Agent environment](#agent-environment). Before that it removes KryptCode's own credentials: every variable named by a secret's `from_env`, an agent's `token_env` or an OAuth connection's `client_secret_env`, and every other variable whose value contains a real secret, as `run` would read it (from `from_env` variables, `from_file` files and `value:`), an OAuth client secret, or another agent's token. So a second copy such as `GH_TOKEN` next to `GITHUB_TOKEN` does not reach the agent. It also removes proxy settings some tools read instead of `HTTPS_PROXY` (`npm_config_proxy`, `npm_config_https_proxy`, `npm_config_http_proxy`, `npm_config_noproxy`, `YARN_PROXY`, `YARN_HTTPS_PROXY`, `YARN_HTTP_PROXY`, `GLOBAL_AGENT_*_PROXY`, `SOCKS_PROXY`, `SOCKS5_PROXY`, `PIP_PROXY`, `CARGO_HTTP_PROXY`, `BUNDLE_HTTP_PROXY`, `BUNDLE_HTTPS_PROXY`, `GIT_PROXY_COMMAND`, any case). Each variable it removes for these reasons is named on stderr, never its value. Stdin, stdout and stderr are the terminal's. Ctrl-C goes to the agent, not to `exec`; SIGTERM and SIGHUP sent to `exec` are passed on to the agent.
+Runs COMMAND with the current environment plus the variables in [Agent environment](#agent-environment). Before that it removes KryptCode's own credentials: every variable named by a secret's `from_env`, an agent's `token_env` or an OAuth connection's `client_secret_env`, and every other variable whose value contains a real secret, as `run` would read it (from `from_env` variables, `from_file` files and `value:`), an OAuth client secret, or another agent's token. So a second copy such as `GH_TOKEN` next to `GITHUB_TOKEN` does not reach the agent. It also removes proxy settings some tools read instead of `HTTPS_PROXY` (`npm_config_proxy`, `npm_config_https_proxy`, `npm_config_http_proxy`, `npm_config_noproxy`, `YARN_PROXY`, `YARN_HTTPS_PROXY`, `YARN_HTTP_PROXY`, `GLOBAL_AGENT_*_PROXY`, `SOCKS_PROXY`, `SOCKS5_PROXY`, `PIP_PROXY`, `CARGO_HTTP_PROXY`, `BUNDLE_HTTP_PROXY`, `BUNDLE_HTTPS_PROXY`, `GIT_PROXY_COMMAND`, any case). It also removes `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN` and `OP_SESSION_*`, which open 1Password. Each variable it removes for these reasons is named on stderr, never its value. Stdin, stdout and stderr are the terminal's. Ctrl-C goes to the agent, not to `exec`; SIGTERM and SIGHUP sent to `exec` are passed on to the agent.
+
+An agent that is meant to use 1Password itself, with a token of its own, has to be started without `exec`: there is no option to let such a token through. Set up the proxy with [`env`](#env), then set the token in that terminal. The agent then holds a real credential, which KryptCode cannot limit.
 
 Some agents can hand a session to a background process shared by all their sessions, which keeps the environment it was first started with. `exec` keeps them out of it: it adds `--no-daemon` to an interactive `codex` and `--no-leader` to `grok`, and says so on stderr. It refuses to start `codex --remote`, `codex app-server proxy`, `grok --leader`, and a Codex before 0.156 while a background server is running (on Windows, always). Behind another program, such as `npx codex` or `sh -c grok`, it adds nothing and refuses until the option is there. It cannot look into scripts and aliases. It also asks for a choice about Muse Code's network sandbox. See [Codex](/docs/agents/codex), [Grok Build](/docs/agents/grok-build) and [Muse Code](/docs/agents/muse-code).
 
@@ -198,7 +208,58 @@ The exit code is the agent's. If COMMAND cannot be started, `exec` exits 1. If t
 ```sh
 kryptcode exec --agent claude-code -- claude
 kryptcode exec --agent codex -- codex
+kryptcode exec --agent claude-code --lock -- claude
 ```
+
+### The lock
+
+Without `--lock`, a program that ignores the proxy settings goes around KryptCode. With it, the agent and everything it starts, shells included:
+
+- have no network but KryptCode. There is no route for TCP, UDP or DNS, and nothing else on this machine's `localhost` is reachable except a port named with `--lock-allow-port`;
+- see an empty folder in place of KryptCode's files. Only `ca.pem` and `ca-bundle.pem` are left in it, read-only;
+- cannot signal or trace processes outside, `kryptcode run` among them, or read their memory;
+- cannot ask programs outside, such as Docker, tmux or the desktop, to act for them.
+
+If any part of the lock cannot be put in place, `exec` says why, exits 1, and does not start the agent. It never falls back to running without the lock. When it is on, `exec` says so on stderr, `kryptcode status` inside reports it, and `KRYPTCODE_LOCK=1` is set.
+
+On Windows, `exec --lock` refuses.
+
+#### On Linux
+
+The agent gets an empty `/run` and its own `/tmp`, `/var/tmp` and `/dev`, and does not see processes outside at all. It can use the Unix sockets of its own programs, wherever they are, and none of a program outside, whether that was there before or comes later. When the agent ends, everything it started ends, also what it left in the background.
+
+It needs Linux 5.12 or later on amd64 or arm64, an ordinary user (not root), and user namespaces. Ubuntu 23.10 and later allows those only to programs with an AppArmor profile: see [Hardening](/docs/hardening#ubuntu). Most containers do not allow them at all.
+
+What works differently inside:
+
+- `localhost` is the agent's own. Servers it starts there can be used by the agent, not by your browser, and an editor extension that talks to the agent over `localhost` does not connect. Sign in to the agent once without the lock, or with a device code, because the browser cannot reach its sign-in page's local address.
+- Start it from your project's folder. If that is below `/tmp`, that project stays; other files in `/tmp` are not visible, and what the agent writes to `/tmp` is deleted at the end.
+- `sudo`, other setuid programs, snap apps and 32-bit programs do not work.
+- Unix datagram sockets do not work (`EPROTONOSUPPORT`). Few programs use them, mostly to write to the system log. Stream and seqpacket sockets do.
+- `connect` is made by the lock's own process 1. A program inside that asks a Unix socket who is at the other end (`SO_PEERCRED`) gets the right user, but process number 1. If a program limits its own connections with Landlock, that limit does not hold in the lock.
+- Something that answers system calls itself (a seccomp listener), such as a second lock, cannot run inside, and the lock cannot start inside such a program.
+- These files are read-only if they exist: the `kryptcode` program, and files that run by themselves later (`.bashrc`, `.profile`, `.zshrc` and their relatives, `.gitconfig`, and `.ssh`, `fish`, `git`, `systemd`, `autostart` and `environment.d` settings).
+- The agent's own sandbox keeps working inside: checked with bubblewrap, as Claude Code's uses it, and with Codex.
+
+#### On macOS
+
+It uses the sandbox that is part of macOS, through `/usr/bin/sandbox-exec`. Checked on macOS 15 and 26. Before the agent starts, `exec` tries from inside the sandbox whether it holds, and refuses if it does not. The gateway must listen on `127.0.0.1`, `::1` or `localhost`, and the user must not be root.
+
+macOS shows the environment and the command line of every program to all other programs of the same user, and no sandbox rule stops that. So KryptCode wipes the real keys from its own, and `exec --lock` refuses to start while another program shows one, and names that program. It asks the running gateway to look, because only `kryptcode run` has every key, those from the keychain included. So `kryptcode run` must be running, in the same version, before an agent starts in the lock. Set the variables with your keys only in the terminal window that runs `kryptcode run`, not in `.zshrc`.
+
+What works differently inside:
+
+- The agent cannot listen on a port, or reach one on `localhost`, unless you name it with `--lock-allow-port`.
+- Unix sockets do not work, so neither do the ssh agent, Docker and tools that talk to a background process of their own that way.
+- The keychain, `open`, AppleScript, the clipboard, Spotlight, `launchctl`, `ps`, `sudo` and other setuid programs do not work. An agent that keeps its sign-in in the keychain, as Claude Code does, needs a key through KryptCode instead.
+- The agent's own sandbox does not work, because macOS does not allow one inside another. In Codex, set `sandbox_mode = "danger-full-access"` for such sessions: the lock is then what holds it.
+- Programs that leave certificate checks to macOS cannot make HTTPS connections. Those built with Go before 1.27 are among them. Newer ones read `SSL_CERT_FILE`, and `gh` was checked to work.
+- These are read-only: the `kryptcode` program, the shell and git files named above, and in `~/Library` the `LaunchAgents`, `Services` and similar folders and the settings (`Preferences/*.plist`).
+- What the agent leaves in the background goes on after it ends, but stays in the lock.
+
+#### Private files
+
+Files that KryptCode must keep private have to be in the config's folder or in `home`: secrets read with `from_file`, token files and the audit log. If one is elsewhere, is reached through a symbolic link that the agent could change, or has a second hard link, `exec --lock` refuses and says which. What the lock does not cover is in the [threat model](/docs/threat-model#the-lock).
 
 ## status
 
@@ -211,7 +272,7 @@ kryptcode status [--config PATH] [--json] [--timeout DURATION]
 | Flag | Default | Meaning |
 |---|---|---|
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Only the CA certificate in this file's folder is used. The config itself is not read. |
-| `--json` | `false` | Print `state`, `detail`, `fix`, `agent`, `gateway`, `secrets`, `real_looking_vars` and `warnings` as JSON. |
+| `--json` | `false` | Print `state`, `detail`, `fix`, `agent`, `gateway`, `locked`, `secrets`, `real_looking_vars` and `warnings` as JSON. |
 | `--timeout` | `5s` | How long to wait for the gateway. |
 
 It sends one request through the proxy that its own environment names, and accepts only an answer over TLS from the KryptCode CA. The gateway answers it itself; nothing leaves your machine. A proxy on another host is not contacted unless `KRYPTCODE_AGENT` is set.
@@ -225,7 +286,48 @@ It sends one request through the proxy that its own environment names, and accep
 
 It also warns about variables that look like real credentials, by name and never by value, and about settings that let some traffic around the gateway (`NO_PROXY` hosts, a different `ALL_PROXY`, tool proxy settings). The credential check goes by common key formats and names, so it can miss one or name one that is harmless.
 
-`on` means that programs using the proxy settings go through KryptCode. It does not make KryptCode a sandbox: see the [threat model](/docs/threat-model). The exit code is 0 for `on` with no warnings, otherwise 1.
+`on` means that programs using the proxy settings go through KryptCode. It does not make KryptCode a sandbox: see the [threat model](/docs/threat-model). If the agent was started with `exec --lock`, `status` says that the lock is on. The exit code is 0 for `on` with no warnings, otherwise 1.
+
+## why
+
+Say which rule allows, asks about or blocks a request, before an agent sends it or after one was refused.
+
+```
+kryptcode why --agent NAME [--method METHOD] [--tool NAME | --graphql TEXT] [--json] [--config PATH] URL
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--agent` | `$KRYPTCODE_AGENT` | The agent that sends the request. Required when `require_agent_auth` is on. |
+| `--method` | `GET`, or `POST` with `--tool` or `--graphql` | HTTP method, in upper case as the gateway wants it. |
+| `--tool` | none | An MCP tool to call. URL is then the MCP server's URL, or its `name` in the config. |
+| `--graphql` | none | A GraphQL document to send to an endpoint under `graphql:`. |
+| `--json` | `false` | Print the answer as JSON. |
+| `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
+
+URL without `https://` in front is taken as https. Flags may also come after it.
+
+The answer starts with `ALLOWED`, `ASKS FIRST` or `REFUSED`, with the `reason` an agent would get. Then come the rule that decided, with its position in the config, earlier rules for the same host that did not match and what was different (agent, method or path), and, unless the request is refused, where each secret's placeholder would be swapped or why it would not be.
+
+```
+$ kryptcode why --agent codex --method DELETE https://api.github.com/repos/me/app
+REFUSED: DELETE https://api.github.com as agent codex (policy)
+  Rule 3 "github-no-delete": deny DELETE to api.github.com.
+```
+
+- The request goes through the same code as in the gateway, with the network cut off. Nothing is sent, nobody is asked for approval, and nothing is written to the audit log.
+- It reads the config file. A gateway that is already running uses the config it started with, and an approval answered with `a` (always) holds only in that gateway.
+- It looks at the agent, method, URL, and the tool or GraphQL document you give. Headers and other bodies can still get a request refused, for example a `X-HTTP-Method-Override` header or, with `unbound_placeholder: deny`, a placeholder in the wrong place.
+- For OAuth connections it says where the token would go, not whether you are signed in. `kryptcode doctor` checks that.
+- It never prints a key. It does not repeat the path or query you typed, and it refuses a request that holds the real value of a secret it can see (`from_env` in this shell, `from_file`, `value`). It does not read the keychain.
+
+The exit code is 0 for any answer, and 1 if the question could not be answered. For scripts, use `decision` in the JSON.
+
+```sh
+kryptcode why --agent codex https://api.github.com/user
+kryptcode why --agent claude-code --tool notion-create-pages notion
+kryptcode why --agent codex --json https://example.com | jq -r .decision
+```
 
 ## refusals
 
@@ -385,6 +487,7 @@ Read because the config names them (see [CONFIG.md](/docs/configuration)):
 | Config key | Read by |
 |---|---|
 | `secrets[].from_env` | `run`, `check`, `login`, `logout` |
+| `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN`, `OP_SESSION_*` | nothing. They open 1Password, so `env` and `exec` keep them from the agent. |
 | `agents[].token_env` | every command that loads the config (all but `init`, `ca`, `version` and `help`) |
 | `oauth[].client_id_env`, `oauth[].client_secret_env` | `run`, `check`, `login`, `logout` |
 
@@ -402,4 +505,5 @@ Read because the config names them (see [CONFIG.md](/docs/configuration)):
 | `KRYPTCODE_CONFIG` | The config file, only when it is not `~/.kryptcode/kryptcode.yaml`, so that `kryptcode status` finds the right CA |
 | `CURL_HOME` | Windows only: `DIR/curl`, a curl config that names `DIR/ca-bundle.pem` and checks revocation only where it can. Windows curl ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE`. Inside `exec`, curl reads this config instead of your own `.curlrc`. |
 | `KRYPTCODE_AGENT` | the agent name |
+| `KRYPTCODE_LOCK` | `1`, only with `exec --lock`. On Linux, the proxy address is then `127.0.0.1` with the port of `LISTEN`. |
 | each name in a secret's or OAuth connection's `export_as` | that secret's placeholder |

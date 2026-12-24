@@ -636,7 +636,7 @@ func TestRepoNameDecidesGuard(t *testing.T) {
 	if len(same.Findings) != 1 || same.Findings[0].Unclear() || same.Findings[0].Severity != High {
 		t.Fatalf("in its own repository it is a plain high finding: %+v", same.Findings)
 	}
-	mem, err := MemoryWith(map[string][]byte{".github/workflows/copied.yml": mustRead(t, filepath.Join(dir, ".github/workflows/copied.yml"))}, Options{Repo: "someone/another-tool"})
+	mem, err := MemoryWith(map[string][]byte{".github/workflows/copied.yml": mustRead(t, filepath.Join(dir, ".github", "workflows", "copied.yml"))}, Options{Repo: "someone/another-tool"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -760,5 +760,70 @@ func TestShellView(t *testing.T) {
 		if got := permStops(c.run); got != c.stop {
 			t.Errorf("permStops(%q) = %v, want %v", c.run, got, c.stop)
 		}
+	}
+}
+
+// The same files give the same report, to the letter, however often they are
+// scanned. In the first, many equal reasons compete for the one that a
+// finding names.
+func TestSameReportEveryTime(t *testing.T) {
+	const ties = `name: ties
+on: issue_comment
+env: {GH_A: "${{ secrets.LONG }}", GH_B: "${{ secrets.LONG }}"}
+jobs:
+  one: {runs-on: ubuntu-latest, if: "github.event.comment.author_association == 'OWNER'", steps: [{run: "true"}]}
+  two: {runs-on: ubuntu-latest, if: "contains(github.event.comment.body, '/go')", steps: [{run: "true"}]}
+  agent:
+    needs: [one, two]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ secrets.LONG }}
+          GITHUB_TOKEN: ${{ secrets.LONG }}
+          OTHER_TOKEN: ${{ secrets.LONG }}
+          THIRD_TOKEN: ${{ secrets.THIRD }}
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.comment.body }}
+        with:
+          prompt: "${{ env.TITLE }} ${{ env.BODY }} ${{ github.event.issue.body }}"
+          system_prompt: "${{ github.event.comment.body }}"
+          claude_args: "--allowedTools Bash,Write --dangerously-skip-permissions"
+          allowed_tools: "Bash(*)"
+          settings: '{"permissions": {"allow": ["Bash(gh:*)", "Edit"]}}'
+`
+	scan := func(f func() (*Result, error)) string {
+		t.Helper()
+		r, err := f()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	same := func(name string, times int, f func() (*Result, error)) {
+		t.Helper()
+		first := scan(f)
+		for range times {
+			if again := scan(f); again != first {
+				t.Fatalf("%s: two reports:\n%s\n%s", name, first, again)
+			}
+		}
+		if name == "ties" && !strings.Contains(first, "GH_TOKEN: secret LONG") {
+			t.Errorf("the example no longer has a tie in it:\n%s", first)
+		}
+	}
+	same("ties", 500, func() (*Result, error) {
+		return Memory(map[string][]byte{".github/workflows/ties.yml": []byte(ties)})
+	})
+	dirs, err := filepath.Glob("testdata/*")
+	if err != nil || len(dirs) < 100 {
+		t.Fatalf("%d fixtures, %v", len(dirs), err)
+	}
+	for _, d := range dirs {
+		same(d, 10, func() (*Result, error) { return Repo(d) })
 	}
 }

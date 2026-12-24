@@ -33,7 +33,7 @@ func permVars(run string) []string {
 	for pass := 0; pass < 3; pass++ {
 		for _, line := range strings.Split(run, "\n") {
 			refs := permAPIRe.MatchString(line)
-			for v := range has {
+			for v := range byName(has) {
 				if refsVar(line, []string{v}) {
 					refs = true
 				}
@@ -69,7 +69,7 @@ func permTest(x string, vars []string) (ok, deny bool) {
 	t = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(t, "if "), "elif "))
 	neg := strings.HasPrefix(t, "!")
 	t = strings.TrimSpace(strings.TrimPrefix(t, "!"))
-	if !(permAPIRe.MatchString(t) || refsVar(t, vars)) {
+	if !permAPIRe.MatchString(t) && !refsVar(t, vars) {
 		return false, false
 	}
 	switch {

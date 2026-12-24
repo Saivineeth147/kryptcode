@@ -12,11 +12,12 @@ Run before every release. Everything here runs on one Linux machine; the agent l
 ## 2. Release build and install
 
 - [ ] `make release-snapshot` builds 6 archives and `checksums.txt` (no publishing).
-- [ ] Serve two snapshot versions in GitHub's layout and set `KRYPTCODE_DOWNLOAD_BASE`. As a new user with no Go on `PATH`:
+- [ ] Serve two snapshot versions in GitHub's layout on `127.0.0.1` and set `KRYPTCODE_DOWNLOAD_BASE`. As a new user with no Go on `PATH`:
   - [ ] `scripts/install.sh --dry-run`, then `scripts/install.sh` installs to `~/.local/bin` and says it is not on `PATH`.
+  - [ ] On Windows, in Windows PowerShell 5.1 and PowerShell 7: `scripts/install.ps1 -DryRun`, then `scripts/install.ps1`; a new terminal finds `kryptcode`; run it again while `kryptcode run` is running.
   - [ ] `--version vX.Y.Z` installs that version; the latest-release redirect is followed with no flag.
   - [ ] A tampered archive is refused (checksum mismatch); a missing version, a bad version string and an unwritable `--dir` fail with a clear message and exit 1.
-  - [ ] With `cosign` installed, a release signed by the release workflow verifies (only possible after a real tagged release).
+  - [ ] With `cosign` installed, a release signed by the release workflow verifies (only possible after a real tagged release). With Sigstore blocked, the installer says it could not check the signature and installs nothing; `--no-cosign` installs.
 - [ ] Upgrade over an existing install keeps `~/.kryptcode`.
 
 ## 3. Quick start, word for word (README)

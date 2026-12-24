@@ -23,6 +23,7 @@ import (
 
 	"github.com/Saivineeth147/kryptcode/internal/ca"
 	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/lock"
 	"github.com/Saivineeth147/kryptcode/internal/proxy"
 )
 
@@ -77,11 +78,14 @@ func doctor(path, only string, timeout time.Duration) []check {
 	var out []check
 	add := func(name, status, detail, fix string) { out = append(out, check{name, status, detail, fix}) }
 
-	c, err := config.LoadAgentSide(path, os.Getenv)
+	c, err := readConfig(path, config.Options{AgentSide: true})
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		switch {
+		case lock.Inside():
+			add("config", "fail", missingConfig(path).Error(), "")
+		case configGone(path, err):
 			add("config", "fail", "no config at "+path, "kryptcode init")
-		} else {
+		default:
 			add("config", "fail", err.Error(), "kryptcode check")
 		}
 		return out
@@ -215,12 +219,16 @@ var (
 // answers itself, and returns the report. Only a gateway holding the key of
 // a CA in pool can answer it.
 func askGateway(pu *url.URL, pool *x509.CertPool, timeout time.Duration) (*proxy.DoctorReport, error) {
+	return askGatewayFor[proxy.DoctorReport]("/", pu, pool, timeout)
+}
+
+func askGatewayFor[T any](path string, pu *url.URL, pool *x509.CertPool, timeout time.Duration) (*T, error) {
 	hc := &http.Client{Timeout: timeout, Transport: &http.Transport{
 		Proxy:             http.ProxyURL(pu),
 		TLSClientConfig:   &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
 		DisableKeepAlives: true,
 	}}
-	resp, err := getCtx(hc, "https://"+proxy.DoctorHost+"/")
+	resp, err := getCtx(hc, "https://"+proxy.DoctorHost+path)
 	if err != nil {
 		var ua x509.UnknownAuthorityError
 		switch {
@@ -238,7 +246,7 @@ func askGateway(pu *url.URL, pool *x509.CertPool, timeout time.Duration) (*proxy
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return nil, fmt.Errorf("%w: %s: %s", errBadAnswer, resp.Status, b)
 	}
-	var rep proxy.DoctorReport
+	var rep T
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&rep); err != nil {
 		return nil, fmt.Errorf("%w: %w", errBadAnswer, err)
 	}

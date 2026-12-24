@@ -22,7 +22,7 @@ import (
 
 // doctorSetup writes a config and starts a gateway for it. stop shuts the
 // gateway down.
-func doctorSetup(t *testing.T) (path string, stop func()) {
+func doctorSetup(t *testing.T, exposed ...func() error) (path string, stop func()) {
 	t.Helper()
 	dir := t.TempDir()
 	authority, _, err := ca.LoadOrCreate(dir)
@@ -49,7 +49,11 @@ func doctorSetup(t *testing.T) (path string, stop func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := proxy.New(proxy.Options{Config: c, CA: authority, Audit: audit.New(io.Discard, c.Secrets.RedactString)})
+	o := proxy.Options{Config: c, CA: authority, Audit: audit.New(io.Discard, c.Secrets.RedactString)}
+	if len(exposed) > 0 {
+		o.Exposed = exposed[0]
+	}
+	srv := proxy.New(o)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { _ = srv.ListenAndServe(ctx, ln); close(done) }()

@@ -2,16 +2,29 @@
 title: "Quick start"
 description: "About five minutes: install, start the gateway with your real secret, check the setup with kryptcode doctor, and see the swap happen."
 ---
-About five minutes. You need Go 1.21 or newer (the go command fetches Go 1.27.5, the minimum KryptCode builds with, if yours is older) and a GitHub token to try it with.
+About five minutes. You need a GitHub token to try it with.
 
 ## 1. Install, set up and start the gateway
 
+On macOS and Linux:
+
 ```sh
-go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest
+curl -fsSL https://kryptcode.com/install.sh | sh
 
 kryptcode init                      # local CA, agent tokens, starter config in ~/.kryptcode
 GITHUB_TOKEN=ghp_... kryptcode run  # the real secret lives only in KryptCode's environment
 ```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://kryptcode.com/install.ps1 | iex
+
+kryptcode init
+$env:GITHUB_TOKEN = 'ghp_...'; kryptcode run
+```
+
+The installer offers to run `init` for you. If you said yes, skip that line.
 
 Other ways to install are on the [install page](/docs/install). Keep the `run` terminal open: when an `ask` rule matches, KryptCode asks you there.
 
@@ -38,11 +51,20 @@ kcp_github    the agent only ever sees the placeholder
 200           GitHub got the real token
 ```
 
+In PowerShell, the same in two steps:
+
+```powershell
+kryptcode exec --agent claude-code -- cmd /c "echo %GITHUB_TOKEN%"
+kryptcode exec --agent claude-code -- curl.exe -s -o NUL -w "%{http_code}" -H "Authorization: Bearer kcp_github" https://api.github.com/user
+```
+
 Then look at the record:
 
 ```sh
 tail -n 1 ~/.kryptcode/audit.jsonl  # one line per decision; secrets are never written
 ```
+
+In PowerShell: `Get-Content ~\.kryptcode\audit.jsonl -Tail 1`.
 
 ## 4. Start your agent the same way
 

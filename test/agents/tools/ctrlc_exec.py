@@ -28,7 +28,8 @@ pid, fd = pty.fork()
 if pid == 0:
     for sg in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP):  # as a user's terminal shell would leave them
         signal.signal(sg, signal.SIG_DFL)
-    os.execve(kc, [kc, "exec", "--agent", agent, "--config", cfg, "--", "bash", "-c", child], env)
+    lock = ["--lock"] if os.environ.get("LAB_LOCK") else []
+    os.execve(kc, [kc, "exec", "--agent", agent, "--config", cfg, *lock, "--", "bash", "-c", child], env)
 buf = b""; t0 = time.time(); cpid = None
 def read(t):
     global buf
@@ -41,10 +42,22 @@ def read(t):
             if not d: return False
             buf += d
     return True
+def outside(inner):
+    """The child printed its number inside the lock; find the one it has out here."""
+    for d in os.listdir("/proc"):
+        try:
+            ns = [l for l in open("/proc/%s/status" % d) if l.startswith("NSpid")][0].split()[1:]
+        except (OSError, IndexError):
+            continue
+        if len(ns) == 2 and int(ns[1]) == inner:
+            return int(ns[0])
+    raise ValueError("child not found outside the lock")
 while b"CHILD_READY" not in buf and time.time() - t0 < 10:
     read(0.2)
 try:
     cpid = int(buf.split(b"CHILD_READY ")[1].split()[0])
+    if os.environ.get("LAB_LOCK") and os.path.exists("/proc"):  # on macOS the numbers are the same inside
+        cpid = outside(cpid)
     if os.path.exists("/proc/%d/status" % cpid):
         st = open("/proc/%d/status" % cpid).read()
         ign = int([l for l in st.splitlines() if l.startswith("SigIgn")][0].split()[1], 16)

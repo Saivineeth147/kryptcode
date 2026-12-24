@@ -160,7 +160,7 @@ func findCLICalls(script string) []cliCall {
 	return out
 }
 
-var entityRe = regexp.MustCompile(`&[A-Za-z]+;|&#[0-9]+;`)
+var entityRe = regexp.MustCompile(`&[A-Za-z]+;|&#\d+;`)
 
 // shellSegments splits a shell line into simple commands at &&, ||, ;,
 // |, &, (, ), {, }, $( and backticks, but never inside quotes, so text
@@ -293,9 +293,7 @@ func callsInLine(line string, lineNo int) []cliCall {
 	var out []cliCall
 	for _, seg := range shellSegments(line) {
 		if inner, ok := shellDashC(seg); ok {
-			for _, c := range callsInLine(inner, lineNo) {
-				out = append(out, c)
-			}
+			out = append(out, callsInLine(inner, lineNo)...)
 			continue
 		}
 		if c, ok := callInSegment(seg); ok {
@@ -530,7 +528,7 @@ func finish(c *agentCLI, args []string) (cliCall, bool) {
 func unsafeMode(family string, inputs map[string]value, args string) []string {
 	var why []string
 	all := args
-	for _, v := range inputs {
+	for _, v := range byName(inputs) {
 		all += "\n" + v.Text
 	}
 	add := func(cond bool, s string) {
@@ -584,13 +582,13 @@ var (
 // not prompts that mention a tool.
 func unrestrictedTools(inputs map[string]value, args string) []string {
 	var lists []string
-	for k, v := range inputs {
+	for k, v := range byName(inputs) {
 		if strings.EqualFold(k, "allowed_tools") {
 			lists = append(lists, v.Text)
 		}
 	}
 	all := args
-	for _, v := range inputs {
+	for _, v := range byName(inputs) {
 		all += "\n" + v.Text
 	}
 	for _, m := range allowedToolsFlagRe.FindAllStringSubmatch(all, -1) {

@@ -76,6 +76,8 @@ mkdirSync(join(site, 'public/demo'), { recursive: true });
 for (const f of ['kryptcode-demo.svg', 'kryptcode-demo-still.svg']) {
   writeFileSync(join(site, 'public/demo', f), readFileSync(join(repo, 'docs/demo', f)));
 }
-// The install script, served at https://kryptcode.com/install.sh.
-writeFileSync(join(site, 'public/install.sh'), readFileSync(join(repo, 'scripts/install.sh')));
+// The install scripts, served at https://kryptcode.com/install.sh and install.ps1.
+for (const f of ['install.sh', 'install.ps1']) {
+  writeFileSync(join(site, 'public', f), readFileSync(join(repo, 'scripts', f)));
+}
 console.log(`sync-docs: ${Object.keys(pages).length} pages`);

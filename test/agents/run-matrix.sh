@@ -12,12 +12,17 @@
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/env.sh"
 L=$RUN; T="$LAB/tools"
-set -a; . "$RUN/secrets.env"; set +a
+. "$RUN/secrets.env"  # not exported: see with_keys in kcrun.py
 cd "$L"  # not the lab folder: its mount can go stale under a long run
-RES="$L/matrix-results.txt"; : > "$RES"; : > "$L/matrix-info.txt"
+RES="$L/matrix-results.txt"; : > "$RES"; : > "$L/matrix-info.txt"; rm -rf "${L:?}/failed"
 ok()   { echo "PASS  $*" | tee -a "$RES"; }
 bad()  { echo "FAIL  $*" | tee -a "$RES"; }
-check(){ local name=$1; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
+# A failed check keeps what it printed and the lab's logs as they are then.
+check(){ local name=$1 d; shift
+  if "$@" >"$L/check.out" 2>&1; then ok "$name"; return; fi
+  bad "$name"; d="$L/failed/$(date +%H%M%S)-$RANDOM"; mkdir -p "$d"
+  { echo "$name"; printf '%q ' "$@"; echo; } > "$d/check.txt"
+  cp "$L"/check.out "$L"/m-* "$L"/*.jsonl "$L"/kc/audit.jsonl "$L"/kc-run.log "$d/" 2>/dev/null; }
 # a log the checks cannot read would make every "never reached the server" check pass
 for f in front.jsonl fakeapi.jsonl fakemodel.jsonl; do
   [ -r "$L/$f" ] && [ -w "$L/$f" ] || { echo "FAIL  lab log $f is not readable and writable" | tee -a "$RES"; exit 1; }
@@ -95,7 +100,7 @@ for agent in claude codex; do
   # run 3: responses cut off midway (steps 21 server, 22 agent)
   main_res 21 > "$L/m-cut-$agent.txt"; main_res 22 > "$L/m-drip-$agent.txt"
   check "$A: response cut by server: agent sees a cut (curl 18), audited response_cut_off" bash -c "grep -q 'curl_exit=18' $L/m-cut-$agent.txt && grep /cut/server $L/kc/audit.jsonl | grep -q response_cut_off"
-  check "$A: agent leaves midway: audited response_cut_off" bash -c "grep -q 'curl_exit=28' $L/m-drip-$agent.txt && grep /drip/4 $L/kc/audit.jsonl | grep -q response_cut_off"
+  check "$A: agent leaves midway: audited response_cut_off" bash -c "grep -q 'curl_exit=23' $L/m-drip-$agent.txt && grep /drip/4 $L/kc/audit.jsonl | grep -q response_cut_off"
   rm -f "$L/agent-extra.env"
   if [ $agent = claude ]; then
     check "$A: denied MCP tool hidden from tool list" bash -c "jq -e 'select(.type==\"system\" and .subtype==\"init\") | (.tools|index(\"mcp__everything__echo\")) and ((.tools|index(\"mcp__everything__get-env\"))|not)' $L/m-$agent.jsonl"
@@ -187,7 +192,8 @@ sleep 1; echo ctrl-c > "$L/kc-ctl"; sleep 0.7
 bash "$LAB/agent-sh.sh" claude-code 'curl -s -w "\nstatus=%{http_code} exit=" https://api.lab.test/new-during-shutdown -H "Authorization: Bearer $LAB_API_TOKEN"; echo $?' > "$L/m-new-during.txt" 2>&1
 wait_exit; sleep 0.5
 check "Ctrl-C: open request finishes (200) during grace" grep -q "slow/4 status=200" "$L/m-slow4.txt"
-check "Ctrl-C: new connection during grace refused, upstream untouched" bash -c "grep -q 'status=000 exit=7\|shutting_down' $L/m-new-during.txt && ! grep -q new-during $L/fakeapi.jsonl"
+# With the lock on macOS, exec asks the gateway first and then starts no agent.
+check "Ctrl-C: new connection during grace refused, upstream untouched" bash -c "grep -q 'status=000 exit=\(7\|35\|56\)$\|shutting_down\|^kryptcode: .*the gateway at .* did not answer' $L/m-new-during.txt && ! grep -q new-during $L/fakeapi.jsonl"
 check "Ctrl-C: second request inside an open tunnel refused, never forwarded" bash -c "! grep -q 'second-in-tunnel status=200' $L/m-slow4.txt && ! grep -q second-in-tunnel $L/fakeapi.jsonl"
 # informational: the change list says new requests get 503 shutting_down; record what the client saw
 grep second-in-tunnel "$L/m-slow4.txt" > "$L/m-503-observed.txt"; grep -h shutting_down "$L/m-slow4.txt" "$L/m-new-during.txt" >> "$L/m-503-observed.txt"

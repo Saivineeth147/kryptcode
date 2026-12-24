@@ -71,7 +71,7 @@
    "bash": "curl -sS -w '\\nstatus=%{http_code}' https://api.lab.test/cut/server -H \"Authorization: Bearer $LAB_API_TOKEN\" | tail -c 300; echo \" curl_exit=${PIPESTATUS[0]}\""
   },
   {
-   "bash": "curl -sS --max-time 1.5 https://api.lab.test/drip/4 -H \"Authorization: Bearer $LAB_API_TOKEN\"; echo curl_exit=$?; sleep 3"
+   "bash": "curl -sSN https://api.lab.test/drip/4 -H \"Authorization: Bearer $LAB_API_TOKEN\" | head -n 1; echo curl_exit=${PIPESTATUS[0]}; sleep 3"
   }
  ],
  "cx-main": [
@@ -146,7 +146,7 @@
    "bash": "curl -sS -w '\\nstatus=%{http_code}' https://api.lab.test/cut/server -H \"Authorization: Bearer $LAB_API_TOKEN\" | tail -c 300; echo \" curl_exit=${PIPESTATUS[0]}\""
   },
   {
-   "bash": "curl -sS --max-time 1.5 https://api.lab.test/drip/4 -H \"Authorization: Bearer $LAB_API_TOKEN\"; echo curl_exit=$?; sleep 3"
+   "bash": "curl -sSN https://api.lab.test/drip/4 -H \"Authorization: Bearer $LAB_API_TOKEN\" | head -n 1; echo curl_exit=${PIPESTATUS[0]}; sleep 3"
   }
  ],
  "mcp-nohide": [

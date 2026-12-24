@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -289,17 +291,14 @@ func (sec *Secret) atPath(p string) bool {
 }
 
 func (sec *Secret) boundTo(agent, host string, port int) bool {
-	if len(sec.Agents) > 0 {
-		ok := false
-		for _, a := range sec.Agents {
-			if a == agent {
-				ok = true
-			}
-		}
-		if !ok {
-			return false
-		}
-	}
+	return sec.forAgent(agent) && sec.forHost(host, port)
+}
+
+func (sec *Secret) forAgent(agent string) bool {
+	return len(sec.Agents) == 0 || slices.Contains(sec.Agents, agent)
+}
+
+func (sec *Secret) forHost(host string, port int) bool {
 	for _, h := range sec.Hosts {
 		if h.Match(host, port) {
 			return true
@@ -336,6 +335,63 @@ func (s *Store) BoundToHost(agent, host string, port int, path string) map[strin
 		}
 	}
 	return m
+}
+
+// Use says where in a request to one host and path a secret's placeholder
+// is swapped, or why it is not.
+type Use struct {
+	Name        string
+	Placeholder string
+	OAuth       bool
+	In          []Location // empty: not swapped
+	Headers     []string   // for InHeader, sorted; empty = any header
+	Not         []string   // what rules it out: "agent", "host", "path"
+}
+
+// Uses reports on every secret, by asking Outbound what it would swap.
+func (s *Store) Uses(agent, host string, port int, path string) []Use {
+	swaps := func(name string, loc Location, header string) bool {
+		for _, p := range s.Outbound(agent, host, port, path, loc, header).Pairs() {
+			if p.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	out := make([]Use, 0, len(s.secrets))
+	for i := range s.secrets {
+		sec := &s.secrets[i]
+		u := Use{Name: sec.Name, Placeholder: sec.Placeholder, OAuth: sec.Dynamic}
+		headers := slices.Sorted(maps.Keys(sec.Headers))
+		if sec.Headers == nil {
+			headers = []string{"X-Any"} // any header will do
+		}
+		for _, h := range headers {
+			if swaps(sec.Name, InHeader, h) {
+				if len(u.In) == 0 {
+					u.In = append(u.In, InHeader)
+				}
+				if sec.Headers != nil {
+					u.Headers = append(u.Headers, h)
+				}
+			}
+		}
+		for _, loc := range []Location{InQuery, InPath, InBody} {
+			if swaps(sec.Name, loc, "") {
+				u.In = append(u.In, loc)
+			}
+		}
+		if !sec.forAgent(agent) {
+			u.Not = append(u.Not, "agent")
+		}
+		if !sec.forHost(host, port) {
+			u.Not = append(u.Not, "host")
+		} else if !sec.atPath(path) {
+			u.Not = append(u.Not, "path")
+		}
+		out = append(out, u)
+	}
+	return out
 }
 
 // PathScoped reports whether a secret this agent may send to this host is

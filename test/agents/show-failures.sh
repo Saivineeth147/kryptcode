@@ -4,6 +4,12 @@
 cd "$RUN" || exit 0
 cat matrix-results.txt r4-results.txt 2>/dev/null | grep -q "^FAIL" || grep -q "^FRAMING FAILS: [1-9]" framing.txt 2>/dev/null || { echo "no failed checks"; exit 0; }
 show() { for f in "$@"; do [ -f "$f" ] || continue; echo "----- $f"; head -c "${MAX:-3000}" "$f"; echo; done; }
+for d in failed/*/; do
+  [ -d "$d" ] || continue
+  echo "===== failed: $(head -1 "$d/check.txt")"; sed -n 2p "$d/check.txt" | cut -c1-600; head -c 1500 "$d/check.out"; echo
+  for f in $(sed -n 2p "$d/check.txt" | grep -o 'm-[A-Za-z0-9._-]*' | sort -u); do [ -f "$d/$f" ] && { echo "----- $d$f"; head -c 3000 "$d/$f"; echo; }; done
+  tail -n 6 "$d/audit.jsonl" | cut -c1-500
+done
 echo "===== tool results seen by the model (main runs)"
 for f in archive/*/fakemodel.jsonl fakemodel.jsonl; do
   [ -s "$f" ] || continue

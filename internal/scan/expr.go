@@ -293,10 +293,10 @@ func gateTerm(d string, gateSteps map[string]bool) (bool, string) {
 	if ownerSideRe.MatchString(d) {
 		return true, "check that the repository owner triggered it"
 	}
-	if m := userIDRe.FindStringSubmatch(d); m != nil && !strings.HasSuffix(m[1]+m[2], "[bot]") {
+	if m := userIDRe.FindStringSubmatch(d); len(m) > 0 && !strings.HasSuffix(m[1]+m[2], "[bot]") {
 		return true, "check on who opened it"
 	}
-	if m := userIDListRe.FindStringSubmatch(d); m != nil && !strings.Contains(m[1], "[bot]") {
+	if m := userIDListRe.FindStringSubmatch(d); len(m) > 0 && !strings.Contains(m[1], "[bot]") {
 		return true, "check on who opened it"
 	}
 	if m := runEventRe.FindStringSubmatch(d); m != nil && !strings.Contains(d, "!=") {

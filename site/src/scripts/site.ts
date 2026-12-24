@@ -27,6 +27,7 @@ function tabs() {
     if (!list) return;
     const tabEls = Array.from(list.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     const select = (tab: HTMLButtonElement, focus = false) => {
+      if (tab.dataset.os) pickSystem(tab.dataset.os);
       tabEls.forEach((t) => {
         const on = t === tab;
         t.setAttribute('aria-selected', String(on));
@@ -50,6 +51,17 @@ function tabs() {
         }
       });
     });
+  });
+}
+
+// Shows the commands for one system everywhere on the page.
+function pickSystem(os: string) {
+  document.querySelectorAll<HTMLButtonElement>('[role="tab"][data-os]').forEach((t) => {
+    const on = t.dataset.os === os;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+    const panel = document.getElementById(t.getAttribute('aria-controls') || '');
+    if (panel) panel.hidden = !on;
   });
 }
 
@@ -108,6 +120,7 @@ function reveal() {
 export function init() {
   themeToggle();
   tabs();
+  if (/\bWindows\b/.test(navigator.userAgent)) pickSystem('windows');
   copyButtons();
   reveal();
   menu();

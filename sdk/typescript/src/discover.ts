@@ -73,7 +73,7 @@ export function runEnv(agent: string, opts: { config?: string; binary?: string; 
   const bin = findBinary(opts.binary);
   if (!bin) {
     return Promise.reject(new GatewayNotFound(
-      "kryptcode is not on PATH. Install it (go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest), pass binary, or set KRYPTCODE_BIN."));
+      "kryptcode is not on PATH. Install it (https://kryptcode.com/docs/install), pass binary, or set KRYPTCODE_BIN."));
   }
   const args = ["env", "--agent", agent];
   if (opts.config) args.push("--config", opts.config);
