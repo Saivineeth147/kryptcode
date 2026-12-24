@@ -206,7 +206,7 @@ An agent that is meant to use 1Password itself, with a token of its own, has to 
 
 Some agents can hand a session to a background process shared by all their sessions, which keeps the environment it was first started with. `exec` keeps them out of it: it adds `--no-daemon` to an interactive `codex`, `--no-leader` to `grok` and `--standalone` to OpenCode 2, and says so on stderr. It refuses to start `codex --remote`, `codex app-server proxy`, `grok --leader`, `opencode --server`, `opencode attach`, `claude --bg`, `claude agents`, and a Codex before 0.156 while a background server is running (on Windows, always). Behind another program, such as `npx @openai/codex` or `sh -c grok`, it adds nothing and refuses until the option is there. It cannot look into scripts and aliases. It also asks for a choice about Muse Code's network sandbox. See [Claude Code](/docs/agents/claude-code), [Codex](/docs/agents/codex), [OpenCode](/docs/agents/opencode), [Grok Build](/docs/agents/grok-build) and [Muse Code](/docs/agents/muse-code).
 
-On Windows, npm installs agents behind batch files, such as `codex.cmd`. `exec` starts the program behind a batch file of npm's directly, so its arguments arrive unchanged, whatever characters they hold. Other batch files are started through `cmd.exe` with every argument quoted, and text that `cmd.exe` would still change is refused: a line break, a double quote together with one of `& | < > ^ ( )`, and more than about 8,000 characters. A batch file that removes those quotes itself, for example with `%~1`, can still run a part of the text. Give such a batch file text from others on standard input or in a file.
+On Windows, npm installs agents behind batch files, such as `codex.cmd`. `exec` starts the program behind a batch file of npm's directly, so its arguments arrive unchanged, whatever characters they hold. Other batch files are started through `cmd.exe` with every argument quoted, and text that `cmd.exe` would still change is refused: a line break, a double quote together with one of `& | < > ^ ( )`, and more than about 8,000 characters. A batch file that removes those quotes itself, for example with `%~1`, can still run a part of the text. The same goes for a program that starts the agent in its own way, such as `yarn run` of Yarn 1. There, give the agent text from others on standard input or in a file.
 
 Windows takes names of variables that differ only in upper and lower case for one variable, and so does `exec` there: a `github_token` of yours does not get in the way of the placeholder in `GITHUB_TOKEN`.
 
@@ -229,7 +229,7 @@ Without `--lock`, a program that ignores the proxy settings goes around KryptCod
 
 If any part of the lock cannot be put in place, `exec` says why, exits 1, and does not start the agent. It never falls back to running without the lock. When it is on, `exec` says so on stderr, `kryptcode status` inside reports it, and `KRYPTCODE_LOCK=1` is set.
 
-On Windows, `exec --lock` refuses.
+On Windows, `exec --lock` refuses. In WSL2 it works: install KryptCode and your agent inside WSL, as on Linux.
 
 #### On Linux
 
@@ -245,6 +245,7 @@ What works differently inside:
 - Unix datagram sockets do not work (`EPROTONOSUPPORT`). Few programs use them, mostly to write to the system log. Stream and seqpacket sockets do.
 - `connect` is made by the lock's own process 1. A program inside that asks a Unix socket who is at the other end (`SO_PEERCRED`) gets the right user, but process number 1. If a program limits its own connections with Landlock, that limit does not hold in the lock.
 - Something that answers system calls itself (a seccomp listener), such as a second lock, cannot run inside, and the lock cannot start inside such a program.
+- In WSL2, the drives of Windows (`/mnt/c`) are read-only, except for the folder you start the agent in, and `.kryptcode` folders of Windows users on them look empty. Windows programs, such as `code` or `powershell.exe`, do not start.
 - These files are read-only if they exist: the `kryptcode` program, and files that run by themselves later (`.bashrc`, `.profile`, `.zshrc` and their relatives, `.gitconfig`, and `.ssh`, `fish`, `git`, `systemd`, `autostart` and `environment.d` settings).
 - The agent's own sandbox keeps working inside: checked with bubblewrap, as Claude Code's uses it, and with Codex.
 

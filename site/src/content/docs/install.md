@@ -12,7 +12,7 @@ KryptCode is a single program with nothing else to install. It runs on macOS, Li
 
 These are the limits of Go 1.27, which builds the releases. [`kryptcode exec --lock`](/docs/cli#the-lock) needs macOS, or Linux 5.12 or later.
 
-<!-- TESTED-ON-LINE -->
+Version 0.5.1 was tested on macOS 15 and 26, Windows Server 2022 and 2025, Windows 11 on Arm, Ubuntu 22.04 and 24.04, Debian 12 and 13, Fedora 43, Rocky Linux 9 and 10, and Ubuntu 24.04 in WSL2. Not tested: macOS 13 and 14, and Windows 10.
 
 ## macOS and Linux
 

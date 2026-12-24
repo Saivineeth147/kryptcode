@@ -24,8 +24,10 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 ### Changed
 
 - `kryptcode init` makes a new CA when the old one has expired or one of its two files is missing. `run` does not start with such a CA, and warns 30 days before it ends.
+- `kryptcode exec --lock` in WSL2: the drives of Windows are read-only for the agent, except for the folder it starts in, and `.kryptcode` folders on them are hidden.
 - `kryptcode exec` refuses `opencode --server`, `opencode attach`, `claude --bg` and `claude agents`, which work with the keys of another process.
 - Signing in to an MCP server needs an authorization server that says it supports PKCE with S256, as the MCP rules demand. One that says nothing was accepted before.
+- Windows: `init` makes nothing new on a FAT32 or exFAT drive, which keeps no file rights. A set-up that is already there goes on working, with a warning.
 - `kryptcode login` and `logout` need only the variables of their own connection.
 - `check` and `run` warn about an MCP server or OAuth resource on `localhost`: agents reach it without KryptCode, so its rules do not apply. `check` shows the names of MCP tool rules.
 - Every refusal says `"error": "blocked by kryptcode"`, with the cause under `detail`. Two kinds had another text.
