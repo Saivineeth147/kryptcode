@@ -26,7 +26,7 @@ If you installed it another way:
 | Scoop | `scoop update kryptcode` |
 | `go install` | `go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest` |
 | Source | in the clone, `git pull`, then `make build` |
-| Docker | in the clone, `git pull`, then `docker build -t kryptcode:latest .` |
+| Docker | in the clone, `git pull`, then `docker build --build-arg VERSION="$(git describe --tags)" -t kryptcode:latest .`, then `docker compose up -d kryptcode` in `examples/docker` (`docker compose restart` would keep the old version) |
 
 Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit log stay in `~/.kryptcode`. Read the [CHANGELOG](/docs/changelog) first: changed defaults and config keys are listed there. `kryptcode check` tells you if the config needs a change.
 
@@ -83,7 +83,7 @@ Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit 
    | Scoop | `scoop uninstall kryptcode` |
    | `go install` | `rm "$(go env GOPATH)/bin/kryptcode"` |
    | Source | delete the clone, and the copy you put on your `PATH` |
-   | Docker | `docker compose down -v` in `examples/docker` (this deletes its volume too), then `docker image rm kryptcode:latest` |
+   | Docker | `docker compose down -v` in `examples/docker` (this deletes its volume too), then `docker image rm kryptcode:latest`, and delete `.env` and `kryptcode-ca.pem` |
 
    On Windows, also remove the folder from your `PATH`: open Settings, search for "Edit environment variables for your account", open `Path` and delete the line that ends in `Programs\kryptcode`. On macOS and Linux, delete the line you added to your shell profile, if you added one only for KryptCode.
 

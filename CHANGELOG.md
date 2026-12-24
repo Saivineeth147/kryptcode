@@ -8,11 +8,36 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ### Security
 
-- Windows: `kryptcode exec` did not protect the arguments of an agent that is installed as a batch file, which is how npm installs Codex, Claude Code, Grok and Copilot. `&`, `|`, `<`, `>`, `^` and `%NAME%` in them changed the text, and a part of it could run as a command of yours, outside the agent and its questions. This matters when the text comes from someone else, such as an issue that a script passes to `codex exec`. What you type inside the agent was never affected. `exec` now starts the program behind npm's batch files directly, so arguments arrive unchanged, and refuses what another batch file cannot take safely. Versions 0.5.0 and earlier are affected, on Windows only.
+- Windows: `kryptcode exec` did not protect the arguments of an agent that is installed as a batch file, which is how npm installs Codex, Claude Code, Grok and Copilot. `&`, `|`, `<`, `>`, `^` and `%NAME%` in them changed the text, and a part of it could run as a command of yours, outside the agent and its questions. This matters when the text comes from someone else, such as an issue that a script passes to `codex exec`. What you type inside the agent was never affected. `exec` now starts the program behind npm's batch files directly, so arguments arrive unchanged. Other batch files are started through `cmd.exe` with every argument quoted, and text that `cmd.exe` would still change is refused. A batch file that removes those quotes itself, for example with `%~1`, can still run a part of the text, so give text from others on standard input or in a file there. Versions 0.5.0 and earlier are affected, on Windows only.
+- `kryptcode exec` did not keep two agents out of a background process of theirs that all sessions share. When that process had been started without KryptCode, the session used your real key and none of the rules: OpenCode 2 in every session, and Claude Code with `claude --bg` and `claude agents`. `exec` now starts OpenCode 2 with `--standalone`, and refuses the others. Not affected: OpenCode 1, and `exec --lock`.
+- `kryptcode logout` did not last while `kryptcode run` was running, for a provider that gives a new refresh token each time and has no revocation endpoint, such as a GitHub App: the next refresh wrote the sign-in back. A new `login` could be overwritten the same way. A running `kryptcode run` now follows both at the next request.
+- A secret whose `hosts`, or an OAuth connection whose `resource_hosts`, said `*:443` (or another port) could go to any server on that port. Only the plain `*` was refused. Now both are.
+- Windows: a KryptCode folder outside your user folder, such as `C:\kryptcode`, could be read and changed by every account of the PC, the CA key and agent tokens included. KryptCode now makes its files and folders for your account only, closes the ones that older versions left open, and refuses a key file that all accounts can read. See [File rights on Windows](docs/CLI.md#file-rights-on-windows).
+- Python library, with LiteLLM's secret manager: a key that KryptCode does not know, or any key while KryptCode could not be reached, was read from the environment by LiteLLM itself and used. It now gets an invalid value instead.
 - Windows: a real key in a variable whose name differs only in upper and lower case from one that KryptCode sets (`openai_api_key` next to the placeholder in `OPENAI_API_KEY`) reached the agent in its place. `env`, `exec` and the client libraries now compare names as Windows does. Keys that KryptCode itself manages were found by their value before too, except by the Python library, which passed them on to child processes when the name was not in upper case.
+- The strict example `hardened.yaml` let an agent `git push` to any repository on github.com, with whatever credentials it found. Now it can only clone and fetch there.
+- The container example let the agent reach services on the Docker host. Take the new `examples/docker/compose.yaml`, or add the `driver_opts` lines of its `agents` network to yours.
+
+### Changed
+
+- `kryptcode init` makes a new CA when the old one has expired or one of its two files is missing. `run` does not start with such a CA, and warns 30 days before it ends.
+- `kryptcode exec` refuses `opencode --server`, `opencode attach`, `claude --bg` and `claude agents`, which work with the keys of another process.
+- Signing in to an MCP server needs an authorization server that says it supports PKCE with S256, as the MCP rules demand. One that says nothing was accepted before.
+- `kryptcode login` and `logout` need only the variables of their own connection.
+- `check` and `run` warn about an MCP server or OAuth resource on `localhost`: agents reach it without KryptCode, so its rules do not apply. `check` shows the names of MCP tool rules.
+- Every refusal says `"error": "blocked by kryptcode"`, with the cause under `detail`. Two kinds had another text.
+- An OAuth placeholder inside `Authorization: Basic` is listed under `unbound_placeholders` in the audit log. It was never swapped, but was listed as used.
+- GitHub Action: with `github-write`, more repository settings are refused (topics, interaction limits, security settings, imports, security advisories and others). The job fails when the search for copies of the secrets does not finish.
+- `kryptcode scan` reports, as low, model calls without tools (such as `actions/ai-inference` and PR-Agent) that anyone can start or whose prompt holds outsiders' text. It also finds `allow-bots: true` on issues, Aider's `--yes`, and Gemini CLI settings that allow every shell command.
+- Python library: `chat_anthropic` needs langchain-anthropic 1.7.13 (Python 3.11) and says so, and the LiteLLM secret manager needs LiteLLM 1.79.3.
 
 ### Fixed
 
+- With `kryptcode run` started by a service manager (standard input is `/dev/null`), `ask` rules printed a question nobody could answer. They are now refused at once with `needs_approval`, and `run` says so when it starts.
+- With a relative `--config` or `KRYPTCODE_CONFIG`, agents lost trust in the CA when they changed folder.
+- `kryptcode help --help` crashed.
+- `doctor` took any web server on KryptCode's port for KryptCode. `run` and `doctor` say when the system has no list of CAs.
+- `init --config` and `check` print commands that name the config, and `status` takes `localhost.` for this machine.
 - Windows: agents started at the same moment for the first time, or while a virus scanner held a file, could fail with `Access is denied`.
 - Key and token files saved by Notepad or Windows PowerShell work: a byte order mark at the start was taken for a part of the key, and UTF-16, which PowerShell's `>` writes, was refused.
 - Windows: Git did not trust the KryptCode CA when it was set up to use Windows' own certificate check (Schannel).
@@ -20,6 +45,12 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - Python library on Windows: it did not find the CA when the path to KryptCode's folder has letters outside ASCII, such as in the user's name.
 - Windows: `~\` at the start of a path in the config means the home folder, as `~/` does.
 - Windows: text with line breaks, or longer than about 8,000 characters, reaches an agent that npm installed. It was cut off at the first line break.
+- TypeScript library: it loads on every Node version from 20.19 (undici 8 is no longer installed), and `denial(err)` gives the rule and the audit id for errors of the AI SDK, OpenAI, LangChain.js and the OpenAI Agents SDK.
+- Both libraries: no warning about variables that are set to nothing, such as `npm_config_noproxy` under `npm run`.
+- Repo checker: it follows local actions in the main folder (`uses: ./`) and in every way of writing them, like the command.
+- Container example: programs that use Node's own `fetch` have a network.
+- `install.sh` says when `awk` is missing, and what to do about `PATH` in other shells.
+- Docs: how to give Codex an OpenAI key through KryptCode, how to run OpenClaw as a service, what each agent's background sessions do, every refusal code and audit note, and the oldest supported systems.
 
 ## [0.5.0] - 2026-12-24
 

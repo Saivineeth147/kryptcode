@@ -132,7 +132,7 @@ make tools && make check
 The repo has a `Dockerfile` that builds KryptCode on a distroless image, running as a non-root user. Build it from a clone:
 
 ```sh
-docker build -t kryptcode:latest .
+docker build --build-arg VERSION="$(git describe --tags)" -t kryptcode:latest .
 ```
 
 The point of running it in a container is to give the agent no other way out. [`examples/docker/`](https://github.com/Saivineeth147/kryptcode/tree/main/examples/docker/) puts the agent on an internal network where KryptCode is its only route to the internet. The steps are in [Hardening](/docs/hardening).

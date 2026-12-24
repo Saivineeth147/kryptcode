@@ -10,7 +10,7 @@ The config file is `$KRYPTCODE_CONFIG`, or `~/.kryptcode/kryptcode.yaml`, unless
 - **Names** (of agents, secrets, OAuth connections and MCP servers) are 1 to 63 characters: lower case letters, digits, `-` and `_`, starting with a letter or digit.
 - **Actions** are `allow`, `deny` or `ask` (case does not matter). `ask` waits for an answer in the terminal running `kryptcode run`; see [`run`](CLI.md#run).
 - **Paths** in `home`, `audit_log`, `token_file` and `from_file`: `~` or `~/...` (on Windows also `~\...`) starts at your home folder (`$HOME`). A relative path is relative to the folder of the config file.
-- **Files** named by `token_file` and `from_file` must not be readable by other users (`chmod 600`; not checked on Windows). Line breaks at the end are removed, and the file must not be empty. Files saved by Notepad or PowerShell work too, also as UTF-16.
+- **Files** named by `token_file` and `from_file` must not be readable by other users (`chmod 600`; on Windows, the message has the command that takes their rights away). Line breaks at the end are removed, and the file must not be empty. Files saved by Notepad or PowerShell work too, also as UTF-16.
 - **Where files live.** The CA (`ca.pem`, `ca-key.pem`, `ca-bundle.pem`) is always in the config file's folder. `kryptcode init` also puts the agent token files there, in `agents/`. OAuth sign-ins and the default audit log go in `home`.
 
 ## Top-level keys

@@ -48,15 +48,15 @@ Use this on Windows, or where the lock does not work.
 
 [`examples/docker/`](../examples/docker/) runs KryptCode and an agent in two containers:
 
-- The agent is only on an `internal` Docker network. It has no route to the internet, so KryptCode is its only way out.
+- The agent is only on an `internal` Docker network. It has no route to the internet or to services on the Docker host, so KryptCode is its only way out.
 - KryptCode is on that network and on a normal one. Its CA key, sign-ins and audit log live in a volume the agent never mounts. The real secrets are in KryptCode's environment only.
 - The agent gets the CA certificate (not the key), its own agent token, and placeholders.
 - KryptCode runs as a non-root user on a distroless image, with a read-only root file system, no Linux capabilities and `no-new-privileges`.
 
 ```sh
 cd examples/docker
-cp .env.example .env                 # put your real GITHUB_TOKEN and a random agent token in .env
-docker build -t kryptcode:latest ../..
+cp .env.example .env && chmod 600 .env   # put your real GITHUB_TOKEN and a random agent token in .env
+docker build --build-arg VERSION="$(git describe --tags)" -t kryptcode:latest ../..
 docker compose run --rm kryptcode init
 docker compose up -d kryptcode
 docker compose cp kryptcode:/home/nonroot/.kryptcode/ca.pem ./kryptcode-ca.pem
@@ -64,7 +64,13 @@ docker compose exec kryptcode kryptcode doctor --agent agent
 docker compose run --rm agent
 ```
 
+- If `GITHUB_TOKEN` or `KRYPTCODE_AGENT_TOKEN` is set in your shell, Compose takes that one and not the one in `.env`: `unset` it first.
+- Copy `ca.pem` before you start the agent. If you did not, Docker made a folder named `kryptcode-ca.pem`: delete it and copy again.
+- If `kryptcode.yaml` cannot be read (`permission denied`), run `chmod 644 kryptcode.yaml`: the user in the container is another one than you.
+
 Inside the agent container, `echo $GITHUB_TOKEN` prints `kcp_github`, and `curl --noproxy '*' https://example.com` fails: there is no network to reach it on.
+
+`exec --lock` does not work inside a container with Docker's default settings, and says so. This setup does the same job.
 
 To use your own agent, replace the `agent` service's image with one that has your agent installed, and keep its `networks: [agents]` and environment. For `ask` rules, attach to the KryptCode container to answer: `docker attach <container>` (detach with Ctrl-P Ctrl-Q).
 

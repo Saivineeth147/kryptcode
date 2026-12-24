@@ -23,6 +23,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -261,6 +262,20 @@ func (c *CA) WriteBundle(path string) error {
 	}
 	out = append(out, c.CertPEM...)
 	return fsutil.WriteFileAtomic(path, out, 0o644)
+}
+
+// NoSystemRoots reports a Linux system without a list of CAs, as in many small
+// container images. KryptCode then trusts no server at all.
+func NoSystemRoots() bool {
+	if runtime.GOOS != "linux" || os.Getenv("SSL_CERT_FILE") != "" || os.Getenv("SSL_CERT_DIR") != "" {
+		return false
+	}
+	for _, f := range systemBundles {
+		if st, err := os.Stat(f); err == nil && st.Size() > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 var systemBundles = []string{

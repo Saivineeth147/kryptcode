@@ -58,4 +58,4 @@ Against a strict fake authorization server and API (`internal/oauth/oauthtest`):
 
 - Tokens are held in memory and the grant file in plain JSON (mode 0600). An agent running as the same OS user can read the file; see the threat model for how to isolate KryptCode.
 - `kryptcode logout` revokes the refresh token where the provider has a revocation endpoint (Google does; GitHub Apps do not, so remove the app's access in GitHub settings).
-- A running `kryptcode run` reads the grant file before each refresh. After a `logout` it forgets the sign-in and answers `oauth_login_needed`; after a new `login` it uses the new sign-in. An access token that it already holds in memory can still be used until then, normally for no longer than `token_ttl`. Restart `kryptcode run` to drop it at once.
+- A running `kryptcode run` looks at the grant file on every request that needs a token. After a `logout` it forgets the sign-in and its tokens and answers `oauth_login_needed`; after a new `login` it uses the new sign-in. No restart is needed. (In 0.5.0 and earlier, a sign-in could come back after `logout`: stop `kryptcode run` first there.)

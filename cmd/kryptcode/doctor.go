@@ -114,6 +114,9 @@ func doctor(path, only string, timeout time.Duration) []check {
 		}
 	}
 
+	if ca.NoSystemRoots() {
+		add("system", "warn", noRoots, "")
+	}
 	hc := &http.Client{Timeout: timeout}
 	addr := dialAddr(c.Listen)
 	resp, err := getCtx(hc, "http://"+addr+"/__kryptcode/health")

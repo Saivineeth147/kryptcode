@@ -24,7 +24,7 @@ A refused tunnel gets the same JSON body, but most tools do not show it. They re
 | `not_approved` | 403 or tool error | An `ask` rule matched and you answered no, or did not answer in time |
 | `arguments_too_long_to_show` | tool error or 403 | An MCP tool call under an `ask` rule has more than 16 KB of arguments, too much to show for approval |
 | `shutting_down` | 503, 403 or tool error | KryptCode was stopping when the request arrived (503), or while it waited for an answer |
-| `agent_auth_failed` | 407 | The agent's name is not in the config, or its token is wrong. With `require_agent_auth: true`, also a request without a name and token |
+| `agent_auth_failed` | 407 | The agent's name is not in the config, or its token is wrong. With `require_agent_auth: true`, also a request without a name and token. Git asks once without them before it sends them, so a line from agent `?` for a host that Git uses is normal |
 | `graphql_mutation_not_allowed` | 403 | A GraphQL request calls a mutation its `graphql` entry does not list; the audit log names the field |
 | `graphql_subscription` | 403 | A GraphQL subscription, which `graphql` entries always refuse |
 

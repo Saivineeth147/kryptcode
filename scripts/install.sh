@@ -51,7 +51,11 @@ path_help() {
 	fish) rc=''; line="fish_add_path \"$d\"" ;;
 	*) rc='' ;;
 	esac
-	say "One step left: $1 is not on your PATH. Run this, then open a new terminal:"
+	if [ -z "$rc" ] && [ "${SHELL##*/}" != fish ]; then
+		say "One step left: $1 is not on your PATH. Add this line to your shell's profile, for example ~/.profile, and sign in again:"
+	else
+		say "One step left: $1 is not on your PATH. Run this, then open a new terminal:"
+	fi
 	if [ -n "$rc" ]; then say "  echo '$line' >> $rc"; else say "  $line"; fi
 }
 
@@ -118,6 +122,7 @@ main() {
 	command -v curl >/dev/null 2>&1 || die "curl is required"
 	command -v tar >/dev/null 2>&1 || die "tar is required"
 	command -v gzip >/dev/null 2>&1 || die "gzip is required"
+	command -v awk >/dev/null 2>&1 || die "awk is required"
 	if command -v sha256sum >/dev/null 2>&1; then
 		sha() { sha256sum <"$1" | cut -d' ' -f1; }
 	elif command -v shasum >/dev/null 2>&1; then

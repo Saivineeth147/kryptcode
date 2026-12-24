@@ -346,6 +346,11 @@ func hint() string {
 		b, _ := os.ReadFile("/proc/sys/" + name) // missing on systems without it
 		return strings.TrimSpace(string(b))
 	}
+	for _, f := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(f); err == nil {
+			return ". This looks like a container, and most do not allow a lock inside. Use the container setup instead: https://kryptcode.com/docs/hardening"
+		}
+	}
 	switch {
 	case sysctl("kernel/apparmor_restrict_unprivileged_userns") == "1":
 		return ". This system lets only programs with an AppArmor profile create user namespaces. Add one for kryptcode, once: https://kryptcode.com/docs/hardening#ubuntu"
@@ -353,11 +358,6 @@ func hint() string {
 		return ". This system does not let ordinary users create user namespaces (kernel.unprivileged_userns_clone is 0)"
 	case sysctl("user/max_user_namespaces") == "0":
 		return ". This system does not allow user namespaces (user.max_user_namespaces is 0)"
-	}
-	for _, f := range []string{"/.dockerenv", "/run/.containerenv"} {
-		if _, err := os.Stat(f); err == nil {
-			return ". This looks like a container, and most do not allow a lock inside. Use the container setup instead: https://kryptcode.com/docs/hardening"
-		}
 	}
 	return ""
 }

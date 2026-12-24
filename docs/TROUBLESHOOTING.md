@@ -56,10 +56,25 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 | `certificate has expired`, or `kryptcode run` does not start because the CA has expired | The KryptCode CA is valid for 2 years. | `kryptcode init` makes a new one. Then restart `kryptcode run` and the agents. If you added the old CA somewhere yourself, replace it there. |
 | `ca.pem` or `ca-key.pem` is missing | One of the two files was deleted or not copied. | The same: `kryptcode init`, then restart `kryptcode run` and the agents. |
 | `kryptcode run` logs `TLS handshake failed (does the agent trust the KryptCode CA?)` | Same as above, seen from the gateway. | Same as above. |
+| Every request answers 502 with `x509: certificate signed by unknown authority` in the refusal | KryptCode itself does not trust the server: this system has no list of CAs, or your company's network uses a CA of its own. | Install your system's `ca-certificates` package, or add the company's CA to the system. Then restart `kryptcode run`. |
+| `wget` fails in `exec` | GNU wget on Debian and Ubuntu ignores `SSL_CERT_FILE`, and BusyBox wget cannot use an HTTPS proxy. | GNU wget: `wget --ca-certificate="$SSL_CERT_FILE" URL`. BusyBox: use `curl`. |
 | Windows curl: `SEC_E_UNTRUSTED_ROOT`, or `revocation status is unknown` | Windows curl (Windows' own and the one in Git Bash) uses Schannel. It ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE`, and refuses a certificate whose revocation it cannot check; the KryptCode CA publishes no revocation list. | Start the agent with `kryptcode exec` or `kryptcode env`, which set `CURL_HOME` to a curl config for this. For a curl started some other way, pass `--cacert DIR/ca-bundle.pem --ssl-revoke-best-effort`. |
 | Windows Git: `SEC_E_UNTRUSTED_ROOT` | Git was set up to use Schannel, and ignores `GIT_SSL_CAINFO`. | `kryptcode exec` and `kryptcode env` set this up since 0.5.1. Before that, run `git config --global http.schannelUseSSLCAInfo true` and `git config --global http.schannelCheckRevoke false`, or `git config --global http.sslBackend openssl`. |
-| Windows curl or Python: the CA is not trusted, and your user name has letters outside ASCII | They cannot open the path to the CA file. KryptCode gives them the short name of the folder, but a drive can have those switched off. | Keep the config in a folder with plain letters: `kryptcode init --config C:\kryptcode\kryptcode.yaml`, and set `KRYPTCODE_CONFIG` to that path. |
+| Windows curl or Python: the CA is not trusted, and your user name has letters outside ASCII | They cannot open the path to the CA file. KryptCode gives them the short name of the folder, but a drive can have those switched off. | Keep the config in a folder with plain letters: `kryptcode init --config C:\kryptcode\kryptcode.yaml`, and set `KRYPTCODE_CONFIG` to that path. Since 0.5.1 only your account can open a folder that KryptCode makes. |
 | A tool pins certificates | Some clients accept only the real server's certificate and will not work through any intercepting proxy. | Leave that host out of the rules, or run that tool outside KryptCode. |
+
+## File rights
+
+KryptCode's folder holds the key of its CA, agent tokens and sign-ins. Others who use the same computer must not read or change them.
+
+| What you see | Why | Fix |
+|---|---|---|
+| `... is readable by other users (mode ...)` (macOS, Linux) | Other accounts can read a key file. | Run the `chmod` command that it prints. |
+| `... is open to other users of this PC (...)` (Windows) | A new folder outside your user folder, such as `C:\keys`, lets every account of the PC in. | Run the `icacls` command that it prints, or keep the file in your user folder. |
+| `others on this PC (...) could open KryptCode's files in ... Now only you can.` (Windows) | An older version, or you, made the folder outside your user folder. KryptCode 0.5.1 took the rights of the others away. | If others use this PC: delete `ca.pem` and `ca-key.pem` there, run `kryptcode init`, and replace the keys that were in that folder. |
+| `others on this PC (...) can change the folder ...` (Windows) | The config is in a folder with other files, whose rights KryptCode leaves alone. | Give KryptCode a folder of its own, best in your user folder. |
+| `... can be opened by others on this PC (...), and its rights cannot be changed from this account` (Windows) | The folder belongs to another account. | Use a new folder in your user folder. |
+| `... is on a drive that keeps no file rights`, or `is on a network share` (Windows) | FAT32 and exFAT drives have no file rights, and on a share the server decides. `init` makes nothing new on a FAT32 or exFAT drive; a set-up that is already there goes on working. | Move KryptCode's folder to an NTFS drive of this PC. |
 
 ## Requests are refused
 

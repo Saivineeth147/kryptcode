@@ -154,7 +154,7 @@ kryptcode doctor [--config PATH] [--agent NAME] [--json] [--timeout DURATION]
 Checks, in order:
 
 1. `config`: the config loads. Each config warning is a `warn` line.
-2. `ca`: the CA file exists, is a PEM certificate and has not expired. In its last 30 days this is a `warn`. `ca key` fails if the CA key is readable by other users (not checked on Windows).
+2. `ca`: the CA file exists, is a PEM certificate and has not expired. In its last 30 days this is a `warn`. `ca key` fails if the CA key is readable by other users (on Windows, KryptCode takes their rights away itself: see [File rights on Windows](#file-rights-on-windows)).
 3. `gateway`: something answers at `listen` with the KryptCode health reply.
 4. `agent NAME`: a request sent through the gateway as that agent, with its token, over TLS from the KryptCode CA. The gateway answers this request itself; nothing leaves your machine.
 5. `secret NAME`: for each secret the agent may use, the running gateway has a value for it, or, for an OAuth connection, a saved sign-in exists.
@@ -206,7 +206,7 @@ An agent that is meant to use 1Password itself, with a token of its own, has to 
 
 Some agents can hand a session to a background process shared by all their sessions, which keeps the environment it was first started with. `exec` keeps them out of it: it adds `--no-daemon` to an interactive `codex`, `--no-leader` to `grok` and `--standalone` to OpenCode 2, and says so on stderr. It refuses to start `codex --remote`, `codex app-server proxy`, `grok --leader`, `opencode --server`, `opencode attach`, `claude --bg`, `claude agents`, and a Codex before 0.156 while a background server is running (on Windows, always). Behind another program, such as `npx @openai/codex` or `sh -c grok`, it adds nothing and refuses until the option is there. It cannot look into scripts and aliases. It also asks for a choice about Muse Code's network sandbox. See [Claude Code](/docs/agents/claude-code), [Codex](/docs/agents/codex), [OpenCode](/docs/agents/opencode), [Grok Build](/docs/agents/grok-build) and [Muse Code](/docs/agents/muse-code).
 
-On Windows, npm installs agents behind batch files, such as `codex.cmd`. `exec` starts the program behind a batch file of npm's directly, so its arguments arrive unchanged, whatever characters they hold. Any other batch file is started through `cmd.exe`, which cannot take every text safely: `exec` refuses a line break, a double quote together with one of `& | < > ^ ( )`, and more than about 8,000 characters. Give such text to the agent on its standard input or in a file.
+On Windows, npm installs agents behind batch files, such as `codex.cmd`. `exec` starts the program behind a batch file of npm's directly, so its arguments arrive unchanged, whatever characters they hold. Other batch files are started through `cmd.exe` with every argument quoted, and text that `cmd.exe` would still change is refused: a line break, a double quote together with one of `& | < > ^ ( )`, and more than about 8,000 characters. A batch file that removes those quotes itself, for example with `%~1`, can still run a part of the text. Give such a batch file text from others on standard input or in a file.
 
 Windows takes names of variables that differ only in upper and lower case for one variable, and so does `exec` there: a `github_token` of yours does not get in the way of the placeholder in `GITHUB_TOKEN`.
 
@@ -396,7 +396,7 @@ kryptcode logout [--config PATH] NAME
 |---|---|---|
 | `--config` | `$KRYPTCODE_CONFIG` or `~/.kryptcode/kryptcode.yaml` | Config file. |
 
-`logout` asks the provider to revoke the refresh token (or the access token, if there is no refresh token) at `revoke_url`, or at the revocation endpoint found when signing in to an MCP server. Then it deletes `HOME/grants/NAME.json`. If there is no revocation endpoint, it deletes the file and tells you to remove the app's access in the provider's settings. If revocation fails, it keeps the file so you can try again, and exits 1. A running `kryptcode run` notices at its next refresh: it forgets the sign-in and answers `oauth_login_needed`. Until then, an access token it holds in memory can still be used, normally for no longer than `token_ttl`: restart `kryptcode run` to drop it at once. If NAME is not signed in, `logout` says so and exits 0.
+`logout` asks the provider to revoke the refresh token (or the access token, if there is no refresh token) at `revoke_url`, or at the revocation endpoint found when signing in to an MCP server. Then it deletes `HOME/grants/NAME.json`. If there is no revocation endpoint, it deletes the file and tells you to remove the app's access in the provider's settings. If revocation fails, it keeps the file so you can try again, and exits 1. A running `kryptcode run` stops using the sign-in at the next request and answers `oauth_login_needed`; no restart is needed. If NAME is not signed in, `logout` says so and exits 0.
 
 ```sh
 kryptcode logout github
@@ -513,7 +513,7 @@ Read because the config names them (see [CONFIG.md](/docs/configuration)):
 | `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `CODEX_CA_CERTIFICATE` | `DIR/ca-bundle.pem`. On Windows, these paths use the short names of folders whose names have letters outside ASCII, since curl and Python cannot open the long ones. |
 | `KRYPTCODE_CONFIG` | The config file, only when it is not `~/.kryptcode/kryptcode.yaml`, so that `kryptcode status` finds the right CA |
 | `CURL_HOME` | Windows only: `DIR/curl`, a curl config that names `DIR/ca-bundle.pem` and checks revocation only where it can. Windows curl ignores `CURL_CA_BUNDLE` and `SSL_CERT_FILE`. Inside `exec`, curl reads this config instead of your own `.curlrc`. |
-| `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Windows only: `http.schannelUseSSLCAInfo=true` and `http.schannelCheckRevoke=false`, after any that are already set. A Git set up to use Windows' own certificate check ignores `GIT_SSL_CAINFO` without them. |
+| `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Windows only: `http.schannelUseSSLCAInfo=true` and `http.schannelCheckRevoke=false`, after any that are already set. A Git set up to use Windows' own certificate check ignores `GIT_SSL_CAINFO` without them. They switch off its check for revoked certificates, also for hosts that the agent's Git reaches without KryptCode (`NO_PROXY`, or a proxy in the Git config). |
 | `KRYPTCODE_AGENT` | the agent name |
 | `KRYPTCODE_LOCK` | `1`, only with `exec --lock`. On Linux, the proxy address is then `127.0.0.1` with the port of `LISTEN`. |
 | each name in a secret's or OAuth connection's `export_as` | that secret's placeholder |

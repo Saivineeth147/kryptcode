@@ -3,7 +3,7 @@
 #
 # An agent whose only way to the internet is KryptCode. See docs/HARDENING.md.
 #
-#   cp .env.example .env              # then put your real values in .env
+#   cp .env.example .env && chmod 600 .env   # then put your real values in .env
 #   docker compose run --rm kryptcode init
 #   docker compose up -d kryptcode
 #   docker compose cp kryptcode:/home/nonroot/.kryptcode/ca.pem ./kryptcode-ca.pem
@@ -38,8 +38,11 @@ services:
       SSL_CERT_FILE: /etc/kryptcode/ca.pem
       CURL_CA_BUNDLE: /etc/kryptcode/ca.pem # curl reads this, not SSL_CERT_FILE
       GIT_SSL_CAINFO: /etc/kryptcode/ca.pem
+      CODEX_CA_CERTIFICATE: /etc/kryptcode/ca.pem
       NODE_EXTRA_CA_CERTS: /etc/kryptcode/ca.pem
+      NODE_USE_ENV_PROXY: "1" # Node's own fetch does not look at HTTPS_PROXY without it
       REQUESTS_CA_BUNDLE: /etc/kryptcode/ca.pem
+      KRYPTCODE_AGENT: agent
       GITHUB_TOKEN: kcp_github
     volumes:
       - ./kryptcode-ca.pem:/etc/kryptcode/ca.pem:ro # the certificate only, never the key
@@ -49,6 +52,10 @@ services:
 networks:
   agents:
     internal: true
+    driver_opts:
+      # Without an address of the host on this network, agents cannot reach
+      # services that run on the host either.
+      com.docker.network.bridge.inhibit_ipv4: "true"
   internet: {}
 
 volumes:

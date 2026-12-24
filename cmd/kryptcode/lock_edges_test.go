@@ -22,6 +22,9 @@ import (
 
 // What the agent needs has to work inside the lock.
 func TestLockKeepsTheAgentWorking(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("needs bash")
+	}
 	l := newLockLab(t)
 	l.run()
 	// As version managers do: a folder in /tmp or /run that is a link to
@@ -213,7 +216,7 @@ mv ~/.bashrc ~/b2 && echo "moved bashrc"
 echo x > ~/.config/git/config && echo "wrote git config"
 echo x > "$1" && echo "wrote kryptcode"
 mv "$1" ~/k2 && echo "moved kryptcode"
-grep -rI `+probeSecret[:9]+"''"+probeSecret[9:]+` ~ 2>/dev/null && echo "found a secret"
+grep -r `+probeSecret[:9]+"''"+probeSecret[9:]+` ~ --exclude="${1##*/}" 2>/dev/null && echo "found a secret"
 echo x > ~/.config/other && echo ok-other
 true`, "sh", l.self)
 	b, err := cmd.CombinedOutput()
@@ -317,6 +320,9 @@ func (l *lockLab) start(cmd *exec.Cmd) (*bufio.Scanner, func()) {
 
 // An open port on this machine is reached only if asked for.
 func TestLockAllowPort(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("needs bash")
+	}
 	l := newLockLab(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

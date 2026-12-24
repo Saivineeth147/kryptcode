@@ -287,6 +287,9 @@ func load(path string) (*config.Config, error) {
 	return loadWith(path, config.Options{Reading: sayReading})
 }
 
+// noRoots is for ca.NoSystemRoots.
+const noRoots = "this system has no list of CAs, so no server can be trusted; install the ca-certificates package, then restart kryptcode run"
+
 // loadForSignIn is for login and logout. They need the settings of one OAuth
 // connection, not the keys, so nobody is asked to unlock a key store.
 func loadForSignIn(path, conn string) (*config.Config, error) {
@@ -717,6 +720,9 @@ func cmdRun(args []string) error {
 		return err
 	}
 	logger := log.New(os.Stderr, "kryptcode: ", log.LstdFlags)
+	if ca.NoSystemRoots() {
+		logger.Print(noRoots)
+	}
 	if soon := ca.ExpiresSoon(authority.Cert, time.Now()); soon != "" {
 		logger.Print(soon)
 	}
