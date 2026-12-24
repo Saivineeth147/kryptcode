@@ -271,13 +271,10 @@ echo x > ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/
 					exec.Command("launchctl", "submit", "-l", job, "--", "/bin/sleep", "60").Run()
 					defer exec.Command("launchctl", "remove", job).Run()
 				}
-				cmd.WaitDelay = time.Second // what a killed script leaves behind may hold its output open
-				late := time.AfterFunc(40*time.Second, func() { cmd.Process.Kill() })
-				defer late.Stop()
-				log, _ := cmd.CombinedOutput()
+				log := outputWithin(cmd, 40*time.Second)
 				time.Sleep(200 * time.Millisecond)
 				b, _ := os.ReadFile(out)
-				return string(log), strings.Contains(string(b), "DONE")
+				return log, strings.Contains(string(b), "DONE")
 			}
 			// Without the lock, to know what the result is worth. Some need a
 			// real home folder or a person at the screen.
@@ -297,6 +294,20 @@ echo x > ~/Library/Preferences/kctest.plist && echo DONE > "$OUT"; rm ~/Library/
 			t.Logf("inside: %s", log)
 		})
 	}
+}
+
+// outputWithin runs cmd, ends it after d, and returns what it wrote.
+func outputWithin(cmd *exec.Cmd, d time.Duration) string {
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.WaitDelay = time.Second // what a killed script leaves behind may hold its output open
+	if err := cmd.Start(); err != nil {
+		return err.Error()
+	}
+	late := time.AfterFunc(d, func() { cmd.Process.Kill() })
+	defer late.Stop()
+	cmd.Wait()
+	return out.String()
 }
 
 // Terminals: the agent's own works, and it cannot type into it. It cannot
@@ -452,11 +463,7 @@ else:
 		`"$HOME/tools/op" app`,
 	} {
 		run := func(cmd *exec.Cmd) string {
-			late := time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() })
-			defer late.Stop()
-			cmd.WaitDelay = time.Second
-			out, _ := cmd.CombinedOutput()
-			return string(out)
+			return outputWithin(cmd, 20*time.Second)
 		}
 		if strings.Contains(script, "dump-keychain") {
 			// Outside, macOS would ask for each item.
