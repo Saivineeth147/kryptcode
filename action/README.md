@@ -6,7 +6,7 @@ In August 2026 one issue from a stranger got Claude Code Action, Gemini CLI and 
 
 - The agent gets placeholders. KryptCode, running as a separate user, swaps in the real key only on the way to the model API, and the real token only on the way to this repository on GitHub.
 - The agent runs as its own unprivileged user whose only way to the network is KryptCode. It cannot read KryptCode's files or memory, become root, use Docker, or go around the proxy.
-- The token `actions/checkout` stores in `.git` is removed before the agent starts, and the action checks that no copy of any secret is readable by the agent before it hands over.
+- The token `actions/checkout` stores in `.git` is removed before the agent starts, and before it hands over, the action searches the files changed since the job started, and the running processes, for a copy of any secret that the agent could read. If it finds one, or cannot finish the search, the job fails. It does not search system folders such as `/usr` and `/opt/hostedtoolcache`, or files over 256 MB.
 
 How it works and what it does not cover: [DESIGN.md](../docs/ci/DESIGN.md).
 
@@ -103,12 +103,15 @@ It is weaker than run mode in three ways:
 | `anthropic-api-key`, `openai-api-key`, `gemini-api-key` | | Model keys. Each goes only to its provider's API |
 | `github-token` | `github.token` | Goes only to this repository. Empty: no GitHub access |
 | `github-write` | `false` | Comment, open pull requests and push branches in this repository |
-| `allow-hosts` | | Other hosts the agent may read from (`GET`, `HEAD`), such as `registry.npmjs.org` |
+| `allow-hosts` | | Other hosts the agent may read from (`GET`, `HEAD`), such as `registry.npmjs.org`. In a private repository, keep it empty for agents that read untrusted input: a request to any host can carry repository content out |
 | `github-downloads` | `auto` | Public GitHub release files (`GET`), which setup actions such as `setup-bun` fetch. `auto` is on in wrap mode, off in run mode |
 | `agent-version`, `agent-args`, `timeout-minutes` | | run mode: the agent's npm version, extra arguments (one per line), time limit |
 | `git-user-name`, `git-user-email` | `github-actions[bot]` | run mode: identity for the agent's commits |
 | `anthropic-host`, `openai-host`, `gemini-host` | the providers' APIs | Where each key may go, for your own model gateway |
 | `port` | `8787` | KryptCode's port on 127.0.0.1 |
+| `upstream-ca` | | A file with extra CA certificates (PEM) that KryptCode trusts for the hosts it connects to, such as your own model gateway |
+| `allow-id-token` | `false` | wrap mode: run even when the job has `id-token: write` |
+| `self-hosted` | `false` | Run on a self-hosted runner. Only on throwaway VMs |
 
 Outputs: the placeholders (`anthropic-api-key`, `openai-api-key`, `gemini-api-key`, `github-token`), `audit-log` (a readable copy of KryptCode's audit log), and `exit-code` in run mode. Run mode also writes a summary of what the agent sent, allowed and refused, to the job summary.
 
@@ -117,8 +120,8 @@ Outputs: the placeholders (`anthropic-api-key`, `openai-api-key`, `gemini-api-ke
 The workflow's `permissions:` block still sets what the token itself can do; KryptCode narrows it further:
 
 - The real token is only sent to this repository: its REST API, git over HTTPS and its release files, plus GraphQL and who the caller is (`/user`, `/users/NAME`). Other repositories' REST paths are refused, and a request to anything else (for example another repository's release files with `github-downloads` on) gets the placeholder, not the token.
-- Read only, unless `github-write: true`. Then comments, issues, pull requests, file contents and `git push` are allowed. That includes approving pull requests (a review that approves, over REST or GraphQL) and committing to any unprotected branch through the contents API, not only with `git push`. Protect your default branch and require reviews from people, so an agent's approval or commit cannot merge on its own.
-- Always refused: deletes, settings, secrets, workflows, Actions, webhooks, deploy keys, collaborators, environments, rulesets, branch protection, merges, releases, deployments, commit statuses and check runs, and `repository_dispatch`.
+- Read only, unless `github-write: true`. Then `git push` and writes to this repository's REST API are allowed, apart from the list below: comments, issues, labels, milestones, pull requests, file contents, git objects and the like. That includes approving pull requests (a review that approves, over REST or GraphQL) and committing to any unprotected branch through the contents API, not only with `git push`. Protect your default branch and require reviews from people, so an agent's approval or commit cannot merge on its own.
+- Always refused: deletes, merges, and over REST every write to the repository's settings (also topics, interaction limits, security settings, Pages, autolinks and imports), secrets, files under `.github`, Actions, webhooks, deploy keys, collaborators, environments, rulesets, branch protection, branches and refs, releases, deployments, commit statuses, check runs, attestations and security advisories, and `repository_dispatch`. Reading these is allowed as far as the token's permissions go; GitHub shows the names of secrets, never their values. `git push` can change anything the token may push, so a token with permission for workflows can push them.
 - GraphQL: KryptCode reads each request. Queries are allowed. Without `github-write` every mutation is refused; with it, only comments, reviews, labels, reactions, assignees, and opening, editing and closing issues and pull requests (the list is `GraphQLWriteMutations` in `action/cmd/kcci/main.go`). Merges, ref and branch changes, commits, branch protection and rulesets are refused in both modes, as are subscriptions, persisted queries and any request KryptCode cannot read. GraphQL is not limited to this repository: queries read whatever the token can read, and with `github-write` the allowed mutations (comments, reviews, issues and pull requests) can act on any repository the token can write to. For the default `github.token` that is only this repository. Use the default token, or one scoped to this repository.
 - `git push` cannot be narrowed by branch: protect your default branch.
 
@@ -126,7 +129,7 @@ The workflow's `permissions:` block still sets what the token itself can do; Kry
 
 Linux runners hosted by GitHub. macOS and Windows runners are refused for now, and self-hosted runners unless you set `self-hosted: true` (only on throwaway VMs: the lockdown changes the machine).
 
-Until KryptCode has releases, the action builds it from its own source at the commit you pin, which needs Go (preinstalled on GitHub's Ubuntu runners) and adds about a minute.
+The action builds KryptCode from its own source at the commit you pin, so what runs is the code you can read there. This needs Go (preinstalled on GitHub's Ubuntu runners) and adds about a minute.
 
 ## Compared with GitHub Agentic Workflows
 

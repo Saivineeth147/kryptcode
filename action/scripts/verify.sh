@@ -36,7 +36,7 @@ skip=(/proc /sys /dev /usr /lib /lib32 /lib64 /libx32 /bin /sbin /boot /snap /op
 # Files from before this job cannot hold its secrets; the runner writes the
 # event file when the job starts. A minute of margin for clock steps.
 since=$(( $(stat -c %Y "${GITHUB_EVENT_PATH:-/proc/1}") - 60 ))
-sargs=(--proc --timeout 4m --since "$since")
+sargs=(--proc --timeout 10m --since "$since")
 for s in "${skip[@]}"; do sargs+=(--skip "$s"); done
 scan_out=$(mktemp)
 set +e
@@ -44,12 +44,12 @@ sudo sh -c 'cd "$1" && for f in *; do printf "%s=%s\n" "$f" "$(cat "$f")"; done'
 rc=$?
 set -e
 cat "$scan_out"
-grep -q '^scan complete' "$scan_out" || note "the scan did not finish in time; the checks above still hold"
 case $rc in
   0) ;;
   3) die "a copy of a real secret is readable by $who (paths above). Nothing untrusted has run yet; find where it came from (actions/checkout persist-credentials, a script that echoed it to a file) and remove it" ;;
   *) die "the secret scan failed to run" ;;
 esac
+grep -q '^scan complete' "$scan_out" || die "the search for copies of the secrets did not finish in 10 minutes, so a copy may be readable by $who. Put this action before the steps that write many files"
 rm -f "$scan_out"
 
 # 3. The process lockdown from setup is in place.

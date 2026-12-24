@@ -10,7 +10,7 @@ inputs:
     description: >
       run: the action runs the agent itself, as a separate user whose only way to the network is KryptCode (recommended).
       wrap: the action starts KryptCode and locks the runner down, and a later step runs a vendor action
-      (anthropics/claude-code-action, openai/codex-action, google-github-actions/run-gemini-cli) with the placeholders this step outputs.
+      (anthropics/claude-code-action, google-github-actions/run-gemini-cli) with the placeholders this step outputs.
     default: run
   agent:
     description: "run mode: claude, codex or gemini."
@@ -40,7 +40,7 @@ inputs:
     description: GitHub token. The agent gets a placeholder that works only on this repository. Set to an empty string to give the agent no GitHub access.
     default: ${{ github.token }}
   github-write:
-    description: "true lets the agent comment, open pull requests and push branches in this repository. Settings, workflows, releases, deletes and merges stay refused."
+    description: "true lets the agent comment, open pull requests and push branches in this repository. Deletes, merges and writes to settings, workflows and releases stay refused."
     default: "false"
   github-downloads:
     description: "Let the agent download public GitHub release files (GET only), which setup actions such as setup-bun use. auto: on in wrap mode, off in run mode."

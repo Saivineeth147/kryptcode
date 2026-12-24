@@ -356,6 +356,11 @@ func githubRules(repo string, write bool) []ruleFile {
 			r + "/dispatches", r + "/deployments/**", r + "/deployments", r + "/releases/**", r + "/releases",
 			r + "/statuses/**", r + "/check-runs/**", r + "/check-runs", r + "/check-suites/**", r + "/check-suites",
 			r + "/forks", r + "/generate", r + "/contents/.github/**",
+			r + "/attestations", r + "/dependency-graph/**",
+			// More settings, and what the token's owner follows.
+			r + "/topics", r + "/interaction-limits", r + "/subscription", r + "/notifications", r + "/tags/protection",
+			r + "/automated-security-fixes", r + "/immutable-releases", r + "/lfs", r + "/security-advisories/**",
+			r + "/import/**", r + "/merge-upstream", r + "/pulls/*/codespaces",
 		}},
 		{Name: "github-read", Hosts: api, Paths: []string{r, r + "/**", "/rate_limit", "/meta"}, Methods: []string{"GET", "HEAD"}, Action: "allow"},
 		// Who someone is (vendor actions check the actor before they start).
@@ -562,14 +567,14 @@ func cmdScan(args []string, stdin io.Reader, w io.Writer) (bool, error) {
 		skipSet[filepath.Clean(s)] = true
 	}
 	found := false
-	var files, denied, older int
+	var files, denied, older, large int
 	report := func(where string, hits []string) {
 		found = true
 		sort.Strings(hits)
 		fmt.Fprintf(w, "FOUND %s (%s)\n", where, strings.Join(uniq(hits), ", "))
 	}
+	buf := make([]byte, 1<<20)
 	scanReader := func(where string, r io.Reader) {
-		buf := make([]byte, 1<<20)
 		var carry []byte
 		var hits []string
 		for {
@@ -616,11 +621,15 @@ func cmdScan(args []string, stdin io.Reader, w io.Writer) (bool, error) {
 				return nil
 			}
 			info, err := d.Info()
-			if err != nil || info.Size() > *maxSize<<20 {
+			if err != nil {
 				return nil
 			}
 			if *since > 0 && info.ModTime().Unix() < *since {
 				older++
+				return nil
+			}
+			if info.Size() > *maxSize<<20 {
+				large++
 				return nil
 			}
 			f, err := os.Open(p) //nolint:gosec // reading every file is the point
@@ -657,7 +666,7 @@ func cmdScan(args []string, stdin io.Reader, w io.Writer) (bool, error) {
 	if incomplete {
 		state = "INCOMPLETE (time budget)"
 	}
-	fmt.Fprintf(w, "scan %s: %d files read, %d older than the job, %d not readable, %d process files read, secrets found: %v\n", state, files, older, denied, procs, found)
+	fmt.Fprintf(w, "scan %s: %d files read, %d older than the job, %d not readable, %d over %d MB not read, %d process files read, secrets found: %v\n", state, files, older, denied, large, *maxSize, procs, found)
 	return found, nil
 }
 

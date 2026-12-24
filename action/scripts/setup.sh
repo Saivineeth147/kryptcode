@@ -58,7 +58,7 @@ if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then die "something already
 # ---- build from the action's own source, with a clean environment ----
 src=$(cd "$GITHUB_ACTION_PATH/.." && pwd)
 [ -f "$src/go.mod" ] && [ -d "$src/cmd/kryptcode" ] || die "cannot find the KryptCode source next to the action"
-command -v go >/dev/null || die "Go is needed to build KryptCode until releases exist; add actions/setup-go before this step"
+command -v go >/dev/null || die "Go is needed to build KryptCode from this action's source; add actions/setup-go before this step"
 build=$(mktemp -d "${RUNNER_TEMP:-/tmp}/kc-build.XXXXXX")
 # A runner behind an outbound proxy needs it for the module download.
 netenv=()

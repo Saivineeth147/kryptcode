@@ -109,6 +109,36 @@ func TestGitHubRules(t *testing.T) {
 		{"POST", "api.github.com", "/repos/octo/demo/hooks", policy.Deny, policy.Deny},
 		{"POST", "api.github.com", "/repos/octo/demo/keys", policy.Deny, policy.Deny},
 		{"POST", "api.github.com", "/repos/octo/demo/forks", policy.Deny, policy.Deny},
+		{"PATCH", "api.github.com", "/repos/octo/demo/", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/topics", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/topics/", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/interaction-limits", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/subscription", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/import", policy.Deny, policy.Deny},
+		{"PATCH", "api.github.com", "/repos/octo/demo/import/lfs", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/automated-security-fixes", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/vulnerability-alerts", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/private-vulnerability-reporting", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/immutable-releases", policy.Deny, policy.Deny},
+		{"PUT", "api.github.com", "/repos/octo/demo/lfs", policy.Deny, policy.Deny},
+		{"POST", "api.github.com", "/repos/octo/demo/security-advisories", policy.Deny, policy.Deny},
+		{"PATCH", "api.github.com", "/repos/octo/demo/security-advisories/GHSA-x", policy.Deny, policy.Deny},
+		{"POST", "api.github.com", "/repos/octo/demo/tags/protection", policy.Deny, policy.Deny},
+		{"POST", "api.github.com", "/repos/octo/demo/merge-upstream", policy.Deny, policy.Deny},
+		{"POST", "api.github.com", "/repos/octo/demo/pages", policy.Deny, policy.Deny},
+		{"POST", "api.github.com", "/repos/octo/demo/autolinks", policy.Deny, policy.Deny},
+		{"POST", "api.github.com", "/repos/octo/demo/rulesets", policy.Deny, policy.Deny},
+		{"POST", "api.github.com", "/repos/octo/demo/attestations", policy.Deny, policy.Deny},
+		{"POST", "api.github.com", "/repos/octo/demo/pulls/3/codespaces", policy.Deny, policy.Deny},
+		// ordinary work on issues, pull requests and files stays possible
+		{"POST", "api.github.com", "/repos/octo/demo/labels", policy.Deny, policy.Allow},
+		{"POST", "api.github.com", "/repos/octo/demo/milestones", policy.Deny, policy.Allow},
+		{"PUT", "api.github.com", "/repos/octo/demo/issues/1/lock", policy.Deny, policy.Allow},
+		{"POST", "api.github.com", "/repos/octo/demo/pulls/3/reviews", policy.Deny, policy.Allow},
+		{"POST", "api.github.com", "/repos/octo/demo/git/commits", policy.Deny, policy.Allow},
+		{"POST", "api.github.com", "/repos/octo/demo/comments/1/reactions", policy.Deny, policy.Allow},
+		// reads of the same areas are allowed: names of secrets, not values
+		{"GET", "api.github.com", "/repos/octo/demo/actions/secrets", policy.Allow, policy.Allow},
 		// deny rules also catch other letter case
 		{"PUT", "api.github.com", "/repos/octo/demo/Actions/secrets/X", policy.Deny, policy.Deny},
 		// git over HTTPS
@@ -331,6 +361,37 @@ func TestScan(t *testing.T) {
 	}
 	if strings.Contains(out.String(), key) {
 		t.Fatalf("scan output contains the secret")
+	}
+}
+
+// verify.sh refuses to go on unless the last line says "scan complete".
+func TestScanSaysWhatItDidNotRead(t *testing.T) {
+	dir := t.TempDir()
+	key := "sk-ant-real-0123456789abcdef"
+	big := filepath.Join(dir, "big.bin")
+	if err := os.WriteFile(big, []byte(key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(big, 2<<20); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (bool, string) {
+		t.Helper()
+		var out bytes.Buffer
+		found, err := cmdScan(append(args, dir), strings.NewReader("anthropic="+key+"\n"), &out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found, out.String()
+	}
+	if found, out := run("--max-file-mb", "1"); found || !strings.HasPrefix(out, "scan complete") || !strings.Contains(out, "1 over 1 MB not read") {
+		t.Fatalf("large file: found %v, %s", found, out)
+	}
+	if found, out := run("--timeout", "-1s"); found || strings.Contains(out, "scan complete") || !strings.Contains(out, "INCOMPLETE") {
+		t.Fatalf("out of time: found %v, %s", found, out)
+	}
+	if found, out := run(); !found || !strings.Contains(out, "scan complete") {
+		t.Fatalf("found %v, %s", found, out)
 	}
 }
 
