@@ -1,5 +1,5 @@
 # A remote MCP server with per-tool rules, signed in through KryptCode.
-#   kryptcode login notion      # once; the refresh token stays in KryptCode
+#   kryptcode login --config remote-mcp.yaml notion   # once; the refresh token stays in KryptCode
 #   kryptcode run --config remote-mcp.yaml
 
 listen: 127.0.0.1:8787

@@ -1,5 +1,6 @@
-# A strict setup: one agent, read-mostly GitHub access, writes need your yes,
-# and a placeholder sent anywhere it does not belong is refused.
+# A strict setup: one agent, read-mostly GitHub access. Pull requests and
+# comments need your yes, every other write and git push are refused, and so
+# is a placeholder sent anywhere it does not belong.
 # Pair it with the container setup in docker/ (see docs/HARDENING.md).
 
 listen: 127.0.0.1:8787
@@ -32,7 +33,12 @@ rules:
     methods: [POST, PATCH]
     paths: ["/repos/*/*/pulls", "/repos/*/*/pulls/*", "/repos/*/*/issues/*/comments"]
     action: ask
-  - name: clone
-    hosts: [github.com, codeload.github.com]
+  - name: clone-and-fetch              # public repositories; git push is refused
+    hosts: [github.com]
     methods: [GET, POST]
+    paths: ["/*/*/info/refs", "/*/*/git-upload-pack"]
+    action: allow
+  - name: source-archives
+    hosts: [codeload.github.com]
+    methods: [GET]
     action: allow

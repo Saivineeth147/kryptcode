@@ -1,7 +1,8 @@
 # Google APIs through the OAuth broker. You create the OAuth client in Google
 # Cloud; KryptCode keeps the refresh token and gives each agent short-lived
 # access tokens with only the scopes it is allowed.
-#   GOOGLE_CLIENT_SECRET=... kryptcode login google
+#   GOOGLE_CLIENT_SECRET=... kryptcode login --config google-oauth.yaml google
+#   GOOGLE_CLIENT_SECRET=... kryptcode run --config google-oauth.yaml
 
 listen: 127.0.0.1:8787
 require_agent_auth: true
