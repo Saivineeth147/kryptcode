@@ -36,7 +36,7 @@ It prints:
 
 | Variable | Value |
 |---|---|
-| `HTTPS_PROXY`, `HTTP_PROXY` (and lower case) | `http://my-agent:TOKEN@127.0.0.1:8787` |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` (and lower case) | `http://my-agent:TOKEN@127.0.0.1:8787` |
 | `NO_PROXY` (and lower case) | `localhost,127.0.0.1,::1` |
 | `NODE_EXTRA_CA_CERTS` | the KryptCode CA |
 | `NODE_USE_ENV_PROXY` | `1`, so Node's built-in `fetch` uses the proxy |
@@ -44,6 +44,8 @@ It prints:
 | `CURL_HOME` | Windows only: a curl config that names the CA bundle, since Windows curl ignores `CURL_CA_BUNDLE` |
 | `KRYPTCODE_AGENT` | the agent's name |
 | each secret's `export_as` names | its placeholder, such as `kcp_github` |
+
+On Windows it also sets two Git options. The [command reference](/docs/cli#agent-environment) has the full list.
 
 The proxy URL holds the agent's token. Treat the output like a password: it lets anyone on your machine send requests as that agent.
 

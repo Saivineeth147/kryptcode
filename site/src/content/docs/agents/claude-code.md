@@ -15,8 +15,8 @@ The [KryptCode plugin](/docs/agents/plugins) shows at the start of each session 
 
 Notes:
 
-- Hosts Claude Code needs: `api.anthropic.com`, plus `claude.ai`, `claude.com` and `platform.claude.com` if you sign in with a Claude account. The starter config allows them.
+- Hosts Claude Code needs: `api.anthropic.com`, plus `claude.ai`, `claude.com` and `platform.claude.com` if you sign in with a Claude account. The starter config allows them. It refuses `downloads.claude.ai` (plugin downloads, the native installer and updates), and Claude Code works without it. To allow it, add it to the `hosts` of an `allow` rule and restart `kryptcode run`.
 - To keep your Anthropic API key out of Claude Code too, uncomment the `anthropic` secret in the starter config. Claude Code then holds `sk-ant-kryptcode-anthropic` and KryptCode sends the real key in `x-api-key`.
-- Background agents run under a shared supervisor process that may not inherit your shell. Put the variables from `kryptcode env --agent claude-code` in the `env` block of `~/.claude/settings.json` instead.
+- `kryptcode exec` refuses `claude --bg` and `claude agents`. Background sessions run under a supervisor that they all share, which keeps the environment it was first started with, KryptCode or not. To run them behind KryptCode, put the variables from `kryptcode env --agent claude-code` in the `env` block of `~/.claude/settings.json`, and start them without `kryptcode exec`. Sending an open session to the background (`/background`) has not been checked.
 - WebSocket connections to localhost never go through the proxy.
 - On Linux, `kryptcode exec --agent claude-code --lock -- claude` keeps Claude Code and the commands it runs behind KryptCode even if they ignore the proxy settings. Sign in once without `--lock` first. The editor extensions connect over `localhost`, so they do not find a locked session. See [the lock](/docs/cli#the-lock).

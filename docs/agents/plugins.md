@@ -82,7 +82,7 @@ When a session starts, it shows one line (in Grok only when something is wrong; 
 ## What it does not do
 
 - **It does not protect a session by itself.** A plugin runs inside an agent that has already started, with whatever keys it was started with. Only starting the agent with `kryptcode exec` keeps the keys out. The plugin tells you whether that happened.
-- It cannot see everything. `on` means that KryptCode answered through the session's proxy settings. A program that ignores those settings still goes around it: see the [threat model](../THREAT_MODEL.md).
+- It cannot see everything. `on` means that KryptCode answered through the session's proxy settings. A program that ignores those settings still goes around it, unless the agent was started with [`kryptcode exec --lock`](../CLI.md#the-lock): see the [threat model](../THREAT_MODEL.md).
 - It never prints a secret, approves a waiting request, or changes your rules. It looks at environment values only on your machine, to spot real-looking keys, and never prints, stores or sends them.
 - It has no telemetry and downloads nothing. The check goes to your own gateway, which writes a `doctor` line to your audit log.
 
