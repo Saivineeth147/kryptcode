@@ -64,3 +64,20 @@ func OpenAppend(path string) (*os.File, error) {
 	}
 	return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 }
+
+// Lock keeps other KryptCode processes that lock the same path out until
+// unlock is called. The file holds nothing and stays. Where locking does not
+// work, or somebody holds the lock for seconds, it goes on without.
+func Lock(path string) (unlock func()) {
+	for range 250 {
+		f, busy := tryLock(path)
+		if f != nil {
+			return func() { _ = f.Close() }
+		}
+		if !busy {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return func() {}
+}

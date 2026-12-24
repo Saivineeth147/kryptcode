@@ -69,11 +69,57 @@ func LoadGrant(dir, name string) (*Grant, error) {
 	return &g, nil
 }
 
+// lockGrant keeps login, logout and a refresh in a running gateway apart
+// while one of them looks at the grant and changes it.
+func lockGrant(dir, name string) (unlock func()) {
+	return fsutil.Lock(filepath.Join(dir, name+".lock"))
+}
+
 // SaveGrant writes a grant atomically with mode 0600.
 func SaveGrant(dir string, g *Grant) error {
 	if err := fsutil.MkdirPrivate(dir); err != nil {
 		return err
 	}
+	defer lockGrant(dir, g.Connection)()
+	return writeGrant(dir, g)
+}
+
+// replaceGrant saves g in place of old. If somebody signed out or in again
+// meanwhile, it leaves that as it is and says so.
+func replaceGrant(dir string, old, g *Grant) (changed bool, err error) {
+	defer lockGrant(dir, g.Connection)()
+	if endedBy(LoadGrant(dir, g.Connection))(old) {
+		return true, nil
+	}
+	return false, writeGrant(dir, g)
+}
+
+// endedBy tells from what LoadGrant returned whether the sign-in old is over.
+// A file that cannot be read just now, which a virus scanner is enough for,
+// says nothing about that.
+func endedBy(now *Grant, err error) func(old *Grant) bool {
+	return func(old *Grant) bool {
+		if err != nil {
+			return errors.Is(err, ErrNoGrant)
+		}
+		return !now.sameSignIn(old)
+	}
+}
+
+// EndGrant removes the grant. If it holds other tokens than g by now, because
+// a running gateway refreshed them, it returns that grant and removes nothing.
+func EndGrant(dir, name string, g *Grant) (newer *Grant, err error) {
+	defer lockGrant(dir, name)()
+	if now, err := LoadGrant(dir, name); err == nil && !now.sameSignIn(g) {
+		return now, nil
+	}
+	if err = os.Remove(grantPath(dir, name)); errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return nil, err
+}
+
+func writeGrant(dir string, g *Grant) error {
 	b, err := json.MarshalIndent(g, "", "  ") //nolint:gosec // this file exists to hold the refresh token; written 0600 below
 	if err != nil {
 		return err

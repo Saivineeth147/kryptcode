@@ -66,3 +66,18 @@ func TestWriteAtomicWhileOthersRead(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.lock")
+	unlock := Lock(path)
+	if f, busy := tryLock(path); f != nil || !busy {
+		t.Fatalf("locked twice: %v %v", f, busy)
+	}
+	unlock()
+	f, busy := tryLock(path)
+	if f == nil || busy {
+		t.Fatal("still locked")
+	}
+	f.Close()
+	Lock(filepath.Join(t.TempDir(), "missing", "x.lock"))() // goes on without
+}

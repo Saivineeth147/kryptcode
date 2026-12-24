@@ -5,6 +5,7 @@ package oauth
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -51,6 +52,43 @@ func TestRefusedStoredTokenRereadsGrant(t *testing.T) {
 	b.forget("m", "a", "at_new_value")
 	if get() != "at_new_value" {
 		t.Fatal("re-read of an unchanged grant")
+	}
+}
+
+// logout and a refresh in a running gateway at the same moment: whoever comes
+// second sees what the first did.
+func TestEndAndReplaceGrant(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Now()
+	old := &Grant{Connection: "m", RefreshToken: "rt_old_value", ObtainedAt: at}
+	fresh := &Grant{Connection: "m", RefreshToken: "rt_new_value", ObtainedAt: at}
+	for range 100 {
+		if err := SaveGrant(dir, old); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan bool)
+		go func() {
+			changed, err := replaceGrant(dir, old, fresh)
+			if err != nil {
+				t.Error(err)
+			}
+			done <- changed
+		}()
+		newer, err := EndGrant(dir, "m", old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changed := <-done; changed == (newer != nil) {
+			t.Fatalf("refresh saw a change: %v, logout got a newer grant: %v", changed, newer != nil)
+		}
+		if newer != nil {
+			if newer, err = EndGrant(dir, "m", newer); newer != nil || err != nil {
+				t.Fatalf("second logout: %v %v", newer, err)
+			}
+		}
+		if _, err := LoadGrant(dir, "m"); !errors.Is(err, ErrNoGrant) {
+			t.Fatalf("the sign-in came back: %v", err)
+		}
 	}
 }
 

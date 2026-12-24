@@ -113,10 +113,12 @@ func (b *Broker) sync(c *conn) {
 	if c.onDisk == nil {
 		return
 	}
-	g, err := LoadGrant(b.dir, c.cfg.Name)
-	if err == nil && g.sameSignIn(c.onDisk) {
-		return
+	if endedBy(LoadGrant(b.dir, c.cfg.Name))(c.onDisk) {
+		c.forget()
 	}
+}
+
+func (c *conn) forget() {
 	c.grant, c.onDisk, c.tokens = nil, nil, map[string]*accessToken{}
 }
 
@@ -214,10 +216,29 @@ again:
 		return "", "", nil, &ReasonError{"oauth_refresh_failed", err}
 	}
 	b.store.AddRedaction(c.cfg.Name, tr.RefreshToken, c.cfg.Placeholder)
-	b.sync(c)
-	if c.grant == nil {
+	ng := *c.grant
+	if tr.RefreshToken != "" {
+		ng.RefreshToken = tr.RefreshToken
+	}
+	var changed bool
+	if ng.RefreshToken == c.onDisk.RefreshToken {
+		changed = endedBy(LoadGrant(b.dir, c.cfg.Name))(c.onDisk)
+	} else {
+		// Rotation: save the new refresh token before using anything else.
+		ng.UpdatedAt = now
+		if changed, err = replaceGrant(b.dir, c.onDisk, &ng); err != nil {
+			// Keep it in memory; the old one is already dead upstream.
+			c.grant = &ng
+			return "", "", nil, &ReasonError{"oauth_grant_save_failed", err}
+		}
+		if !changed {
+			c.grant, c.onDisk = &ng, &ng
+		}
+	}
+	if changed {
 		// Signed out, or in again, during the refresh. What it gave belongs
 		// to the old sign-in: end it, and never write it over the new one.
+		c.forget()
 		b.store.AddRedaction(c.cfg.Name, tr.AccessToken, c.cfg.Placeholder)
 		for _, tok := range []string{tr.RefreshToken, tr.AccessToken} {
 			if tok != "" {
@@ -229,18 +250,6 @@ again:
 			goto again
 		}
 		return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("the sign-in changed; run: kryptcode login %s", c.cfg.Name)}
-	}
-	if tr.RefreshToken != "" && tr.RefreshToken != c.grant.RefreshToken {
-		// Rotation: save the new refresh token before using anything else.
-		ng := *c.grant
-		ng.RefreshToken = tr.RefreshToken
-		ng.UpdatedAt = now
-		if err := SaveGrant(b.dir, &ng); err != nil {
-			// Keep it in memory; the old one is already dead upstream.
-			c.grant = &ng
-			return "", "", nil, &ReasonError{"oauth_grant_save_failed", err}
-		}
-		c.grant, c.onDisk = &ng, &ng
 	}
 	b.store.AddRedaction(c.cfg.Name, tr.AccessToken, c.cfg.Placeholder)
 	sch := "Bearer"

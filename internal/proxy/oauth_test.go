@@ -436,6 +436,28 @@ func TestOAuthLogoutAndLoginDuringRefresh(t *testing.T) {
 	}
 }
 
+// A grant file that cannot be read for a moment is no logout: the sign-in goes
+// on, and the new refresh token is saved.
+func TestOAuthGrantUnreadableDuringRefresh(t *testing.T) {
+	e := newOAuthHarness(t, "auto", func(s *oauthtest.Server) { s.RotateRefresh = true })
+	e.signIn(t, false)
+	e.as.OnRefresh = func() {
+		e.as.OnRefresh = nil
+		if err := os.WriteFile(filepath.Join(e.grants, "gh.json"), []byte("{"), 0o600); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, agent := range []string{"claude-code", "codex"} { // each needs a refresh
+		if resp, body := e.call(t, agent, "GET", "/api/a", "Bearer kcp_oauth_gh", nil); resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d %s", agent, resp.StatusCode, body)
+		}
+	}
+	g, err := oauth.LoadGrant(e.grants, "gh")
+	if err != nil || !slices.Contains(e.as.LiveRefreshTokens(), g.RefreshToken) {
+		t.Fatalf("saved sign-in: %v", err)
+	}
+}
+
 // A broker's token goes nowhere but behind a Bearer. In Basic the placeholder
 // is passed on, and the audit log must not say that the token was used.
 func TestOAuthPlaceholderInBasic(t *testing.T) {

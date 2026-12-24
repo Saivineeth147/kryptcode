@@ -1167,13 +1167,10 @@ func cmdLogout(args []string) error {
 	}
 	revoked := "The provider has no revocation endpoint in the config, so also remove the app's access in the provider's settings."
 	// A running gateway may put a newer refresh token there at any time.
-	for ended := ""; ; {
+	for g != nil {
 		tok, kind := g.RefreshToken, "refresh token"
 		if tok == "" {
 			tok, kind = g.AccessToken, "access token"
-		}
-		if tok == ended {
-			break
 		}
 		switch err := conn.Client.Revoke(context.Background(), tok); {
 		case err == nil:
@@ -1181,13 +1178,9 @@ func cmdLogout(args []string) error {
 		case !errors.Is(err, oauth.ErrNoRevocation):
 			return fmt.Errorf("revoking at the provider failed, the sign-in is kept so you can retry: %w", err)
 		}
-		ended = tok
-		if g, err = oauth.LoadGrant(grantsDir(c), oc.Name); err != nil {
-			break
+		if g, err = oauth.EndGrant(grantsDir(c), oc.Name, g); err != nil {
+			return err
 		}
-	}
-	if err := os.Remove(filepath.Join(grantsDir(c), oc.Name+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	fmt.Printf("Removed the saved sign-in for %s. %s A running kryptcode run stops using it too.\n", oc.Name, revoked)
 	return nil
