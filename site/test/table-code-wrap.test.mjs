@@ -8,11 +8,11 @@ import { markWrappingCode } from '../src/lib/table-code-wrap.mjs';
 test('code with a space in a table cell gets the wrap class', () => {
   assert.equal(
     markWrappingCode('<td><code>is open to others</code> (Windows)</td>'),
-    '<td><code class="wrap">is open to others</code> (Windows)</td>',
+    '<td><code class="can-wrap">is open to others</code> (Windows)</td>',
   );
   assert.equal(
     markWrappingCode('<th scope="col"><code>a b</code></th>'),
-    '<th scope="col"><code class="wrap">a b</code></th>',
+    '<th scope="col"><code class="can-wrap">a b</code></th>',
   );
 });
 
@@ -32,7 +32,7 @@ test('code outside table cells is left alone', () => {
 test('every code in a cell is judged on its own', () => {
   assert.equal(
     markWrappingCode('<td><code>run</code> or <code>exec --lock</code></td>'),
-    '<td><code>run</code> or <code class="wrap">exec --lock</code></td>',
+    '<td><code>run</code> or <code class="can-wrap">exec --lock</code></td>',
   );
 });
 

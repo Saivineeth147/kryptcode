@@ -384,8 +384,8 @@
   overflow-wrap: normal;
 }
 
-.prose td code.wrap,
-.prose th code.wrap {
+.prose td code.can-wrap,
+.prose th code.can-wrap {
   white-space: normal;
   overflow-wrap: break-word;
   -webkit-box-decoration-break: clone;

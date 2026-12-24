@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Code in a docs table stays on one line, so a short token like --timeout
-// never splits at its hyphen. Code that holds a space gets class="wrap",
+// never splits at its hyphen. Code that holds a space gets class="can-wrap",
 // which docs.css lets break at spaces, so long messages do not widen a table.
 
 import { readdir, readFile, writeFile } from 'node:fs/promises';
@@ -16,7 +16,7 @@ export function markWrappingCode(html) {
   return html.replace(CELL, (cell) =>
     cell.replace(CODE, (whole, inner) => {
       const text = inner.replace(/<[^>]*>/g, '').trim();
-      return /\s/.test(text) ? `<code class="wrap">${inner}</code>` : whole;
+      return /\s/.test(text) ? `<code class="can-wrap">${inner}</code>` : whole;
     }),
   );
 }
