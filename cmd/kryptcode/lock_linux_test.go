@@ -7,6 +7,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -24,8 +25,13 @@ import (
 func needLock(t *testing.T) {
 	t.Helper()
 	why := ""
+	var major, minor int
+	rel, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+	fmt.Sscanf(string(rel), "%d.%d", &major, &minor)
 	if os.Geteuid() == 0 {
 		why = "the lock does not work for root; run the tests as an ordinary user"
+	} else if major < 5 || major == 5 && minor < 12 {
+		why = "the lock needs Linux 5.12, and this is " + strings.TrimSpace(string(rel))
 	} else {
 		cmd := exec.Command("/bin/true")
 		uid := os.Getuid()
