@@ -3,6 +3,13 @@ foreach ($n in 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP') { [Envir
 $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile'); $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
 $env:APPDATA = [Environment]::GetFolderPath('ApplicationData'); $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"; $env:CI = '1'
 Remove-Item Env:HOME, Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+$local = Join-Path $env:USERPROFILE 'AppData\Local'
+Write-Output "AppData\Local there: $(Test-Path -LiteralPath $local); LocalApplicationData: '$env:LOCALAPPDATA'"
+if (-not $env:LOCALAPPDATA) { # a first sign-in at the screen makes it; this start may not have
+    [IO.Directory]::CreateDirectory("$local\Temp") | Out-Null
+    $env:LOCALAPPDATA = $local; $env:TEMP = $env:TMP = "$local\Temp"
+    Write-Output "LocalApplicationData now: '$([Environment]::GetFolderPath('LocalApplicationData'))'"
+}
 function Need([bool]$c, [string]$m) { if ($c) { Write-Output "OK    $m" } else { Write-Output "FAILED: $m"; exit 1 } }
 Write-Output "user $([Security.Principal.WindowsIdentity]::GetCurrent().Name), profile $env:USERPROFILE"
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)

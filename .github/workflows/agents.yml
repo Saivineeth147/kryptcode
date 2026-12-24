@@ -6,7 +6,7 @@ on:
     inputs:
       what:
         type: choice
-        options: [release, tests, use, sdk, plugins, bundle]
+        options: [release, account, tests, use, sdk, plugins, bundle]
         default: release
       os:
         default: '["windows-latest"]'
@@ -110,7 +110,7 @@ jobs:
         run: .\test\windows-lab\install-steps.ps1 -Shell ${{ matrix.from == 'pwsh' && 'pwsh' || 'powershell' }}
 
   account:
-    if: inputs.what == 'release'
+    if: inputs.what == 'release' || inputs.what == 'account'
     name: ordinary account "Zoë Müller" (${{ matrix.os }})
     strategy:
       fail-fast: false
