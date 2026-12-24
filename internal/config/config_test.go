@@ -69,6 +69,17 @@ secrets:
   - name: github
     from_env: GH
     hosts: ["*:443"]`,
+		"host '*.co.uk' would let the secret go to any site": `
+secrets:
+  - name: github
+    from_env: GH
+    hosts: ["*.co.uk"]`,
+		"resource host '*.com' would send tokens anywhere": `
+oauth:
+  - name: g
+    provider: google
+    client_id: x
+    resource_hosts: ["*.com"]`,
 		"resource host ' * ' would send tokens anywhere": `
 oauth:
   - name: g
@@ -363,5 +374,20 @@ oauth:
 	}
 	if strings.Contains(all, `"far": agents talk`) {
 		t.Errorf("a warning too many:\n%s", all)
+	}
+}
+
+func TestSharedHostWarning(t *testing.T) {
+	c, err := Parse([]byte(`
+secrets:
+  - {name: a, from_env: GH, hosts: ["*.vercel.app", "*.example.com", "*.internal", my.vercel.app]}
+oauth:
+  - {name: g, provider: google, client_id: x, resource_hosts: ["*.amazonaws.com", "*.googleapis.com"]}
+`), t.TempDir(), goodEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Warnings) != 3 || !strings.Contains(c.Warnings[0], "under '*.vercel.app'") || !strings.Contains(c.Warnings[1], "under '*.amazonaws.com'") {
+		t.Errorf("got %q", c.Warnings)
 	}
 }

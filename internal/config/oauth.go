@@ -239,9 +239,12 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 				bad("%s: %v", where, err)
 				continue
 			}
-			if hp.Any() {
+			switch hp.Reach() {
+			case policy.Anyone:
 				bad("%s: resource host '%s' would send tokens anywhere; name the hosts they are for", where, h)
 				continue
+			case policy.Shared:
+				c.Warnings = append(c.Warnings, sharedHost(where, h, "token"))
 			}
 			oc.ResourceHosts = append(oc.ResourceHosts, hp)
 		}
@@ -276,4 +279,8 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 			Dynamic: true, ExportAs: o.ExportAs,
 		})
 	}
+}
+
+func sharedHost(where, host, what string) string {
+	return fmt.Sprintf("%s: anyone can get a server under '%s', and an agent could send the %s there; name your own hosts", where, host, what)
 }

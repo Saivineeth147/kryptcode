@@ -497,9 +497,12 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 				bad("%s: %v", where, err)
 				continue
 			}
-			if hp.Any() {
+			switch hp.Reach() {
+			case policy.Anyone:
 				bad("%s: host '%s' would let the secret go to any site; name the hosts it is for", where, h)
 				continue
+			case policy.Shared:
+				c.Warnings = append(c.Warnings, sharedHost(where, h, "secret"))
 			}
 			sec.Hosts = append(sec.Hosts, hp)
 		}

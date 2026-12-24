@@ -3,3 +3,5 @@ Copyright 2026 Sai Vineeth Arumalla
 
 This product includes software developed as part of the KryptCode project.
 It depends on gopkg.in/yaml.v3 (MIT and Apache-2.0).
+The file internal/policy/suffixes.txt is shortened from the Public Suffix List
+(https://publicsuffix.org/list/), under the Mozilla Public License 2.0.
