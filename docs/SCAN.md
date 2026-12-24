@@ -36,9 +36,21 @@ The scan looks at all three for every agent step it finds:
 | `--fail-on` | `medium` | Exit 1 if any shown finding is at least this severity. `none` never fails. |
 | `--min-severity` | `low` | Hide findings below this severity. Use `info` to see everything. |
 | `--ignore` | | Comma-separated rule ids to skip |
+| `--fail-on-incomplete` | off | Exit 2 if a file could not be read and nothing reached `--fail-on`. See [what could not be read](#what-could-not-be-read). |
 | `--list-rules` | | Print the rules and exit |
 
 Exit status is 0 when nothing reaches `--fail-on`, 1 when something does, and 2 for a usage error or when no file could be read.
+
+### What could not be read
+
+When the scan can't read a workflow, or a file that a workflow uses, an agent in it can be missed. Every format says so:
+
+- Text: the last lines name each file and say that the result is not complete.
+- JSON: `errors` lists the workflows, `not_read` the files they use.
+- SARIF: each one is a notification of the run (`invocations`), which code scanning does not show as an alert.
+- With `json` and `sarif`, a warning on stderr gives the number, so it is in the job's log.
+
+The exit status stays the same, because called workflows in other repositories are never read and would fail every scan that has one. To stop on it anyway, use `--fail-on-incomplete`.
 
 ### Unclear findings
 
@@ -189,7 +201,7 @@ A GitHub Agentic Workflows file sets `roles: all` on a trigger outsiders can cau
 - Environments with required reviewers can stop outsiders, but the scan cannot see an environment's rules. A finding behind an environment is marked unclear.
 - Work handed to another repository or service (a dispatch to another repository, a webhook) is not followed. A dispatch to a workflow in the same repository, from a job outsiders can start, is followed one step and reported as unclear: `gh workflow run`, `gh api` or `curl` to the `actions/workflows/<file>/dispatches` or `dispatches` endpoints, `createWorkflowDispatch`, `createDispatchEvent` and Octokit `request` calls in `actions/github-script` or in a repository script the step runs, workflow-dispatch actions, `peter-evans/repository-dispatch`, and `peter-evans/slash-command-dispatch` when it lets anyone use the command or its permission is set at run time. A `repository_dispatch` leads to the workflows that listen for its event type; a name, type or numeric id set at run time, or a dispatch the scan sees but can't read, leads to every workflow that listens for that event. Dispatches written in other ways can be missed.
 - Reusable workflows and actions from other repositories are not fetched. The result names each such workflow as not checked, and says that it is not complete. Actions from other repositories are not named.
-- A file that a workflow uses and that can't be read is named as not checked too, and the result says that it is not complete: a local action or script that is not in the repository (in a submodule that is not checked out, for example), one over 2 MiB, one that can't be parsed, a link to outside the repository, or a workflow that is a symbolic link. In JSON, `not_read` lists them. They do not change the exit status.
+- A file that a workflow uses and that can't be read is named as not checked too, and the result says that it is not complete: a local action or script that is not in the repository (in a submodule that is not checked out, for example), one over 2 MiB, one that can't be parsed, a link to outside the repository, or a workflow that is a symbolic link. They change the exit status only with `--fail-on-incomplete`.
 - Expressions are read as text, not evaluated, apart from `github.event_name` tests. Values a job writes at run time (`needs.<job>.outputs`) are unknown. A check built in an unusual way may be missed and reported as missing; silence it with an ignore comment.
 - Known limits of the permission check reading. When the scan is not sure a check stops outsiders, it marks the finding unclear rather than guessing, so some workflows that are in fact safe show up in "Needs a human check":
   - Gate scripts in Python, Ruby or other languages are not read; only shell and JavaScript (`actions/github-script` or a repository `.js` script) are.

@@ -94,6 +94,18 @@ func continued(l string) (string, bool) {
 	return t, false
 }
 
+// ansiQuote stands for a quote that opened with $', where \' is a quote mark
+// and does not close it. It closes at a ' like an ordinary one.
+const ansiQuote = '$'
+
+// opensAnsi reports whether s, outside quotes, starts such a quote.
+func opensAnsi(s string) bool { return strings.HasPrefix(s, "$'") }
+
+// closesQuote reports whether c ends the quote that is open.
+func closesQuote(c, quote byte) bool {
+	return c == quote && quote != ansiQuote || c == '\'' && quote == ansiQuote
+}
+
 // quotes follows the quotes of a shell script, and $( ) inside them.
 type quotes struct{ stack []byte }
 
@@ -125,11 +137,23 @@ func (q *quotes) read(line string) {
 			}
 			continue
 		}
+		if top == ansiQuote {
+			switch c {
+			case '\\':
+				i++
+			case '\'':
+				q.pop()
+			}
+			continue
+		}
 		if n := bracedLen(line[i:]); n > 0 {
 			i += n - 1
 			continue
 		}
 		switch {
+		case top != '"' && opensAnsi(line[i:]):
+			q.stack = append(q.stack, ansiQuote)
+			i++
 		case c == '\\':
 			i++
 		case c == '$' && i+1 < len(line) && line[i+1] == '(':
@@ -175,38 +199,61 @@ func bracedLen(s string) int {
 // expressions. raw is each word as written, plain the word without the
 // quotes around it.
 func splitWords(s string) (raw, plain []string) {
-	start := -1
+	for {
+		s = strings.TrimLeft(s, " \t\r\n")
+		if s == "" {
+			return raw, plain
+		}
+		end, _ := wordEnd(s)
+		word := s[:end]
+		s = s[end:]
+		raw = append(raw, word)
+		if opensAnsi(word) {
+			word = word[1:]
+		}
+		plain = append(plain, unglue(strings.Trim(word, `"'`)))
+	}
+}
+
+var gluedRe = regexp.MustCompile(`([\w=-])["']{1,2}([\w-])`)
+
+// unglue takes out quotes in the middle of a name or an option, which a shell
+// drops, as in --yo"lo".
+func unglue(s string) string {
+	if !strings.ContainsAny(s, `"'`) {
+		return s
+	}
+	s = gluedRe.ReplaceAllString(s, "$1$2")
+	return gluedRe.ReplaceAllString(s, "$1$2") // where two matches share a letter
+}
+
+// wordEnd finds the end of the word that s starts with, and whether its
+// quotes close.
+func wordEnd(s string) (int, bool) {
 	var quote byte
-	for i := 0; i <= len(s); i++ {
-		if i == len(s) || quote == 0 && strings.IndexByte(" \t\r\n", s[i]) >= 0 {
-			if start >= 0 {
-				raw = append(raw, s[start:i])
-				plain = append(plain, strings.Trim(s[start:i], `"'`))
-				start = -1
-			}
-			continue
+	for i := 0; i < len(s); i++ {
+		if quote == 0 && strings.IndexByte(" \t\r\n", s[i]) >= 0 {
+			return i, true
 		}
-		if start < 0 {
-			start = i
-		}
-		if quote != '\'' {
+		if quote != '\'' && quote != ansiQuote {
 			if n := bracedLen(s[i:]); n > 0 {
 				i += n - 1
 				continue
 			}
 		}
 		switch c := s[i]; {
+		case quote == 0 && opensAnsi(s[i:]):
+			quote = ansiQuote
+			i++
 		case c == '\\' && quote != '\'':
-			if i+1 < len(s) {
-				i++
-			}
+			i++
 		case quote != 0:
-			if c == quote {
+			if closesQuote(c, quote) {
 				quote = 0
 			}
 		case c == '"' || c == '\'':
 			quote = c
 		}
 	}
-	return raw, plain
+	return len(s), quote == 0
 }

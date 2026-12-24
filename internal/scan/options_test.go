@@ -5,8 +5,10 @@ package scan
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // optionCase is one step of a workflow, and what the scan must say about
@@ -200,6 +202,105 @@ func TestAgentAfterOtherText(t *testing.T) {
 	for _, script := range []string{"echo \"\nclaude -p x\n\"", "cat <<EOF\nclaude -p x\nEOF", "echo '\n claude -p \"x\"'"} {
 		if calls := findCLICalls(script); len(calls) != 0 {
 			t.Errorf("%q is text: %+v", script, calls)
+		}
+	}
+}
+
+// $'...' closes at the first ' without a backslash.
+func TestAnsiQuotes(t *testing.T) {
+	var cases []optionCase
+	for _, before := range []string{
+		`echo $'it\'s done'`, `echo $'a\\'`, `echo $'\'` + `'`, `echo "it's $'x"`, `x=$'it\'s'`, `echo a$'it\'s'b`, `printf $'%s\'\n' "it's"`,
+		`echo "$(printf $'it\'s')"`, `echo $'\"'`, `echo '$'`, `echo "$"`, `y=$(echo $'\')')`, `list=($'it\'s' b)`,
+	} {
+		cases = append(cases,
+			optionCase{sh(before + "\naider --yes-always --message hi"), "--yes-always"},
+			optionCase{sh(before + "\naider --yes-always --message 'hi'\necho \"it's\""), "--yes-always"},
+			optionCase{sh(before + "; aider --yes-always --message hi"), "--yes-always"},
+			optionCase{sh(before + "\naider --message hi"), ""},
+		)
+	}
+	checkOptions(t, append(cases,
+		optionCase{sh("echo $'it\\'s\ndone'\naider --yes-always --message hi"), "--yes-always"},
+		optionCase{sh(`aider $'--yes-always' --message hi`), "--yes-always"},
+		optionCase{sh(`aider --message $'it\'s' --yes-always`), "--yes-always"},
+		optionCase{sh(`aider --yes"-always" --message hi`), "--yes-always"},
+		optionCase{sh(`ai"der" --yes'-'always --message hi`), "--yes-always"},
+	))
+	for text, want := range map[string]string{
+		`echo $'it\'s; done'; aider`: `echo $'it\'s; done'| aider`,
+		`a $'x\\'; b 'c;d'`:          `a $'x\\'| b 'c;d'`,
+		`a "$'"; b`:                  `a "$'"| b`,
+	} {
+		if got := strings.Join(shellSegments(text), "|"); got != want {
+			t.Errorf("shellSegments(%q) = %q, want %q", text, got, want)
+		}
+	}
+	raw, plain := splitWords(`$'it\'s' "a b" c\ d $'e f'g --yo"lo"`)
+	if got := strings.Join(raw, "|"); got != `$'it\'s'|"a b"|c\ d|$'e f'g|--yo"lo"` {
+		t.Errorf("raw %q", got)
+	}
+	if plain[0] != `it\'s` || plain[1] != "a b" || plain[4] != "--yolo" {
+		t.Errorf("plain %q", plain)
+	}
+}
+
+// Filling in variables may not take more memory or time than the workflow is
+// worth, whatever it holds.
+func TestExpandIsBounded(t *testing.T) {
+	big := strings.Repeat("x", 60<<10)
+	env := func(name string) []string {
+		return map[string][]string{"BIG": {big}, "MODE": {"--yolo"}, "LOOP": {"$LOOP $LOOP"}, "EMPTY": {""}, "MANY": {big, "--yolo", big}}[name]
+	}
+	fill := func(text string) string { left := maxStepExpand; return expand(text, env, &left) }
+	for text, limit := range map[string]int{
+		strings.Repeat("$BIG ", 1000):       5_000 + maxExpand,
+		strings.Repeat("${BIG[@]} ", 1000):  10_000 + maxExpand,
+		strings.Repeat("$LOOP ", 10_000):    60_000 + maxExpand,
+		"${MANY[@]}":                        maxExpand + 100,
+		strings.Repeat("$EMPTY ", 10) + "a": 20,
+	} {
+		if got := fill(text); len(got) > limit {
+			t.Errorf("%.20s...: %d bytes grew to %d", text, len(text), len(got))
+		}
+	}
+	// What is small is still filled in when something else is too large.
+	if got := fill("aider " + strings.Repeat("$BIG ", 50) + "$MODE"); !strings.HasSuffix(got, "--yolo") {
+		t.Errorf("$MODE was left out: %.40q", got[len(got)-40:])
+	}
+	if got := fill("${MANY[@]}"); !strings.Contains(got, "--yolo") {
+		t.Error("a small value after a large one was left out")
+	}
+
+	left := 100
+	if got := expand("$BIG $MODE $MODE", env, &left); got != "$BIG --yolo --yolo" || left != 98 {
+		t.Errorf("%q, %d left", got, left)
+	}
+
+	var differ strings.Builder
+	for i := range 300 {
+		fmt.Fprintf(&differ, "A=value-number-%d\naider --yes-always $A\n", i)
+	}
+	workflow := func(env, script string) []byte {
+		return []byte("on: issues\njobs:\n  a:\n    runs-on: ubuntu-latest\n    env: {" + env + "}\n    steps:\n    - run: " + quoted(script) + "\n")
+	}
+	for name, src := range map[string][]byte{
+		"a large value, often":         workflow("BIG: "+big, "aider --yes-always --message "+strings.Repeat("$BIG ", 5000)),
+		"many assignments":             workflow("", strings.Repeat("A=b\n", 40_000)+"aider --yes-always --message $A"),
+		"many assignments in one line": workflow("", strings.Repeat("A=b ", 40_000)+"\naider --yes-always --message $A"),
+		"many lists":                   workflow("", strings.Repeat("A=(b\n", 20_000)+")\naider --yes-always --message $A"),
+		"many open quotes":             workflow("", strings.Repeat("A='b\"\n", 20_000)+"\naider --yes-always --message $A"),
+		"many agents and values":       workflow("", differ.String()),
+		"open $'":                      workflow("", strings.Repeat("A=$'b\\'\n", 20_000)+"\naider --yes-always --message $A"),
+	} {
+		start := time.Now()
+		if _, err := Memory(map[string][]byte{".github/workflows/w.yml": src}); err != nil {
+			t.Error(name, err)
+		}
+		took := time.Since(start)
+		t.Logf("%s: %d KB in %v", name, len(src)>>10, took.Round(time.Millisecond))
+		if took > 20*time.Second { // well under a second without the race detector
+			t.Errorf("%s took %v", name, took)
 		}
 	}
 }

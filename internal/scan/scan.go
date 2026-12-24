@@ -49,6 +49,17 @@ type Unread struct {
 	Why    string `json:"why"`
 }
 
+// Incomplete lists what could not be read: scanned files, and files that they
+// use.
+func (r *Result) Incomplete() []string {
+	var out []string
+	out = append(out, r.Errors...)
+	for _, u := range r.NotRead {
+		out = append(out, u.note())
+	}
+	return out
+}
+
 // NotCheckedPrefix starts the note for each file in NotRead.
 const NotCheckedPrefix = "not checked: "
 

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -38,12 +39,14 @@ type hazard struct {
 	refuse  func(args []string) string // why no option helps, or nothing
 	problem string                     // what may happen, and what to add
 	newer   bool                       // older versions have neither the option nor the shared process
+	file    *regexp.Regexp             // files that are the agent under another name
 }
 
 var hazards = []hazard{
 	{
 		name: "Claude Code", bins: []string{"claude"}, pkg: "@anthropic-ai/claude-code",
 		safe: func([]string) bool { return true }, refuse: claudeBackground,
+		file: regexp.MustCompile(`(?i)[/\\](?:@anthropic-ai[/\\]claude-code[/\\](?:bin[/\\])?[^/\\]+\.(?:[cm]?js|exe)|claude[/\\]versions[/\\][^/\\]+)$`),
 	},
 	{
 		name: "OpenCode", bins: []string{"opencode", "opencode2"}, pkg: "@opencode/cli", add: "--standalone",
@@ -90,9 +93,8 @@ var inert = []string{
 // not and that cannot be prevented. env is the agent's environment, and ask
 // tells whether an agent has an option.
 func ownProcess(argv, env []string, ask optionCheck) ([]string, string, error) {
-	bin := program(argv[0])
 	for _, h := range hazards {
-		if slices.Contains(h.bins, bin) {
+		if h.isCommand(argv[0]) {
 			return h.direct(argv, env, ask)
 		}
 	}
@@ -152,10 +154,10 @@ func (h hazard) check(args []string) string {
 
 // start does the same for any command, which may start the agent in turn.
 func (h hazard) start(argv []string) string {
-	switch bin := program(argv[0]); {
-	case slices.Contains(h.bins, bin):
+	switch {
+	case h.isCommand(argv[0]):
 		return h.check(argv[1:])
-	case slices.Contains(inert, bin), managesPackages(argv):
+	case slices.Contains(inert, program(argv[0])), managesPackages(argv):
 		return ""
 	}
 	for i := 1; i < len(argv); i++ {
@@ -163,6 +165,13 @@ func (h hazard) start(argv []string) string {
 			for _, words := range splitShell(line) {
 				if why := h.start(texts(words)); why != "" {
 					return why
+				}
+				if line == argv[i] && len(argv) > i+2 {
+					if full := withParameters(texts(words), argv[i+2:]); full != nil {
+						if why := h.start(full); why != "" {
+							return why
+						}
+					}
 				}
 			}
 			if line != argv[i] {
@@ -195,6 +204,31 @@ func (h hazard) start(argv []string) string {
 		}
 	}
 	return ""
+}
+
+// withParameters fills in the arguments that follow a shell's command line,
+// as in sh -c 'claude "$@"' sh attach. It returns nil if there are none in it.
+func withParameters(words, args []string) []string {
+	var out []string
+	used := false
+	for _, w := range words {
+		switch m := regexp.MustCompile(`^\$(?:([@*1-9])|\{([@*]|[1-9]\d*)\})$`).FindStringSubmatch(w); {
+		case m == nil:
+			out = append(out, w)
+			continue
+		case m[1]+m[2] == "@", m[1]+m[2] == "*":
+			out = append(out, args...)
+		default:
+			if n, err := strconv.Atoi(m[1] + m[2]); err == nil && n <= len(args) {
+				out = append(out, args[n-1])
+			}
+		}
+		used = true
+	}
+	if !used || len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // looksLikeStart tells a command line from a prompt that begins with the
@@ -259,6 +293,10 @@ func texts(words []word) []string {
 	return out
 }
 
+// ansiQuote stands for a quote that opened with $', where \' is a quote mark
+// and does not close it.
+const ansiQuote = '$'
+
 // splitShell splits a command line into its commands and their words, roughly
 // as a shell does. Words that set a variable or only group commands are left
 // out in front of a command. A command inside "$(...)" counts as one too.
@@ -287,7 +325,7 @@ func splitShell(line string) [][]word {
 	quote := byte(0)
 	for i := 0; i < len(line); i++ {
 		c := line[i]
-		if quote != '\'' && (c == '`' || c == '$' && i+1 < len(line) && line[i+1] == '(') {
+		if quote != '\'' && quote != ansiQuote && (c == '`' || c == '$' && i+1 < len(line) && line[i+1] == '(') {
 			if c == '$' {
 				i++
 			}
@@ -304,14 +342,23 @@ func splitShell(line string) [][]word {
 			continue
 		}
 		switch {
+		case quote == ansiQuote && c == '\\' && i+1 < len(line):
+			i++
+			w.WriteByte(line[i])
 		case quote != 0:
-			if c == quote {
+			if c == quote || c == '\'' && quote == ansiQuote {
 				quote = 0
 			} else {
 				if c == '\\' && quote == '"' && i+1 < len(line) && strings.IndexByte("\"\\$`", line[i+1]) >= 0 {
 					i++
 				}
 				w.WriteByte(line[i])
+			}
+		case c == '$' && i+1 < len(line) && (line[i+1] == '\'' || line[i+1] == '"'):
+			i++
+			quote, in, quoted = line[i], true, true
+			if quote == '\'' {
+				quote = ansiQuote
 			}
 		case c == '\'' || c == '"':
 			quote, in, quoted = c, true, true
@@ -347,9 +394,12 @@ func closing(s string, opened byte) int {
 				return i
 			}
 		case quote != 0:
-			if c == quote {
+			if c == quote || c == '\'' && quote == ansiQuote {
 				quote = 0
 			}
+		case c == '$' && i+1 < len(s) && s[i+1] == '\'':
+			quote = ansiQuote
+			i++
 		case c == '\'' || c == '"':
 			quote = c
 		case c == '(':
@@ -393,10 +443,15 @@ func managesPackages(argv []string) bool {
 	return false
 }
 
+// isCommand reports whether a command is the agent itself.
+func (h hazard) isCommand(name string) bool {
+	return slices.Contains(h.bins, program(name)) || h.file != nil && h.file.MatchString(name)
+}
+
 // isAgent reports whether an argument names the agent's program or package. A
 // folder or an ordinary file of that name is neither.
 func (h hazard) isAgent(arg string) bool {
-	if h.pkg != "" && (arg == h.pkg || strings.HasPrefix(arg, h.pkg+"@")) {
+	if h.pkg != "" && (arg == h.pkg || strings.HasPrefix(arg, h.pkg+"@")) || h.file != nil && h.file.MatchString(arg) {
 		return true
 	}
 	if !slices.Contains(h.bins, program(arg)) || strings.HasPrefix(arg, "-") || strings.Contains(arg, "=") || strings.Contains(arg, "://") {
@@ -455,12 +510,8 @@ func codexRemote(args []string) string {
 // No option keeps such a session in the environment exec gives it.
 func claudeBackground(args []string) string {
 	const instead = ", or put the lines of kryptcode env in the env block of ~/.claude/settings.json: https://kryptcode.com/docs/agents/claude-code"
-	first := ""
-	if len(args) > 0 {
-		first = args[0]
-	}
 	switch {
-	case hasOption(args, "--bg"), hasOption(args, "--background"), first == "attach", first == "respawn", claudeAgents(args):
+	case hasOption(args, "--bg"), hasOption(args, "--background"), claudeSessions(args):
 		return "background sessions of Claude Code (--bg, claude agents, attach, respawn) run in a process that all sessions share and that may have been started without KryptCode, so exec cannot protect them. " +
 			"Start an ordinary session" + instead
 	case hasOption(args, "--tmux"):
@@ -471,14 +522,15 @@ func claudeBackground(args []string) string {
 	return ""
 }
 
-// claudeAgents finds the command "agents", which Claude Code takes after
-// options and even after a --. With --print it is a prompt.
-func claudeAgents(args []string) bool {
-	if hasOption(args, "--print") || hasOption(args, "-p") {
-		return false
-	}
+// claudeSessions finds the commands that open or restart background sessions.
+// Claude Code takes "agents" after options and even after a --. The others are
+// treated the same, wherever they stand. After --print a word is the prompt,
+// and after some options it is a name.
+func claudeSessions(args []string) bool {
+	prints := hasOption(args, "--print") || hasOption(args, "-p")
 	for i, a := range args {
-		if a == "agents" && (i == 0 || !slices.Contains([]string{"-n", "--name", "--agent"}, args[i-1])) {
+		if slices.Contains([]string{"agents", "attach", "respawn"}, a) &&
+			(i == 0 || !prints && !slices.Contains([]string{"-n", "--name", "--agent"}, args[i-1])) {
 			return true
 		}
 	}

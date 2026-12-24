@@ -35,8 +35,9 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 - GitHub Action: with `github-write`, more repository settings are refused (topics, interaction limits, security settings, imports, security advisories and others).
 - `kryptcode scan` reports, as low, model calls without tools (such as `actions/ai-inference` and PR-Agent) that anyone can start or whose prompt holds outsiders' text. It also finds `allow-bots: true` on issues, Aider's `--yes`, OpenCode's `--auto`, Cursor's `--force`, and Gemini CLI settings that allow every shell command.
 - `kryptcode scan` finds options that turn off an agent's limits however they are written: in quotes, in lists, after a `${{ }}` or a prompt of several lines, or through a variable. It names every local action, script or called workflow that it could not read, and then does not say "No problems found".
+- `kryptcode scan --format sarif` lists what could not be read as notifications of the run, and with `json` or `sarif` a warning on stderr gives the number. Workflows that use the scan today need no change: findings, alerts and the exit status stay the same. The new `--fail-on-incomplete` exits 2 when something could not be read.
 - Python library: `chat_anthropic` needs langchain-anthropic 1.7.13 (Python 3.11) and says so.
-- Both libraries no longer accept versions of other packages with known security flaws that matter here. TypeScript: undici from 6.29.1 or 7.30.1, `@modelcontextprotocol/sdk` from 1.32, `@anthropic-ai/claude-agent-sdk` from 0.3.251. Python extras: `litellm` from 1.101.3, `mcp` from 1.30, `claude-agent-sdk` from 0.2.148, `google-adk` from 2.8, `pydantic-ai-slim` from 1.107.7, `langchain-openai` from 1.1.14.
+- Both libraries no longer accept versions of other packages with known security flaws that affect them. TypeScript: undici from 6.29.1 or 7.30.1, `@modelcontextprotocol/sdk` from 1.32, `@anthropic-ai/claude-agent-sdk` from 0.3.251. Python extras: `litellm` from 1.101.3, `mcp` from 1.30, `claude-agent-sdk` from 0.2.148, `google-adk` from 2.8, `pydantic-ai-slim` from 1.107.7, `langchain-openai` from 1.1.14.
 
 ### Fixed
 

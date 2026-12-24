@@ -8,4 +8,5 @@ package keystoretest
 
 import "testing"
 
+// ShowsKey does nothing here.
 func ShowsKey(testing.TB) {}

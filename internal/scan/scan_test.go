@@ -550,7 +550,7 @@ func TestSARIF(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := WriteSARIF(&buf, res.Findings, "test"); err != nil {
+	if err := WriteSARIF(&buf, res, res.Findings, "test"); err != nil {
 		t.Fatal(err)
 	}
 	var doc struct {
@@ -627,7 +627,7 @@ func FuzzScan(f *testing.F) {
 		}
 		var buf bytes.Buffer
 		_ = WriteText(&buf, res, res.Findings)
-		_ = WriteSARIF(&buf, res.Findings, "x")
+		_ = WriteSARIF(&buf, res, res.Findings, "x")
 	})
 }
 

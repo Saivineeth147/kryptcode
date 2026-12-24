@@ -708,6 +708,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 	}
 
 	var env func(string) []string
+	left := 0
 	for ai, ag := range agents {
 		s := ag.Step
 		loc := where{wf.Path, ag.Line, j.ID, s.label(), ag.Name, s.Via}
@@ -763,13 +764,13 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 		gate := len(outsiderEvents) == 0
 		r := a.reachOf(wf, j, steps, ag, ctx, perms)
 		if ai == 0 || agents[ai-1].Step != s {
-			env = envOf(&ag, wf, j)
+			env, left = envOf(&ag, wf, j), maxStepExpand
 		}
 		inputs := make(map[string]value, len(ag.Inputs))
 		for k, v := range ag.Inputs {
-			inputs[k] = value{Text: expand(v.Text, env), Line: v.Line}
+			inputs[k] = value{Text: expand(v.Text, env, &left), Line: v.Line}
 		}
-		unsafe := unsafeMode(ag.Family, inputs, expand(ag.Args, env), env)
+		unsafe := unsafeMode(ag.Family, inputs, expand(ag.Args, env, &left), env)
 		inj := injections(ag, wf, j)
 
 		outsider := len(outsiderEvents) > 0 && !gate && !ctx.Unknown

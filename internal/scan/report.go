@@ -71,12 +71,7 @@ func WriteText(w io.Writer, r *Result, fs []Finding) error {
 		counts[f.Severity]++
 	}
 	fmt.Fprintf(&b, "Scanned %d workflow file%s, %d agent step%s.", len(r.Files), plural(len(r.Files)), r.Agents, plural(r.Agents))
-	unread := len(r.Errors)
-	for _, n := range r.Notes {
-		if strings.HasPrefix(n, NotCheckedPrefix) {
-			unread++
-		}
-	}
+	unread := len(r.Incomplete())
 	switch {
 	case len(fs) == 0 && unread > 0:
 		fmt.Fprintf(&b, " %d file%s could not be read, so this result is not complete.\n", unread, plural(unread))
@@ -173,7 +168,9 @@ func WriteJSON(w io.Writer, r *Result, fs []Finding) error {
 }
 
 // WriteSARIF prints SARIF 2.1.0 for GitHub code scanning and other tools.
-func WriteSARIF(w io.Writer, fs []Finding, version string) error {
+// What could not be read is a notification of the run and no result, so it
+// raises no alert.
+func WriteSARIF(w io.Writer, r *Result, fs []Finding, version string) error {
 	type msg struct {
 		Text string `json:"text"`
 	}
@@ -219,14 +216,20 @@ func WriteSARIF(w io.Writer, fs []Finding, version string) error {
 			"properties":          sarifProps(f),
 		})
 	}
+	notes := []map[string]any{}
+	for _, text := range r.Incomplete() {
+		notes = append(notes, map[string]any{"level": "warning", "message": msg{Clean(text)}, "descriptor": map[string]any{"id": "not-read"}})
+	}
 	doc := map[string]any{
 		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
 		"version": "2.1.0",
 		"runs": []any{map[string]any{
 			"tool": map[string]any{"driver": map[string]any{
 				"name": "kryptcode scan", "informationUri": DocsURL, "version": version, "rules": rules,
+				"notifications": []any{map[string]any{"id": "not-read", "shortDescription": msg{"A file could not be read, so the result is not complete"}}},
 			}},
-			"results": results,
+			"invocations": []any{map[string]any{"executionSuccessful": len(r.Files) > 0 || len(r.Errors) == 0, "toolExecutionNotifications": notes}},
+			"results":     results,
 		}},
 	}
 	enc := json.NewEncoder(w)

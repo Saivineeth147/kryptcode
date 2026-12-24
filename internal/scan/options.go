@@ -36,7 +36,7 @@ var unescape = strings.NewReplacer(`\"`, `"`, `\'`, `'`, `\n`, " ", `\r`, " ", `
 // environment.
 func unsafeMode(family string, inputs map[string]value, args string, env func(string) []string) []string {
 	var why []string
-	texts := []string{unescape.Replace(args)}
+	texts := []string{unescape.Replace(args), unescape.Replace(unglue(args))}
 	for _, v := range byName(inputs) {
 		texts = append(texts, unescape.Replace(v.Text))
 	}
@@ -226,8 +226,12 @@ var (
 	setVarRe = regexp.MustCompile(`(?m)(?:^|[\s;&|(:])([A-Za-z_][A-Za-z0-9_]*)\+?=`)
 )
 
-// maxExpand bounds a command line with its variables filled in.
+// maxExpand is how much text filling in the variables may add to a command
+// line, and the most that is read of one value.
 const maxExpand = 64 << 10
+
+// maxStepExpand is the same for all the agents that one step starts.
+const maxStepExpand = 4 << 20
 
 // envOf gives every value a variable can have in an agent's step: from
 // env: and from the assignments in its script.
@@ -240,48 +244,91 @@ func envOf(ag *agentStep, wf *workflow, j *job) func(string) []string {
 			}
 		}
 	}
+	seen := map[string]bool{}
+	assign := func(name, v string) {
+		if k := name + "=" + v; !seen[k] {
+			seen[k] = true
+			set[name] = append(set[name], v)
+		}
+	}
 	run := ag.Step.Run
+	tries := maxOpen // for values whose quotes or brackets never close
 	for _, m := range setVarRe.FindAllStringSubmatchIndex(run, -1) {
 		name, rest := run[m[2]:m[3]], run[m[1]:]
-		if list, ok := strings.CutPrefix(rest, "("); ok {
-			if end := matchSubst(list, 0, '('); end < len(list) {
-				list = list[:end]
-			}
-			set[name] = append(set[name], list)
-			continue
-		}
 		if rest == "" || strings.IndexByte(" \t\r\n", rest[0]) >= 0 {
 			continue
 		}
-		if raw, _ := splitWords(rest[:min(len(rest), maxExpand)]); len(raw) > 0 {
-			set[name] = append(set[name], strings.Trim(raw[0], `"'`))
+		if tries <= 0 {
+			rest, _, _ = strings.Cut(rest, "\n")
 		}
+		rest = rest[:min(len(rest), maxExpand)]
+		if list, ok := strings.CutPrefix(rest, "("); ok {
+			end := matchSubst(list, 0, '(')
+			if end == len(list) {
+				tries--
+			}
+			assign(name, list[:end])
+			continue
+		}
+		end, closed := wordEnd(rest)
+		if !closed {
+			tries--
+		}
+		assign(name, strings.Trim(rest[:end], `"'`))
 	}
 	return func(name string) []string { return set[name] }
 }
 
 // expand fills in the variables of a command line or input whose values
-// the workflow shows. The others stay as they are.
-func expand(text string, env func(string) []string) string {
+// the workflow shows. The others stay as they are, and so do all that would
+// make the text longer by more than maxExpand or than what is left for the
+// step.
+func expand(text string, env func(string) []string, left *int) string {
 	quote := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `'`, `\'`)
+	room := min(maxExpand, *left)
+	defer func(all int) { *left -= all - room }(room)
+	fill := func(text string, re *regexp.Regexp, change func(string) string) string {
+		type value struct {
+			text string
+			ok   bool
+		}
+		values := map[string]value{}
+		return re.ReplaceAllStringFunc(text, func(m string) string {
+			name := strings.Join(re.FindStringSubmatch(m)[1:], "")
+			v, seen := values[name]
+			if !seen {
+				v.text, v.ok = joinUpTo(env(name), maxExpand)
+				v.text = change(v.text)
+				values[name] = v
+			}
+			longer := max(0, len(v.text)-len(m))
+			if !v.ok || longer > room {
+				return m
+			}
+			room -= longer
+			return v.text
+		})
+	}
 	for range 3 { // a variable that holds variables
-		next := arrayRe.ReplaceAllStringFunc(text, func(m string) string {
-			if v := env(arrayRe.FindStringSubmatch(m)[1]); len(v) > 0 {
-				return strings.Join(v, " ")
-			}
-			return m
-		})
-		next = varRe.ReplaceAllStringFunc(next, func(m string) string {
-			s := varRe.FindStringSubmatch(m)
-			if v := env(s[1] + s[2] + s[3]); len(v) > 0 {
-				return quote.Replace(strings.Join(v, " "))
-			}
-			return m
-		})
-		if next == text || len(next) > maxExpand {
+		next := fill(text, arrayRe, func(v string) string { return v })
+		next = fill(next, varRe, quote.Replace)
+		if next == text {
 			break
 		}
 		text = next
 	}
 	return text
+}
+
+// joinUpTo joins those values of a variable that fit into limit, and says
+// whether there are any.
+func joinUpTo(values []string, limit int) (string, bool) {
+	var fit []string
+	for _, v := range values {
+		if len(v) < limit {
+			fit = append(fit, v)
+			limit -= len(v) + 1
+		}
+	}
+	return strings.Join(fit, " "), len(fit) > 0
 }

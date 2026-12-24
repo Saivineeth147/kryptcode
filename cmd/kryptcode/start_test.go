@@ -362,3 +362,159 @@ func TestOwnProcessOpenCode1(t *testing.T) {
 		}
 	}
 }
+
+// Every way to a background session of Claude Code, at every place in its
+// arguments and behind everything that can start it.
+func TestClaudeBackgroundSessions(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	blocked := [][]string{
+		{"agents"},
+		{"agents", "--json"},
+		{"attach"},
+		{"attach", "1a2b"},
+		{"respawn"},
+		{"respawn", "--all"},
+		{"respawn", "1a2b"},
+		{"--bg"},
+		{"--bg", "hi"},
+		{"--bg=x"},
+		{"--background", "hi"},
+		{"--tmux"},
+		{"--tmux=classic", "hi"},
+		{"--desktop"},
+	}
+	// "@" stands for what is blocked
+	places := []string{
+		"@", "--verbose @", "-d @", "--debug @", "-c @", "--model y @", "--model=y @", "-d --model y @", "--settings x.json --model y @",
+		"--mcp-config a.json b.json @", "--resume 1a2b @", "--continue --verbose @", "--dangerously-skip-permissions @", "--new-option @", "hi @",
+		"@ --verbose", "--model y @ --verbose", "-n one @", "--name one @", "--agent one @", "-- @",
+	}
+	args := func(place string, what []string) []string {
+		var out []string
+		for _, a := range strings.Fields(place) {
+			if a == "@" {
+				out = append(out, what...)
+			} else {
+				out = append(out, a)
+			}
+		}
+		return out
+	}
+	// How a shell gets the arguments: as they are, or in three kinds of quotes.
+	joined := func(open, end string) func([]string) string {
+		return func(args []string) string {
+			var b strings.Builder
+			for _, a := range args {
+				b.WriteString(" " + open + a + end)
+			}
+			return b.String()
+		}
+	}
+	plain := joined("", "")
+	after := func(words ...string) func([]string) []string {
+		return func(args []string) []string { return append(append([]string{}, words...), args...) }
+	}
+	line := func(before string, quote func([]string) string, words ...string) func([]string) []string {
+		return func(args []string) []string { return append(append([]string{}, words...), before+quote(args)) }
+	}
+	const pkg = "@anthropic-ai/claude-code"
+	starters := map[string]func([]string) []string{
+		"claude":            after("claude"),
+		"path":              after("/usr/local/bin/claude"),
+		"home":              after("~/.local/bin/claude"),
+		"version":           after("/home/me/.local/share/claude/versions/2.1.358"),
+		"windows":           after(`C:\npm\claude.cmd`),
+		"windows exe":       after(`C:\Users\me\.local\bin\claude.exe`),
+		"cli.js itself":     after("/usr/lib/node_modules/" + pkg + "/cli.js"),
+		"node":              after("node", "/usr/lib/node_modules/"+pkg+"/cli.js"),
+		"node, relative":    after("node", "node_modules/"+pkg+"/cli.js"),
+		"node, options":     after("node", "--no-warnings", "--max-old-space-size=4096", "/x/node_modules/"+pkg+"/cli.js"),
+		"node, windows":     after(`C:\node\node.exe`, `C:\npm\node_modules\@anthropic-ai\claude-code\cli.js`),
+		"node, bin":         after("node", "/usr/local/bin/claude"),
+		"bun":               after("bun", "/x/node_modules/"+pkg+"/cli.mjs"),
+		"npx":               after("npx", pkg),
+		"npx -y, version":   after("npx", "-y", pkg+"@latest"),
+		"npx --":            after("npx", "--", pkg),
+		"npx claude":        after("npx", "claude"),
+		"npx -p":            after("npx", "-p", pkg, "claude"),
+		"npx --package=":    after("npx", "--package="+pkg, "--", "claude"),
+		"npx -c":            line("claude", plain, "npx", "-p", pkg, "-c"),
+		"npx --call=":       func(a []string) []string { return []string{"npx", "--call=claude" + plain(a)} },
+		"npm exec --":       after("npm", "exec", "--", "claude"),
+		"npm exec, package": after("npm", "exec", "--package="+pkg, "--", "claude"),
+		"npm exec name --":  after("npm", "exec", pkg, "--"),
+		"pnpm dlx":          after("pnpm", "dlx", pkg),
+		"yarn dlx":          after("yarn", "dlx", pkg),
+		"bunx":              after("bunx", pkg),
+		"env":               after("env", "A=b", "claude"),
+		"env -S":            line("claude", plain, "env", "-S"),
+		"timeout":           after("timeout", "5", "claude"),
+		"sudo":              after("sudo", "-u", "me", "claude"),
+		"op run":            after("op", "run", "--", "claude"),
+		"docker":            after("docker", "run", "-it", "img", "claude"),
+		"script":            line("claude", plain, "script", "-qc"),
+		"xterm":             line("claude", plain, "xterm", "-e"),
+		"tmux":              line("claude", plain, "tmux", "new"),
+		"sh -c":             line("claude", plain, "sh", "-c"),
+		"sh -c, path":       line("cd x && A=b exec /opt/bin/claude", plain, "bash", "-lc"),
+		"sh -c, npx":        line("npx "+pkg, plain, "sh", "-c"),
+		"sh -c, node":       line("node /x/"+pkg+"/cli.js", plain, "sh", "-c"),
+		"sh -c, 'quotes'":   line("claude", joined("'", "'"), "sh", "-c"),
+		`sh -c, "quotes"`:   line("claude", joined(`"`, `"`), "sh", "-c"),
+		"sh -c, $'quotes'":  line("claude", joined("$'", "'"), "bash", "-c"),
+		`sh -c, $"quotes"`:  line("claude", joined(`$"`, `"`), "bash", "-c"),
+		"sh -c, after $'":   line(`echo $'it\'s done'; claude`, plain, "bash", "-c"),
+		"sh -c, in $()": func(a []string) []string {
+			return []string{"bash", "-c", `x="$(echo $'a\')'; claude` + plain(a) + `)"`}
+		},
+		"sh -c, $@":   after("sh", "-c", `exec claude "$@"`, "sh"),
+		"sh -c, ${@}": after("sh", "-c", `claude ${@}`, "sh"),
+		"cmd":         after("cmd", "/c", "claude"),
+		"pwsh":        after("pwsh", "-Command", "claude"),
+	}
+	n := 0
+	for name, start := range starters {
+		for _, place := range places {
+			for _, what := range blocked {
+				if place == "-- @" && strings.HasPrefix(what[0], "-") {
+					continue // behind a -- this is the prompt
+				}
+				argv := start(args(place, what))
+				if _, _, err := ownProcess(argv, nil, knows); err == nil {
+					t.Errorf("%s: %q was accepted", name, argv)
+				}
+				n++
+			}
+		}
+		for _, fine := range []string{
+			"", "hi", "--verbose", "-p agents", "-p attach", "--print respawn", "-p --verbose attach", "--model y -p respawn", "--name attach", "-n respawn", "--agent agents",
+			"stop 1a2b", "logs 1a2b", "rm 1a2b", "mcp list", "--agents {}", "attachment", "-- --bg", "-- --desktop", "--worktree x",
+		} {
+			argv := start(strings.Fields(fine))
+			if _, _, err := ownProcess(argv, nil, knows); err != nil {
+				t.Errorf("%s: %q was refused: %v", name, argv, err)
+			}
+		}
+	}
+	t.Logf("%d starts refused", n)
+	for _, argv := range [][]string{
+		{"sh", "-c", `claude "$1"`, "sh", "attach"},
+		{"sh", "-c", `claude "$2" "${3}"`, "sh", "x", "--verbose", "respawn"},
+	} {
+		if _, _, err := ownProcess(argv, nil, knows); err == nil {
+			t.Errorf("%q was accepted", argv)
+		}
+	}
+	for _, argv := range [][]string{
+		{"claude", "-p", "attach the file"},
+		{"claude", "please respawn"},
+		{"sh", "-c", "claude 'attach the file'"},
+		{"sh", "-c", `claude -p "$1"`, "sh", "attach"},
+		{"sh", "-c", `echo "$@"; claude`, "sh", "attach"},
+		{"cat", "/x/node_modules/" + pkg + "/cli.js", "attach"},
+	} {
+		if _, _, err := ownProcess(argv, nil, knows); err != nil {
+			t.Errorf("%q was refused: %v", argv, err)
+		}
+	}
+}

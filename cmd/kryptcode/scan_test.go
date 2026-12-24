@@ -87,6 +87,96 @@ func TestScanFormats(t *testing.T) {
 	}
 }
 
+// F-111: every format says what could not be read, and the exit status stays
+// the same unless the user asks for another.
+func TestScanSaysWhatItCouldNotRead(t *testing.T) {
+	repo := func(files map[string]string) string {
+		dir := t.TempDir()
+		for name, text := range files {
+			p := filepath.Join(dir, ".github", "workflows", name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	const fine = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n"
+	const calls = "on: push\njobs:\n  a:\n    uses: other/repo/.github/workflows/x.yml@v1\n"
+	const action = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./missing\n"
+	const broken = "on: [push\njobs: {"
+	const agent = "on: issues\njobs:\n  a:\n    runs-on: ubuntu-latest\n    env: {KEY: \"${{ secrets.KEY }}\"}\n    steps:\n      - run: aider --yes-always\n"
+	for name, c := range map[string]struct {
+		dirs           []string
+		unread         int
+		status, strict int
+	}{
+		"nothing to say":     {[]string{repo(map[string]string{"a.yml": fine})}, 0, 0, 0},
+		"no workflows":       {[]string{t.TempDir()}, 0, 0, 0},
+		"a called workflow":  {[]string{repo(map[string]string{"a.yml": calls})}, 1, 0, 2},
+		"a missing action":   {[]string{repo(map[string]string{"a.yml": action})}, 1, 0, 2},
+		"a broken workflow":  {[]string{repo(map[string]string{"a.yml": fine, "b.yml": broken})}, 1, 0, 2},
+		"only broken":        {[]string{repo(map[string]string{"b.yml": broken})}, 1, 2, 2},
+		"with a finding":     {[]string{repo(map[string]string{"a.yml": agent, "b.yml": action})}, 1, 1, 1},
+		"two repositories":   {[]string{repo(map[string]string{"a.yml": calls}), repo(map[string]string{"a.yml": action})}, 2, 0, 2},
+		"a file, not a repo": {[]string{filepath.Join(repo(map[string]string{"a.yml": calls}), ".github", "workflows", "a.yml")}, 1, 0, 2},
+	} {
+		for _, format := range []string{"text", "json", "sarif"} {
+			out, status := capture(t, append([]string{"--format", format}, c.dirs...)...)
+			if status != c.status {
+				t.Errorf("%s, %s: exit %d, want %d", name, format, status, c.status)
+			}
+			if _, status := capture(t, append([]string{"--fail-on-incomplete", "--format", format}, c.dirs...)...); status != c.strict {
+				t.Errorf("%s, %s, --fail-on-incomplete: exit %d, want %d", name, format, status, c.strict)
+			}
+			got := 0
+			switch format {
+			case "text":
+				got = strings.Count(out, "note: not checked: ") + strings.Count(out, "error: ")
+			case "json":
+				var res struct {
+					Errors  []string
+					NotRead []any `json:"not_read"`
+				}
+				if err := json.Unmarshal([]byte(out), &res); err != nil {
+					t.Fatal(err)
+				}
+				got = len(res.Errors) + len(res.NotRead)
+			case "sarif":
+				var doc struct {
+					Runs []struct {
+						Results     []any
+						Invocations []struct {
+							ExecutionSuccessful        *bool
+							ToolExecutionNotifications []struct{ Message struct{ Text string } }
+						}
+					}
+				}
+				if err := json.Unmarshal([]byte(out), &doc); err != nil {
+					t.Fatal(err)
+				}
+				run := doc.Runs[0]
+				if len(run.Invocations) != 1 || run.Invocations[0].ExecutionSuccessful == nil || *run.Invocations[0].ExecutionSuccessful != (c.status != 2) {
+					t.Fatalf("%s: %s", name, out)
+				}
+				for _, n := range run.Invocations[0].ToolExecutionNotifications {
+					if n.Message.Text != "" {
+						got++
+					}
+				}
+				if len(run.Results) > 0 != (c.status == 1) {
+					t.Errorf("%s: what could not be read became a result: %s", name, out)
+				}
+			}
+			if got != c.unread {
+				t.Errorf("%s, %s: names %d files, want %d\n%s", name, format, got, c.unread, out)
+			}
+		}
+	}
+}
+
 func TestScanEmptyRepo(t *testing.T) {
 	out, code := capture(t, t.TempDir())
 	if code != 0 || !strings.Contains(out, "No AI agents found") {

@@ -411,7 +411,7 @@ kryptcode logout github
 Check GitHub Actions workflows for AI agents that outsiders can steer while they hold secrets. See [SCAN.md](SCAN.md) for every rule.
 
 ```
-kryptcode scan [--format text|json|sarif] [--fail-on SEVERITY|none] [--min-severity SEVERITY] [--ignore RULE,...] [--list-rules] [PATH ...]
+kryptcode scan [--format text|json|sarif] [--fail-on SEVERITY|none] [--min-severity SEVERITY] [--ignore RULE,...] [--fail-on-incomplete] [--list-rules] [PATH ...]
 ```
 
 | Flag | Default | Meaning |
@@ -420,6 +420,7 @@ kryptcode scan [--format text|json|sarif] [--fail-on SEVERITY|none] [--min-sever
 | `--fail-on` | `medium` | Exit 1 if any shown finding is at least this severity; `none` never fails. |
 | `--min-severity` | `low` | Hide findings below this severity. |
 | `--ignore` | | Comma-separated rule ids to skip. |
+| `--fail-on-incomplete` | off | Exit 2 if a file could not be read and nothing reached `--fail-on`. |
 | `--list-rules` | | Print the rules and exit. |
 
 `PATH` is a repository checkout (default `.`) or workflow files. Unlike other commands, flags may also come after paths. The scan reads local files only.

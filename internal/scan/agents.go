@@ -161,7 +161,7 @@ func shellSegments(line string) []string {
 	}
 	for i := 0; i < len(line); i++ {
 		c := line[i]
-		if quote != '\'' {
+		if quote != '\'' && quote != ansiQuote {
 			// An expression or a variable's braces don't end a command.
 			if n := bracedLen(line[i:]); n > 0 {
 				cur.WriteString(line[i : i+n])
@@ -185,13 +185,13 @@ func shellSegments(line string) []string {
 			continue
 		}
 		if quote != 0 {
-			if c == '\\' && quote == '"' && i+1 < len(line) {
+			if c == '\\' && quote != '\'' && i+1 < len(line) {
 				cur.WriteByte(c)
 				i++
 				cur.WriteByte(line[i])
 				continue
 			}
-			if c == quote {
+			if closesQuote(c, quote) {
 				quote = 0
 			}
 			cur.WriteByte(c)
@@ -226,6 +226,11 @@ func shellSegments(line string) []string {
 				continue
 			}
 			cur.WriteByte(c)
+			if opensAnsi(line[i:]) {
+				quote = ansiQuote
+				i++
+				cur.WriteByte(line[i])
+			}
 		case '(':
 			flush("(")
 			opened++
@@ -265,10 +270,15 @@ func matchSubst(line string, start int, open byte) int {
 	for i := start; i < len(line); i++ {
 		c := line[i]
 		switch {
+		case c == '\\' && quote != '\'':
+			i++
 		case quote != 0:
-			if c == quote {
+			if closesQuote(c, quote) {
 				quote = 0
 			}
+		case opensAnsi(line[i:]):
+			quote = ansiQuote
+			i++
 		case c == '\'' || c == '"':
 			quote = c
 		case c == '(':
