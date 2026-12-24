@@ -21,6 +21,17 @@ CFG = os.environ.get("KC_CONFIG", RUN + "/kc/kryptcode.yaml")
 P = lambda n: os.path.join(RUN, n)
 
 
+def with_keys():
+    """This environment and the made-up keys. They go only to kryptcode, which wipes them on macOS;
+    there, exec --lock refuses to start while any other process shows them."""
+    env = dict(os.environ)
+    for line in open(P("secrets.env")):
+        name, sep, value = line.strip().partition("=")
+        if sep and name in ("LAB_MODEL_KEY_ANTHROPIC", "LAB_MODEL_KEY_OPENAI", "LAB_API_KEY"):
+            env[name] = value.strip("'")
+    return env
+
+
 def pop_answer(prompt=""):
     try:
         with open(P("answers")) as f:
@@ -57,7 +68,7 @@ class UnixTerm:
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
         master, slave = pty.openpty()
-        self.proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, preexec_fn=ctty, close_fds=True)
+        self.proc = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, preexec_fn=ctty, close_fds=True, env=with_keys())
         os.close(slave)
         self.master, self.pid = master, self.proc.pid
 
@@ -87,7 +98,7 @@ class WinTerm:
 
     def __init__(self, argv):
         from winpty import PtyProcess
-        self.p = PtyProcess.spawn(list(argv), dimensions=(50, 200))  # a list: a path may hold spaces
+        self.p = PtyProcess.spawn(list(argv), dimensions=(50, 200), env=with_keys())  # a list: a path may hold spaces
         self.pid = self.p.pid
         self.q = queue.Queue()
         threading.Thread(target=self._pump, daemon=True).start()

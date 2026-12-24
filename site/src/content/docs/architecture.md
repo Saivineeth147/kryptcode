@@ -6,10 +6,11 @@ source: "docs/ARCHITECTURE.md"
 KryptCode is one Go binary with no services to run beside it.
 
 ```
-cmd/kryptcode        CLI: init, run, check, env, exec, ca
+cmd/kryptcode        CLI: init, run, check, env, exec, why, ca
 internal/config     reads and checks kryptcode.yaml; every error is reported at once
 internal/policy     host and path matching, first-match rules, path cleaning
 internal/secrets    secret store and a streaming multi-string replacer
+internal/keystore   reads keys from the macOS keychain, through its own tool (1Password is written but refused by the config)
 internal/ca         local CA (key 0600) and 24-hour leaf certificates
 internal/audit      JSON-lines audit log, redacted line by line
 internal/proxy      the gateway
@@ -26,6 +27,8 @@ internal/proxy      the gateway
 7. **Forward.** KryptCode asks for gzip and decodes it itself so it can read every response. It never follows redirects.
 8. **Response.** Denied MCP tools are removed from `tools/list` replies. Every real secret, raw, URL- or JSON-escaped, hex or base64, is turned back into its placeholder in headers, body, trailers and WebSocket messages from the server. The body is streamed, holding back only the few bytes that could start a secret, so server-sent events stay live. A response in an encoding KryptCode cannot read fails closed when the request carried a secret.
 9. **Audit.** One JSON line per decision: agent, host, port, method, path as the agent sent it, rule, decision, reason, secrets used, refused placeholders, status, bytes, time.
+
+`kryptcode why` gives a made-up request to the same handler (`Explain` in `internal/proxy/explain.go`), with a transport that sends nothing and an approver that only notes that it was asked. So its answer comes from the code above, not from a copy of the rules.
 
 ## Extension points
 

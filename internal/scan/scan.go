@@ -10,9 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -215,7 +218,7 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 			if j.InheritAll {
 				ctx.SecretsAll = true
 			}
-			for name, v := range j.Secrets {
+			for name, v := range byName(j.Secrets) {
 				if names, all := secretNames(v.Text); len(names) > 0 || all {
 					ctx.Secrets[name] = strings.Join(names, ", ")
 				}
@@ -488,7 +491,7 @@ func (a *analyzer) stepDispatches(st *step) ([]dispatchTarget, int) {
 	for _, b := range blobs {
 		for _, line := range strings.Split(b, "\n") {
 			if m := ghRunRe.FindStringSubmatch(line); m != nil {
-				if r := ghRepoFlagRe.FindStringSubmatch(line); r == nil || a.maybeSameRepo(r[1]) {
+				if r := ghRepoFlagRe.FindStringSubmatch(line); len(r) == 0 || a.maybeSameRepo(r[1]) {
 					out = append(out, dispatchTarget{Event: "workflow_dispatch", Workflow: readable(m[1])})
 				} else {
 					other++
@@ -971,4 +974,17 @@ func sameRepo(v, repo string) bool {
 		return true
 	}
 	return repo != "" && strings.EqualFold(v, repo)
+}
+
+// byName goes through a map in the order of its names. Go's own order
+// changes from run to run, and with it which of several equal reasons a
+// finding names.
+func byName[V any](m map[string]V) iter.Seq2[string, V] {
+	return func(yield func(string, V) bool) {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			if !yield(k, m[k]) {
+				return
+			}
+		}
+	}
 }

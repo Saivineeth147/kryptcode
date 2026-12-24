@@ -4,8 +4,8 @@
 // Writes the Homebrew formula, Scoop manifest, winget manifests and npm
 // packages for one published release:
 //
-//   node scripts/packages.mjs v0.4.1          # into dist/packages
-//   node scripts/packages.mjs v0.4.1 --scoop site/public/scoop/kryptcode.json
+//   node scripts/packages.mjs v0.5.0          # into dist/packages
+//   node scripts/packages.mjs v0.5.0 --scoop site/public/scoop/kryptcode.json
 //
 // It only writes files. docs/maintainers/PACKAGES.md says how to publish them.
 import { createHash } from 'node:crypto';

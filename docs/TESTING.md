@@ -5,6 +5,8 @@ make check            # format, vet, lint, staticcheck, dead code, vulnerabiliti
 make fuzz FUZZTIME=60s  # every fuzz target
 ```
 
+`make test` keeps what the tests print in `bin/test-*.log`. The agent checks in `test/agents` keep what a failed check saw in `$RUN/failed`.
+
 Tests pass on Go 1.27.5 (the minimum in go.mod, which has no known standard-library vulnerabilities as of December 2026) and on the current Go release. Builds and test binaries are also checked for Windows and macOS.
 
 The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with their own CA, and a normal Go HTTP client that uses KryptCode as its proxy. After every test, the harness checks that no secret, raw or URL- or JSON-escaped, appears in the audit log or the error log.
@@ -30,6 +32,8 @@ The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with 
 | 64 concurrent requests under the race detector | `TestConcurrentAgents` |
 | Upstream failure logged as an upstream error, not a KryptCode denial | `TestUpstreamFailureIsNotAKryptCodeDenial` |
 | Streaming replacer equals one-shot replace for any chunking (20,000 random cases and a fuzz target) | `internal/secrets` |
+| A server that pauses in the middle of a secret, or whose answer is seen to break off there, shows nothing of it: every encoded form of five kinds of secret, at every byte, and through the gateway in chunked, sized, event-stream and gzip answers, in HTTP/1.1 and HTTP/2, and WebSocket parts. Events, lines and words arrive without waiting for more | `internal/secrets` `TestPauseInSecretShowsNothing`, `TestReaderDoesNotWait`, `FuzzReader`, `internal/proxy` `TestPausedAnswersShowNothing`, `TestPausedWebSocketShowsNothing` |
+| What still shows the start of a secret: an answer without a length that stops there, and an echo cut at a fixed length, with the cut moved by the path. The last word of a finished answer without a length arrives | `internal/proxy` `TestAnswerThatEndsInSecret` |
 | An echoed guess gets the same bytes back, in the same pieces, whether or not it starts a secret (response end, cut-off, every read size from 1 byte to 64 KB, around 256 KB, a pause after the guess, WebSocket fragments) | `internal/secrets` `TestReader*Oracle`, `TestReaderPiecesAtReadBoundaries`, `TestReaderPauseAfterGuess`, `internal/proxy` `TestWebSocketFramesGiveNoGuessingOracle` |
 | Config errors: 20 kinds, all reported at once; secret file permissions | `internal/config` |
 | CA key mode, leaf certificates for names and IPs, cache | `internal/ca` |
@@ -41,6 +45,9 @@ The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with 
 | MCP sign-in: discovery from the 401 hint and from the well-known path, client registration, sign-in, refresh and revocation with the saved client, resource sent on every token request; metadata for another resource or issuer refused, non-https resources refused | `internal/oauth` `TestMCP*`, `internal/config` |
 | Echoed secrets in base64 (standard, URL-safe, padded or not, every offset) and hex, plain and gzip; 2,000 random secrets at every alignment; no false matches in 4 MB of random base64 and hex | `internal/secrets` `TestEncoded*`, `internal/proxy` `TestEncodedEchoesAreScrubbed` |
 | WebSocket: server messages scrubbed (text, binary, a secret split across fragments with a ping between them, sent on as one frame, 64-bit lengths, close frame kept); compression offer removed; compressed, reserved, or out-of-order frames close the connection | `internal/proxy` `TestWebSocket*` |
+| `why` gives the gateway's answer: over 1,000 requests (agents, hosts, ports, paths, methods, MCP tools, GraphQL) sent through a real gateway and compared on decision, reason, rule and placeholders; every placeholder in every part of a request compared with what was swapped; nothing dialed, asked or logged; no known key printed | `internal/proxy` `TestExplain*`, `cmd/kryptcode` `TestWhy*` |
+| Keys from the keychain and 1Password, with stand-ins for `security` and `op`: empty, multi-line, binary, oversized and hex-looking values; locked, signed out, refused, missing, hanging and chatty tools; one prompt per key; no key in arguments or errors; `op` on `PATH` not run; tools others can change refused; `op` started by no command, flag or config; prompts only after the rest of the config is valid, and only for `run` and `check --read-keys`, tried for every other command | `internal/keystore`, `internal/config` `TestKeyStore*`, `TestOnePassword*`, `cmd/kryptcode` `TestNothingStartsOp`, `TestVault*` |
+| The lock (`exec --lock`): every way around KryptCode is tried without the lock, where it has to work, and then with it, where it has to fail: TCP and UDP to this machine and its network address, abstract and file system Unix sockets, KryptCode's files, other processes. On Linux, sockets that a program outside makes after the start, reached 15 ways, and five races in which the agent swaps the file, the path, the folder, the address or the descriptor while its `connect` is decided. Nested namespaces, replaced folders, inherited descriptors, exit codes, signals, a killed `exec`, processes left behind, and the cases in which it has to refuse. On macOS also the things that system programs do for others: launchd jobs, `open`, Apple events, the keychain, the clipboard, disk images, downloads, `lldb`, the `security` tool with a real keychain, and name lookups in about 30 ways, checked against a recording of the traffic (`KRYPTCODE_TEST_CAPTURE=1`, needs `sudo`) | `cmd/kryptcode` `TestLock*`, `internal/lock` (Linux and macOS, not as root; `KRYPTCODE_TEST_LOCK=require` fails instead of skipping where the system does not allow the lock) |
 | Starter config parses; `exec` removes real secrets from the agent's environment | `cmd/kryptcode` |
 
 Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort`, `FuzzCleanPath` and `FuzzParse` (MCP messages: whatever KryptCode accepts, a case-insensitive reader that keeps the last duplicate must read the same method and tool). Fuzzing found two bugs, both fixed with regression tests: IPv6 addresses ending in `::` were rejected, and a double-encoded path (`%252e%252e`) got past the `..` check.
@@ -59,5 +66,7 @@ Checked by hand on a lab machine with a fake model API, the reference MCP server
 
 ## Not covered yet
 
+- 1Password. The code that reads from it is tested only with a stand-in for `op`, so the config refuses `from_1password` and `op_path` until it has run against the real app.
+- The real macOS keychain is tested by hand and not by the test suite: on macOS 26 (Apple silicon) and macOS 15 (Intel), with made-up keys in a keychain made for the test. That covered values read back exactly, Allow, Always Allow, Deny, a wrong password, an unanswered prompt, a locked keychain on the screen and over SSH, and a look for the key in processes, output and the audit log. Not covered: items added in the Keychain Access app, and iCloud Keychain.
 - Cursor and OpenClaw end to end, and hosted MCP servers that need a real account (for example GitHub or Notion).
 - Memory use under many large concurrent streams.

@@ -67,8 +67,9 @@ deadcode: ## Fail on code that nothing, not even a test, reaches
 	@out="$$($(BIN)/deadcode -test ./...)"; if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
 .PHONY: test
-test: ## Tests with the race detector
-	$(GO) test -race -count=1 ./...
+test: ## Tests with the race detector; bin/test-*.log keeps what they print
+	@mkdir -p $(BIN)
+	@bash -o pipefail -c '$(GO) test -race -count=1 ./... 2>&1 | tee $(BIN)/test-$(shell date +%Y%m%d-%H%M%S).log'
 
 .PHONY: cover
 cover: ## Tests with a coverage summary (coverage.out)

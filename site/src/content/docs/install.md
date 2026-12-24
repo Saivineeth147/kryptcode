@@ -43,7 +43,7 @@ You can read the scripts first: [install.sh](https://kryptcode.com/install.sh) a
 
 | macOS and Linux | Windows | Environment variable | What it does |
 |---|---|---|---|
-| `--version v0.4.1` | `-Version v0.4.1` | `KRYPTCODE_VERSION` | Installs that release instead of the latest |
+| `--version v0.5.0` | `-Version v0.5.0` | `KRYPTCODE_VERSION` | Installs that release instead of the latest |
 | `--dir ~/bin` | `-Dir C:\tools` | `KRYPTCODE_INSTALL_DIR` | Installs to another folder |
 | `--no-init` | `-NoInit` | `KRYPTCODE_NO_INIT=1` | Does not ask about `kryptcode init` |
 | | `-NoPath` | `KRYPTCODE_NO_PATH=1` | Leaves your `PATH` alone |
@@ -51,11 +51,11 @@ You can read the scripts first: [install.sh](https://kryptcode.com/install.sh) a
 | `--dry-run` | `-DryRun` | | Shows what it would do and changes nothing |
 
 ```sh
-curl -fsSL https://kryptcode.com/install.sh | sh -s -- --version v0.4.1 --dir ~/bin
+curl -fsSL https://kryptcode.com/install.sh | sh -s -- --version v0.5.0 --dir ~/bin
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://kryptcode.com/install.ps1))) -Version v0.4.1 -Dir C:\tools
+& ([scriptblock]::Create((irm https://kryptcode.com/install.ps1))) -Version v0.5.0 -Dir C:\tools
 ```
 
 In scripts and CI, where there is no terminal, the installers never ask anything.

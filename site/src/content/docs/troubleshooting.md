@@ -28,6 +28,22 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 | The agent's requests never show up in the audit log | The agent ignores `HTTPS_PROXY`, or was started outside `kryptcode exec`. | Use `kryptcode exec`. Some tools need their own proxy setting; see the pages in [agents/](https://github.com/Saivineeth147/kryptcode/tree/main/docs/agents/). |
 | Requests to `localhost` bypass KryptCode | `NO_PROXY` keeps local traffic local, on purpose. | Nothing to fix. KryptCode only handles traffic to other hosts. |
 
+## The lock
+
+| What you see | Why | Fix |
+|---|---|---|
+| `cannot put the lock in place: ... Add one for kryptcode` | Ubuntu 23.10 and later limits user namespaces. | Add the AppArmor profile from [HARDENING.md](/docs/hardening#ubuntu). |
+| `any program of yours could take its place` | The AppArmor profile is for a `kryptcode` in a folder that you can write to. | Install it in `/usr/local/bin`, and change the profile: [HARDENING.md](/docs/hardening#ubuntu). |
+| `another program already answers for the system calls made here` | The lock was started inside another lock, or in a container that watches system calls. | Start it outside. |
+| `Protocol not supported` for a Unix socket (Linux) | The lock allows no Unix datagram sockets. | Nothing for most programs: they go on without. If one stops, run it outside the lock. |
+| `is private to KryptCode, but the lock can only hide it in a folder of its own` | A `from_file` secret, a token file or the audit log is outside KryptCode's folder. | Move it there and change the path in the config. |
+| `has ... in its environment` or `in its command line`, `which macOS shows to every program of yours` | Another program was started with one of KryptCode's keys, for example from a terminal where it is exported. | End that program, and set the variable only in the terminal that runs `kryptcode run`. |
+| `the gateway at ... did not answer`, `is an older version that cannot check` (macOS) | Before a start with `--lock`, `exec` asks the gateway whether another program shows a key. | Start `kryptcode run` first. After an update, or a change of the config, restart it. |
+| The agent cannot reach a local database or server, or cannot listen on a port (macOS) | The lock keeps `localhost` from it. | `--lock-allow-port PORT` for each port it needs. |
+| `sandbox_apply: Operation not permitted` (macOS) | The agent's own sandbox cannot run inside the lock. | Switch that sandbox off for this session. The lock still holds the agent. |
+| `Read-only file system` or `Operation not permitted` for `.bashrc`, `.gitconfig` or similar | The lock protects files that run by themselves later. | Make that change yourself, outside. |
+| A program is not found, or a file in `/tmp` is missing | On Linux, the lock replaces `/tmp` and `/run`. | Install the program in your home folder, and keep files for the agent in the project. |
+
 ## TLS errors
 
 | What you see | Why | Fix |
@@ -39,9 +55,15 @@ tail -n 20 ~/.kryptcode/audit.jsonl   # recent decisions
 
 ## Requests are refused
 
+To see which rule decided, ask about the same request. Nothing is sent:
+
+```sh
+kryptcode why --agent codex --method DELETE https://api.github.com/repos/me/app
+```
+
 | `reason` | Why | Fix |
 |---|---|---|
-| `host_not_allowed` (on connect) or `policy` | No rule allows this host, path or method for this agent (default deny), or a deny rule matched. | `kryptcode check` shows the rules. Add an allow rule. |
+| `host_not_allowed` (on connect) or `policy` | No rule allows this host, path or method for this agent (default deny), or a deny rule matched. | `kryptcode why` names the rule, and `kryptcode check` shows them all. Add an allow rule. |
 | `needs_approval`, `not_approved` | An `ask` rule matched and nobody answered `y` in the terminal running `kryptcode run`, or the wait ran out. | Answer in that terminal, or raise `--approval-timeout`. |
 | `mcp_tool_denied` | The MCP tool policy does not allow this tool for this agent. | See [MCP.md](/docs/mcp). |
 | `placeholder_not_allowed_here` | An OAuth placeholder was sent somewhere other than the whole `Authorization` credential. | Send it as `Authorization: Bearer kcp_oauth_NAME`. |
@@ -60,6 +82,21 @@ The server answers 401 and the audit line has `unbound_placeholders` instead of 
 - The placeholder must be in an allowed part of the request (`in`, by default the auth headers) and, if set, one of its `headers`.
 
 `kryptcode check` shows each secret's bindings. `kryptcode doctor` shows which hosts get the real value. If the gateway has no value for a secret, set its `from_env` variable in the shell that runs `kryptcode run` and restart.
+
+## Keys from the macOS keychain
+
+`kryptcode run` reads these, and so does `kryptcode check --read-keys`. When a key cannot be read, they say why and stop. After a store fails in a way that would repeat (locked, refused, no answer), its other secrets are not tried.
+
+| What you see | Why | Fix |
+|---|---|---|
+| `the keychain has no such item` | No generic password item has exactly this service and account. | Compare with `security find-generic-password -s SERVICE -a ACCOUNT` (without `-g` or `-w` it does not print the key). A job that the system starts (a LaunchDaemon) does not see your keychains at all: start KryptCode from your own session. |
+| `macOS cannot ask you here` | Over SSH, macOS shows no prompts. The keychain is locked there, even if it is open on the Mac's screen, or the item was added with `-T ""`. | `security unlock-keychain` in that SSH session is enough for items without `-T ""`. For the others, start KryptCode from a terminal on the Mac's own screen. |
+| `security did not answer within 5m0s` | A prompt was waiting for someone. | If the prompt is still on the screen, press Deny there first, also after you stopped KryptCode with Ctrl-C. Then start it again. Asking again while a prompt is open can leave macOS unable to show any more keychain prompts, so every start ends like this. Restart the Mac then. |
+| `the keychain exists only on macOS` | `from_keychain` on Linux or Windows. | Use `from_env` or `from_file` there. |
+| `from_1password is not available yet`, `op_path is not available yet` | KryptCode does not read from 1Password yet. | Use `from_keychain`, `from_env` or `from_file`. |
+| `the value there has more than one line` | The item holds a note or a private key, not a single key. | Put the key alone in its own field. |
+| The API says the key is wrong, and `run` warns about 128 characters | macOS cut the key when it was typed at `security`'s prompt. | Add it again in the Keychain Access app. |
+| The API says the key is wrong after you changed it in the store | Keys are read once, at start. | Restart `kryptcode run`. |
 
 ## OAuth
 

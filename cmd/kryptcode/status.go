@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Saivineeth147/kryptcode/internal/ca"
+	"github.com/Saivineeth147/kryptcode/internal/lock"
 	"github.com/Saivineeth147/kryptcode/internal/proxy"
 	"github.com/Saivineeth147/kryptcode/internal/scan"
 )
@@ -35,6 +36,7 @@ type sessionReport struct {
 	Fix      string   `json:"fix,omitempty"`
 	Agent    string   `json:"agent,omitempty"`
 	Gateway  string   `json:"gateway,omitempty"`
+	Locked   bool     `json:"locked"`            // started with exec --lock
 	Secrets  []string `json:"secrets"`           // names of secrets this agent has placeholders for
 	RealKeys []string `json:"real_looking_vars"` // names of variables that look like real credentials
 	Warnings []string `json:"warnings"`
@@ -88,7 +90,9 @@ func statusText(r *sessionReport, start string) string {
 	if r.State == stateOff {
 		fmt.Fprintf(&b, "  To start a protected session, quit this one and run: %s\n", start)
 	}
-	if r.State == stateOn {
+	if r.State == stateOn && r.Locked {
+		b.WriteString("  The lock is on: nothing here reaches the network except through KryptCode\n")
+	} else if r.State == stateOn {
 		b.WriteString("  This covers programs that use the proxy settings. It is not a sandbox: https://kryptcode.com/docs/threat-model\n")
 	}
 	return b.String()
@@ -123,7 +127,7 @@ func inspectSession(environ []string, caDir string, timeout time.Duration) sessi
 			env[k] = v
 		}
 	}
-	r := sessionReport{Secrets: []string{}, RealKeys: []string{}, Warnings: []string{}}
+	r := sessionReport{Locked: lock.Inside(), Secrets: []string{}, RealKeys: []string{}, Warnings: []string{}}
 	known := map[string]bool{}
 	rep := r.checkProxies(env, caDir, timeout)
 	if rep != nil {

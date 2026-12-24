@@ -253,7 +253,7 @@ func substInputs(m, with map[string]value) map[string]value {
 // toolInputs turns on tools for actions that otherwise only call a
 // model: an MCP server gives the model tools backed by its token.
 func toolInputs(with map[string]value) bool {
-	for k, v := range with {
+	for k, v := range byName(with) {
 		lk, lv := strings.ToLower(k), strings.ToLower(strings.TrimSpace(v.Text))
 		if !strings.Contains(lk, "mcp") && !strings.Contains(lk, "tool") {
 			continue
@@ -383,7 +383,7 @@ func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx
 	}
 	var proxNames []string
 	for _, m := range []map[string]value{wf.Env, j.Env, ag.Step.Env} {
-		for k, v := range m {
+		for k, v := range byName(m) {
 			if excluded[k] {
 				n, _ := secretNames(v.Text)
 				proxNames = append(proxNames, n...)
@@ -393,7 +393,7 @@ func (a *analyzer) reachOf(wf *workflow, j *job, steps []step, ag agentStep, ctx
 		}
 	}
 	if ag.Action != nil {
-		for k, v := range ag.Step.With {
+		for k, v := range byName(ag.Step.With) {
 			if proxied[k] {
 				n, _ := secretNames(v.Text)
 				proxNames = append(proxNames, n...)
@@ -562,7 +562,7 @@ func listHas(v, item string) bool {
 func agentTexts(ag agentStep, wf *workflow, j *job) []value {
 	var out []value
 	if ag.Action != nil {
-		for k, v := range ag.Inputs {
+		for k, v := range byName(ag.Inputs) {
 			if strings.Contains(strings.ToLower(k), "token") || strings.Contains(strings.ToLower(k), "key") {
 				continue
 			}
@@ -573,7 +573,7 @@ func agentTexts(ag agentStep, wf *workflow, j *job) []value {
 	out = append(out, value{Text: ag.Step.Run, Line: ag.Line})
 	// Environment variables the command can read.
 	for _, m := range []map[string]value{ag.Step.Env, j.Env, wf.Env} {
-		for k, v := range m {
+		for k, v := range byName(m) {
 			if strings.Contains(ag.Step.Run, "$"+k) || strings.Contains(ag.Step.Run, "${"+k) {
 				out = append(out, v)
 			}
@@ -590,7 +590,7 @@ func injections(ag agentStep, wf *workflow, j *job) []string {
 		out = append(out, tainted(v.Text)...)
 	}
 	if ag.Action != nil {
-		for _, v := range ag.Inputs {
+		for _, v := range byName(ag.Inputs) {
 			for _, m := range envRefRe.FindAllStringSubmatch(v.Text, -1) {
 				for _, e := range []map[string]value{ag.Step.Env, j.Env, wf.Env} {
 					if ev, ok := e[m[1]]; ok {
@@ -635,7 +635,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 			for _, c := range append([]string{j.If}, stepIfs(steps)...) {
 				for _, m := range posOutTestRe.FindAllStringSubmatch(strings.ToLower(c), -1) {
 					id, name, val := m[1]+m[4], m[2]+m[5], m[3]+m[6]
-					if id == strings.ToLower(s.ID) && posValRe.MatchString(val) && a.outputCredited(s, name, val) {
+					if strings.EqualFold(id, s.ID) && posValRe.MatchString(val) && a.outputCredited(s, name, val) {
 						gateSteps[id+"."+name+"="+val] = true
 					}
 				}
@@ -845,7 +845,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 					}
 				}
 				viaEnv := false
-				for name, v := range ns.Env {
+				for name, v := range byName(ns.Env) {
 					if strings.Contains(strings.ReplaceAll(v.Text, " ", ""), ref) && evalRe.MatchString(ns.Run) && strings.Contains(ns.Run, name) {
 						viaEnv = true
 					}
@@ -922,7 +922,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 		}
 		// 10. A long-lived token handed to the agent.
 		for _, m := range []map[string]value{ag.Inputs, ag.Step.Env} {
-			for k, v := range m {
+			for k, v := range byName(m) {
 				if !tokenKeyRe.MatchString(k) {
 					continue
 				}
@@ -1019,12 +1019,12 @@ func coeOf(v string) coeKind {
 var (
 	// exitStopRe is an exit with a status that may be non-zero: a number
 	// other than 0 or a variable.
-	exitStopRe  = regexp.MustCompile(`\bexit[ \t]+([1-9][0-9]*|\$\{?[A-Za-z_?][\w]*\}?)`)
+	exitStopRe  = regexp.MustCompile(`\bexit[ \t]+([1-9]\d*|\$\{?[A-Za-z_?]\w*\}?)`)
 	grepQRe     = regexp.MustCompile(`\bgrep\s+-\w*q`)
 	setPlusERe  = regexp.MustCompile(`(?m)(^|[;&\s])set\s+(\+e\b|\+o\s+errexit)`)
 	shHeredocRe = regexp.MustCompile(`<<-?[ \t]*(['"]?)([A-Za-z_]\w*)(['"]?)`)
 	funcDefRe   = regexp.MustCompile(`(?m)^[ \t]*(?:function[ \t]+)?([A-Za-z_][\w-]*)[ \t]*(?:\([ \t]*\))?[ \t]*\{`)
-	bareVarRe   = regexp.MustCompile(`^\$\{?[A-Za-z_?][\w]*\}?$`)
+	bareVarRe   = regexp.MustCompile(`^\$\{?[A-Za-z_?]\w*\}?$`)
 	// condStartRe starts a command whose failure doesn't stop bash -e.
 	condStartRe = regexp.MustCompile(`^(if|elif|while|until|!)(\s|$)`)
 	keywordRe   = regexp.MustCompile(`^(then|do|else)\s+`)
@@ -1161,9 +1161,7 @@ func knownNoStop(s *step) bool {
 	return checks > 0
 }
 
-var (
-	scriptOutputRe = regexp.MustCompile(`setOutput\s*\(|GITHUB_OUTPUT`)
-)
+var scriptOutputRe = regexp.MustCompile(`setOutput\s*\(|GITHUB_OUTPUT`)
 
 // scriptText is the code a step runs in actions/github-script, and in
 // repository scripts it starts, as far as the scan could read them.
@@ -1271,7 +1269,7 @@ func (a *analyzer) unresolved(wf *workflow, j *job, s *step, ctx context) []stri
 		if w == nil || depth > 8 {
 			return
 		}
-		for n := range requiredNeeds(jj) {
+		for n := range byName(requiredNeeds(jj)) {
 			if seen[n] {
 				continue
 			}
@@ -1473,7 +1471,7 @@ func (a *analyzer) neededGate(wf *workflow, j *job, seen map[string]bool, event 
 	if wf == nil {
 		return false, ""
 	}
-	for n, t := range requiredNeeds(j) {
+	for n, t := range byName(requiredNeeds(j)) {
 		if seen[n] {
 			continue
 		}
@@ -1582,22 +1580,17 @@ func (a *analyzer) outputCredited(s *step, name, val string) bool {
 	return false
 }
 
-var (
-	needsOutRe = regexp.MustCompile(`needs\s*\.\s*([\w-]+)\s*\.\s*outputs\s*\.\s*([\w-]+)`)
-	stepsOutRe = regexp.MustCompile(`steps\s*\.\s*([\w-]+)\s*\.\s*outputs`)
-)
-
 // outputGate reports whether cond tests an output of dep for a value
 // that a step of dep writes only when its permission check passed.
 func (a *analyzer) outputGate(dep *job, cond string) bool {
 	for _, m := range needsPosTestRe.FindAllStringSubmatch(strings.ToLower(cond), -1) {
 		depID, name, val := m[1]+m[4], m[2]+m[5], m[3]+m[6]
-		if depID != strings.ToLower(dep.ID) || !posValRe.MatchString(val) {
+		if !strings.EqualFold(depID, dep.ID) || !posValRe.MatchString(val) {
 			continue
 		}
 		var out value
-		for k, v := range dep.Outputs {
-			if strings.ToLower(k) == name {
+		for k, v := range byName(dep.Outputs) {
+			if strings.EqualFold(k, name) {
 				out = v
 			}
 		}
@@ -1629,7 +1622,7 @@ var (
 
 func stepByID(j *job, id string) *step {
 	for i := range j.Steps {
-		if strings.ToLower(j.Steps[i].ID) == id {
+		if strings.EqualFold(j.Steps[i].ID, id) {
 			return &j.Steps[i]
 		}
 	}
@@ -1729,15 +1722,15 @@ func catchSwallows(code string) bool {
 	c := blockCommentRe.ReplaceAllString(code, "")
 	c = lineCommentRe.ReplaceAllString(c, "")
 	for _, loc := range jsCatchRe.FindAllStringIndex(c, -1) {
-		open, close := byte('{'), byte('}')
+		opening, closing := byte('{'), byte('}')
 		if c[loc[1]-1] == '(' {
-			open, close = '(', ')'
+			opening, closing = '(', ')'
 		}
 		depth, end := 1, len(c)
 		for i := loc[1]; i < len(c); i++ {
-			if c[i] == open {
+			if c[i] == opening {
 				depth++
-			} else if c[i] == close {
+			} else if c[i] == closing {
 				depth--
 				if depth == 0 {
 					end = i

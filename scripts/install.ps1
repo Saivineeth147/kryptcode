@@ -4,7 +4,7 @@
 # Installs kryptcode.exe from its release on Windows (PowerShell 5.1 or newer).
 #
 #   irm https://kryptcode.com/install.ps1 | iex
-#   & ([scriptblock]::Create((irm https://kryptcode.com/install.ps1))) -Version v0.4.1 -Dir C:\tools
+#   & ([scriptblock]::Create((irm https://kryptcode.com/install.ps1))) -Version v0.5.0 -Dir C:\tools
 #
 # It downloads the release zip for this CPU, checks it against the release's
 # checksums.txt (and the Sigstore signature of checksums.txt when cosign is

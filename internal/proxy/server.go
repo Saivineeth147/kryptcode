@@ -41,6 +41,17 @@ type Server struct {
 	transport http.RoundTripper
 	hooks     Hooks
 	logger    *log.Logger
+
+	exposed     func() error
+	exposedMu   sync.Mutex
+	exposedAt   time.Time // when exposedLast was found
+	exposedLast ExposedReport
+
+	// onHost and onTool, if set, are told what the rules decided. Explain
+	// uses them; a running gateway leaves them nil.
+	onHost func(policy.Request, policy.Decision)
+	onTool func(server string, d policy.Decision)
+
 	selfAddrs map[string]bool // host:port forms of our own listener
 
 	// stop ends when shutdown starts: pending approvals give up, and new
@@ -169,11 +180,14 @@ type Options struct {
 	Transport http.RoundTripper // nil: a default transport
 	Hooks     Hooks
 	Logger    *log.Logger // nil: discard
+	// Exposed, if set, says which running program shows a secret where an
+	// agent inside the lock could read it, or returns nil. See ExposedPath.
+	Exposed func() error
 }
 
 // New builds a server.
 func New(o Options) *Server {
-	s := &Server{cfg: o.Config, ca: o.CA, audit: o.Audit, transport: o.Transport, hooks: o.Hooks, logger: o.Logger}
+	s := &Server{cfg: o.Config, ca: o.CA, audit: o.Audit, transport: o.Transport, hooks: o.Hooks, logger: o.Logger, exposed: o.Exposed}
 	if s.transport == nil {
 		s.transport = DefaultTransport(o.Config)
 	}
@@ -345,6 +359,22 @@ type target struct {
 
 func (t target) hostPort() string { return net.JoinHostPort(t.host, fmt.Sprint(t.port)) }
 
+// tunnelRefusal says why no tunnel to host:port may be opened, or "".
+func (s *Server) tunnelRefusal(agent, host string, port int) string {
+	switch {
+	case s.isSelf(host, port):
+		return "loop_to_kryptcode"
+	case !s.cfg.Policy.HostReachable(agent, host, port) && (host != DoctorHost || port != 443):
+		return "host_not_allowed"
+	}
+	return ""
+}
+
+// carriesSecrets reports whether requests to tgt may hold real secrets.
+func (s *Server) carriesSecrets(tgt target) bool {
+	return tgt.scheme == "https" || s.cfg.SecretsOverPlainHTTP
+}
+
 func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent string) {
 	start := time.Now()
 	ev := &audit.Event{Time: start.UTC(), ID: newID(), Agent: agent, Kind: "tunnel", Host: r.Host}
@@ -354,12 +384,8 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, agent str
 		return
 	}
 	ev.Host, ev.Port = host, port
-	if s.isSelf(host, port) {
-		s.deny(w, ev, http.StatusForbidden, "loop_to_kryptcode", "")
-		return
-	}
-	if !s.cfg.Policy.HostReachable(agent, host, port) && (host != DoctorHost || port != 443) {
-		s.deny(w, ev, http.StatusForbidden, "host_not_allowed", "")
+	if reason := s.tunnelRefusal(agent, host, port); reason != "" {
+		s.deny(w, ev, http.StatusForbidden, reason, "")
 		return
 	}
 	hj, ok := w.(http.Hijacker)

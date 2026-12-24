@@ -101,6 +101,7 @@ func buildStub(t *testing.T, version string) []byte {
 
 // release is a server in GitHub's layout with one or more releases.
 type release struct {
+	mu       sync.Mutex        // for files and latest
 	files    map[string][]byte // "v1.0.0/name"
 	latest   string
 	requests atomic.Int32
@@ -147,12 +148,25 @@ func (r *release) add(t *testing.T, version string, binary []byte) {
 	t.Helper()
 	a := pack(t, binary)
 	name := archiveName(version)
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.files["v"+version+"/"+name] = a
 	// The SBOM line checks that only the exact name matches.
 	r.files["v"+version+"/checksums.txt"] = fmt.Appendf(nil, "%064x  %s.sbom.json\n%x  %s\n", 0, name, sha256.Sum256(a), name)
 	r.files["v"+version+"/checksums.txt.pem"] = []byte("pem")
 	r.files["v"+version+"/checksums.txt.sig"] = []byte("sig")
 	r.latest = "v" + version
+}
+
+// put replaces a file, or removes it if data is nil.
+func (r *release) put(name string, data []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if data == nil {
+		delete(r.files, name)
+		return
+	}
+	r.files[name] = data
 }
 
 func newRelease(t *testing.T, versions ...string) *release {
@@ -163,6 +177,8 @@ func newRelease(t *testing.T, versions ...string) *release {
 	}
 	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		r.requests.Add(1)
+		r.mu.Lock()
+		defer r.mu.Unlock()
 		switch {
 		case q.URL.Path == "/latest" && r.latest != "":
 			http.Redirect(w, q, "/tag/"+r.latest, http.StatusFound)
@@ -446,15 +462,15 @@ func TestInstallRefuses(t *testing.T) {
 		good := r.files["v1.1.0/checksums.txt"]
 		archive := r.files["v1.1.0/"+name]
 
-		r.files["v1.1.0/"+name] = append(bytes.Clone(archive), 0)
+		r.put("v1.1.0/"+name, append(bytes.Clone(archive), 0))
 		b.refuses("checksum mismatch for " + name)
-		r.files["v1.1.0/"+name] = archive
+		r.put("v1.1.0/"+name, archive)
 
-		r.files["v1.1.0/checksums.txt"] = []byte(strings.Repeat("0", 64) + "  other.tar.gz\n")
+		r.put("v1.1.0/checksums.txt", []byte(strings.Repeat("0", 64)+"  other.tar.gz\n"))
 		b.refuses(name + " is not listed in checksums.txt")
-		delete(r.files, "v1.1.0/checksums.txt")
+		r.put("v1.1.0/checksums.txt", nil)
 		b.refuses("download failed")
-		r.files["v1.1.0/checksums.txt"] = good
+		r.put("v1.1.0/checksums.txt", good)
 
 		r.add(t, "1.2.0", []byte("not a program"))
 		b.env["KRYPTCODE_VERSION"] = "v1.2.0"
@@ -466,7 +482,9 @@ func TestInstallRefuses(t *testing.T) {
 			b.env["KRYPTCODE_VERSION"] = bad
 			b.refuses("version must look like v1.2.3")
 		}
+		r.mu.Lock()
 		r.latest = ""
+		r.mu.Unlock()
 		b.env["KRYPTCODE_VERSION"] = ""
 		b.refuses("could not find the latest release")
 

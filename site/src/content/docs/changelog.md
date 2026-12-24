@@ -7,14 +7,31 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+### Security
+
+- A server that echoed a secret and paused for more than 50 ms in the middle of it, or broke off there, showed the agent the start of the secret, which could be all but its last character. This needs a host that the secret is bound to and that echoes it. Nothing of it goes out during a pause now, or when an answer breaks off, unless the answer has no length and so looks complete: see [the threat model](/docs/threat-model#what-kryptcode-does-not-do-yet), also for hosts that cut their echo short. Events in a stream arrive without the 50 ms wait.
+- `kryptcode login` started the browser with your real keys in its environment, where they stayed for as long as the browser ran. It now leaves them out.
+
 ### Added
 
+- `kryptcode exec --lock` (Linux and macOS): the operating system keeps the agent behind KryptCode, even one with a full shell. Its only network is KryptCode, and it cannot read KryptCode's files, or the memory of any process outside. If the lock cannot be put in place, the agent is not started. `--lock-allow-port` lets it reach a port on this machine too. Off by default; without it, `exec` works as before. See [docs/HARDENING.md](/docs/hardening).
+- On macOS, KryptCode wipes its real keys from the environment that the system shows to other programs, and `exec --lock` starts no agent while another program shows one. It asks `kryptcode run`, which must be running.
+- `kryptcode status` says when the lock is on (`locked` in JSON).
+- `from_keychain` on a secret: `kryptcode run` reads the key from the macOS keychain when it starts, so it is in no file and no environment variable. See [docs/CONFIG.md](/docs/configuration#keys-from-the-macos-keychain), also for what this does not protect against.
+- `kryptcode why URL`: says which rule allows, asks about or blocks a request, for an agent, method, MCP tool or GraphQL document, and which secrets it would carry. It uses the gateway's own checks and sends nothing.
 - A one-line installer for Windows: `irm https://kryptcode.com/install.ps1 | iex`.
 - Installs with Scoop: `scoop install https://kryptcode.com/scoop/kryptcode.json`.
 - `install.sh` offers to run `kryptcode init` after a first install, says how to fix `PATH` in your own shell, warns when another copy comes first on `PATH`, and installs the Arm program from a Rosetta shell.
 
+### Changed
+
+- `kryptcode env` and `kryptcode exec` no longer pass `OP_SERVICE_ACCOUNT_TOKEN`, `OP_CONNECT_TOKEN` and `OP_SESSION_*` to the agent: they open 1Password. They say so on stderr. To give an agent such a token on purpose, start it without `exec`: see [docs/CLI.md](/docs/cli#exec).
+
 ### Fixed
 
+- `kryptcode scan` named a different variable from run to run when several held the same secret. The same files now give the same report every time.
 - `install.sh` shows cosign's own message, tells a signature it could not check from a bad one, and takes `--no-cosign` for networks that cannot reach Sigstore. A relative `--dir` works with `CDPATH` set.
 - `kryptcode init` on Windows shows the start command for PowerShell.
 
@@ -136,7 +153,8 @@ All notable changes to KryptCode are recorded here. The format follows [Keep a C
 
 - Minimum Go raised to 1.27.5 (older go commands fetch it), since earlier releases have known flaws in the HTTP, TLS and certificate code KryptCode uses; the Docker image builds on Go 1.27.5 and both base images are pinned by digest.
 
-[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Saivineeth147/kryptcode/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Saivineeth147/kryptcode/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Saivineeth147/kryptcode/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Saivineeth147/kryptcode/releases/tag/v0.3.0

@@ -25,4 +25,5 @@ Notes:
 - Hosts Codex needs: `api.openai.com` for API keys, `chatgpt.com` and `auth.openai.com` for ChatGPT sign-in. The starter config allows them.
 - To keep your OpenAI key out of Codex, uncomment the `openai` secret in the starter config.
 - Commands Codex runs in its sandbox inherit the environment, so `git`, `curl` and Python inside it also go through KryptCode (`GIT_SSL_CAINFO`, `CURL_CA_BUNDLE` and `REQUESTS_CA_BUNDLE` are set too).
+- On Linux, `kryptcode exec --agent codex --lock -- codex` keeps Codex and the commands it runs behind KryptCode even if they ignore the proxy settings. Sign in without `--lock` first, or with a device code. See [the lock](/docs/cli#the-lock).
 - Not yet checked end to end: whether every Codex network path (WebSocket transport, MCP servers) honors `HTTPS_PROXY`. KryptCode passes WebSocket upgrades through but does not read the frames.

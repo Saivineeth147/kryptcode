@@ -1,105 +1,133 @@
 name: Agents
-# Test branch only (lab/installers): the install scripts and the Scoop file on
-# real Windows and macOS. Started by hand. No secrets; the token is read-only.
+# Test branch only (lab/installers): a published release on real Windows, with
+# made-up secrets. Started by hand. No secrets; the token is read-only.
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        type: choice
+        options: [release, tests, use, sdk, plugins, bundle]
+        default: release
+      os:
+        default: '["windows-latest"]'
+        type: string
+      args:
+        default: ""
+        type: string
+      bundle:
+        default: ""
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: installers-${{ github.ref }}
-  cancel-in-progress: true
+  group: windows-${{ github.run_id }}
 
 env:
-  RAW: https://kryptcode.com
+  SITE: https://kryptcode.com
+  NEW: "0.5.0"
+  OLD: "0.4.1"
 
 jobs:
-  same:
-    name: live files match the commit
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  files:
+    if: inputs.what == 'release'
+    name: release files (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Download, check, start
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [Environment]::OSVersion.VersionString; $env:PROCESSOR_ARCHITECTURE
+          $u = "https://github.com/Saivineeth147/kryptcode/releases/download/v$env:NEW"
+          mkdir dl | Out-Null; cd dl
+          irm "$u/checksums.txt" -OutFile checksums.txt
+          foreach ($a in 'amd64', 'arm64') {
+            $f = "kryptcode_$($env:NEW)_windows_$a.zip"
+            irm "$u/$f" -OutFile $f
+            $want = (Select-String -Path checksums.txt -Pattern " $([regex]::Escape($f))$").Line.Split(' ')[0]
+            $got = (Get-FileHash $f).Hash.ToLower()
+            if ($got -ne $want) { throw "$f does not match checksums.txt" }
+            "OK checksum $f $got"
+            gh attestation verify $f --repo Saivineeth147/kryptcode | Out-Null
+            if ($LASTEXITCODE) { throw "$f has no valid build provenance" }
+            "OK provenance $f"
+            Expand-Archive $f $a; Get-ChildItem $a | Select-Object Name, Length | Out-Host
+          }
+          $mine = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'amd64' }
+          $v = & ".\$mine\kryptcode.exe" version
+          if ($v -ne "kryptcode $env:NEW") { throw "says $v" }
+          "OK $mine starts: $v"
+          if ($mine -eq 'arm64') { "OK amd64 starts too, emulated: $(& .\amd64\kryptcode.exe version)" }
+
+  install:
+    if: inputs.what == 'release'
+    name: live one-liner (${{ matrix.os }}, ${{ matrix.from }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022, windows-11-arm]
+        from: [powershell, pwsh, cmd]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: |
-          for f in install.sh install.ps1 scoop/kryptcode.json; do
-            curl -fsS -D h -o live "$RAW/$f"; cmp live "site/public/$f"; sha256sum live; grep -iE '^(HTTP|content-type)' h
-          done
-          for p in / /docs/install /docs/quickstart /docs/uninstall /check /research /contact /index.md; do
-            echo "$(curl -s -o page -w '%{http_code}' "$RAW$p") $p"
-          done
-          curl -fsS "$RAW/" -o home.html; curl -fsS "$RAW/docs/install.md" -o install.html
-          grep -qF 'curl -fsSL https://kryptcode.com/install.sh | sh' home.html
-          grep -qF 'irm https://kryptcode.com/install.ps1 | iex' home.html
-          grep -qF 'kryptcode.com/scoop/kryptcode.json' install.html
-          curl -sI https://www.kryptcode.com/install.sh | head -3
-
-  windows:
-    name: live one-liner, release 0.4.1 (${{ matrix.os }}, ${{ matrix.from }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-11-arm]
-        from: [powershell, pwsh, cmd]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - name: The computer
+      - name: The computer, with Defender's live scan on
         shell: powershell
         run: |
           [Environment]::OSVersion.VersionString; $env:PROCESSOR_ARCHITECTURE; $PSVersionTable.PSVersion.ToString()
-          # Hosted runners switch Defender's live scan off and exempt their drives.
           try {
             Set-MpPreference -DisableRealtimeMonitoring $false
             (Get-MpPreference).ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
             Start-Sleep 5
           } catch { Write-Host "Defender: $_" }
           Get-MpComputerStatus | Select-Object AMRunningMode, RealTimeProtectionEnabled, AntivirusSignatureVersion | Format-List
-          Get-Command kryptcode, cosign -ErrorAction SilentlyContinue
+          if ((irm "$env:SITE/install.ps1") -ne [IO.File]::ReadAllText("$PWD\site\public\install.ps1")) { Write-Host 'the live script differs from the commit' }
       - name: Install from Windows PowerShell 5.1
         if: matrix.from == 'powershell'
         shell: powershell
-        run: irm "$env:RAW/install.ps1" | iex
+        run: irm "$env:SITE/install.ps1" | iex
       - name: Install from PowerShell 7
         if: matrix.from == 'pwsh'
         shell: pwsh
-        run: irm "$env:RAW/install.ps1" | iex
+        run: irm "$env:SITE/install.ps1" | iex
       - name: Install from the Command Prompt
         if: matrix.from == 'cmd'
         shell: cmd
-        run: powershell -c "irm %RAW%/install.ps1 | iex"
-      - name: Use it from a fresh PATH
+        run: powershell -c "irm %SITE%/install.ps1 | iex"
+      - name: Use, update from the last version, uninstall
         shell: powershell
-        run: |
-          # What a new terminal gets: the machine PATH and the user PATH from the registry.
-          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-          (Get-Command kryptcode).Source
-          if ((kryptcode version) -ne 'kryptcode 0.4.1') { throw 'wrong version' }
-          kryptcode init; if ($LASTEXITCODE) { throw 'init failed' }
-          $env:GITHUB_TOKEN = 'made-up-value'
-          kryptcode check; if ($LASTEXITCODE) { throw 'check failed' }
-          $run = Start-Process kryptcode run -PassThru -WindowStyle Hidden
-          Start-Sleep 3
-          if ($run.HasExited) { throw 'kryptcode run stopped' }
-          Write-Host '--- install again while it runs'
-          irm "$env:RAW/install.ps1" | iex
-          if ($run.HasExited) { throw 'the update stopped the running copy' }
-          Get-ChildItem "$env:LOCALAPPDATA\Programs\kryptcode" | Select-Object Name, Length
-          Stop-Process $run.Id; Start-Sleep 1
-          irm "$env:RAW/install.ps1" | iex
-          $left = @(Get-ChildItem "$env:LOCALAPPDATA\Programs\kryptcode" | Where-Object Name -ne 'kryptcode.exe')
-          if ($left) { throw "left behind: $left" }
-          $user = [Environment]::GetEnvironmentVariable('Path', 'User').Split(';') -like '*Programs\kryptcode'
-          if (@($user).Count -ne 1) { throw "PATH lists it $(@($user).Count) times" }
-      - name: Uninstall as the docs say
-        shell: powershell
-        run: |
-          Remove-Item -Recurse -Force "$env:USERPROFILE\.kryptcode"
-          Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\kryptcode"
+        run: .\test\windows-lab\install-steps.ps1 -Shell ${{ matrix.from == 'pwsh' && 'pwsh' || 'powershell' }}
+
+  account:
+    if: inputs.what == 'release'
+    name: ordinary account "Zoë Müller" (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install and use it there
+        shell: pwsh
+        run: .\test\windows-lab\account.ps1
 
   scoop:
+    if: inputs.what == 'release'
     name: Scoop (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -118,61 +146,220 @@ jobs:
         shell: powershell
         run: |
           $env:Path = "$env:USERPROFILE\scoop\shims;$env:Path"
-          scoop install "$env:RAW/scoop/kryptcode.json"
-          if ((kryptcode version) -ne 'kryptcode 0.4.1') { throw 'wrong version' }
+          scoop install "$env:SITE/scoop/kryptcode.json"
+          if ((kryptcode version) -ne "kryptcode $env:NEW") { throw 'wrong version' }
           (Get-Command kryptcode).Source
+          kryptcode init; if ($LASTEXITCODE) { throw 'init failed' }
+          $env:GITHUB_TOKEN = 'made-up-value'; kryptcode check; if ($LASTEXITCODE) { throw 'check failed' }
           scoop list
           scoop uninstall kryptcode
-          Write-Host '--- 0.4.0, then the manifest changes to 0.4.1'
+          Write-Host "--- $env:OLD, then the manifest changes to $env:NEW"
           $web = Join-Path $env:RUNNER_TEMP web; mkdir $web | Out-Null
-          $new = irm "$env:RAW/scoop/kryptcode.json"
+          $new = irm "$env:SITE/scoop/kryptcode.json"
           $sums = @{}
-          (irm https://github.com/Saivineeth147/kryptcode/releases/download/v0.4.0/checksums.txt) -split "`n" | Where-Object { $_ } |
+          (irm "https://github.com/Saivineeth147/kryptcode/releases/download/v$env:OLD/checksums.txt") -split "`n" | Where-Object { $_ } |
             ForEach-Object { $h, $n = $_.Trim() -split '\s+'; $sums[$n] = $h }
-          $text = ($new | ConvertTo-Json -Depth 9).Replace('0.4.1', '0.4.0')
+          $text = ($new | ConvertTo-Json -Depth 9).Replace($env:NEW, $env:OLD)
           foreach ($cpu in '64bit', 'arm64') {
-            $file = $new.architecture.$cpu.url.Split('/')[-1].Replace('0.4.1', '0.4.0')
+            $file = $new.architecture.$cpu.url.Split('/')[-1].Replace($env:NEW, $env:OLD)
             $text = $text.Replace($new.architecture.$cpu.hash, $sums[$file])
           }
           [IO.File]::WriteAllText("$web\kryptcode.json", $text)
           $srv = Start-Process python '-m http.server 8123 --bind 127.0.0.1' -WorkingDirectory $web -PassThru -WindowStyle Hidden
           Start-Sleep 3
           scoop install http://127.0.0.1:8123/kryptcode.json
-          if ((kryptcode version) -ne 'kryptcode 0.4.0') { throw 'wrong old version' }
+          if ((kryptcode version) -ne "kryptcode $env:OLD") { throw 'wrong old version' }
           [IO.File]::WriteAllText("$web\kryptcode.json", ($new | ConvertTo-Json -Depth 9))
           scoop update kryptcode
-          if ((kryptcode version) -ne 'kryptcode 0.4.1') { throw 'scoop update did not update' }
+          if ((kryptcode version) -ne "kryptcode $env:NEW") { throw 'scoop update did not update' }
+          kryptcode check; if ($LASTEXITCODE) { throw 'the setup did not survive the update' }
           scoop uninstall kryptcode
           Stop-Process $srv.Id
           if (Get-Command kryptcode -ErrorAction SilentlyContinue) { throw 'still installed' }
 
-  macos:
-    name: live one-liner, release 0.4.1 (${{ matrix.os }})
+  tests:
+    if: inputs.what == 'tests'
+    name: Go tests (${{ matrix.os }}, ${{ matrix.how }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15-intel]
+        os: [windows-latest, windows-2022, windows-11-arm]
+        how: [race, odd-folder]
+        exclude:
+          - {os: windows-11-arm, how: race}
+          - {os: windows-2022, how: odd-folder}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
-      - name: Install, run, update, uninstall
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: v0.5.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: stable
+      - name: All tests
+        shell: pwsh
         run: |
-          sw_vers; uname -m; echo "$SHELL"; command -v cosign || true
-          curl -fsSL "$RAW/install.sh" | sh
-          PATH="$HOME/.local/bin:$PATH"; command -v kryptcode; file "$(command -v kryptcode)"
-          [ "$(kryptcode version)" = "kryptcode 0.4.1" ]
-          kryptcode init; GITHUB_TOKEN=made-up-value kryptcode check
-          GITHUB_TOKEN=made-up-value kryptcode run >run.log 2>&1 & pid=$!
-          sleep 3; kill -0 $pid
-          curl -fsSL "$RAW/install.sh" | sh
-          kill -0 $pid; kill $pid
-          curl -fsSL "$RAW/install.sh" | sh -s -- --version v0.4.0 --dir ~/bin
-          [ "$(~/bin/kryptcode version)" = "kryptcode 0.4.0" ]
-          rm "$(command -v kryptcode)"
-      - name: Install from an Intel shell on Apple silicon
-        if: matrix.os == 'macos-latest'
+          if ('${{ matrix.how }}' -eq 'odd-folder') {
+            $t = 'C:\t\Zoë Müller 日本'; mkdir $t | Out-Null; $env:TEMP = $env:TMP = $t; $race = @()
+          } else { $race = @('-race') }
+          go version; go vet ./...
+          go test @race -count=1 -timeout 30m -v ./... > out.txt 2>&1; $rc = $LASTEXITCODE
+          Select-String -Path out.txt -Pattern '^(ok|FAIL|---? FAIL|panic)' | ForEach-Object Line
+          "passed: $(@(Select-String out.txt -Pattern '^\s*--- PASS').Count)  failed: $(@(Select-String out.txt -Pattern '^\s*--- FAIL').Count)"
+          'skipped:'; Select-String -Path out.txt -Pattern '^\s*--- SKIP' -Context 0, 1 | ForEach-Object { "$($_.Line) $($_.Context.PostContext)" }
+          if ($rc) { Select-String -Path out.txt -Pattern '--- FAIL' -Context 25, 5 | Out-Host; exit 1 }
+
+  use:
+    if: inputs.what == 'use'
+    name: use (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Checks with the published program
+        shell: pwsh
         run: |
-          curl -fsSL "$RAW/install.sh" -o install.sh
-          if arch -x86_64 /usr/bin/true 2>/dev/null; then
-            arch -x86_64 /bin/sh install.sh --dir "$RUNNER_TEMP/rosetta" && file "$RUNNER_TEMP/rosetta/kryptcode" | grep arm64
-          else echo "no Rosetta here"; fi
+          $a = if ('${{ matrix.os }}' -like '*arm*') { 'arm64' } else { 'amd64' }
+          irm "https://github.com/Saivineeth147/kryptcode/releases/download/v$env:NEW/kryptcode_$($env:NEW)_windows_$a.zip" -OutFile k.zip
+          Expand-Archive k.zip k
+          $env:PYTHONUTF8 = 1
+          python -m pip install -q pywinpty==3.1.2
+          python test/windows-lab/use.py k/kryptcode.exe
+
+  sdk:
+    if: inputs.what == 'sdk'
+    name: client libraries (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: stable
+      - name: The published packages
+        if: always()
+        shell: pwsh
+        run: |
+          python -m venv pub; .\pub\Scripts\python -m pip install -q "kryptcode @ git+https://github.com/Saivineeth147/kryptcode@v$env:NEW#subdirectory=sdk/python"
+          .\pub\Scripts\python -c "import kryptcode, importlib.metadata as m; print('python', m.version('kryptcode'))"; if ($LASTEXITCODE) { exit 1 }
+          mkdir pubts | Out-Null; cd pubts; npm init -y | Out-Null
+          npm install --no-audit --no-fund "https://github.com/Saivineeth147/kryptcode/releases/download/v$env:NEW/kryptcode-$env:NEW.tgz"; if ($LASTEXITCODE) { exit 1 }
+          node --input-type=module -e "const m = await import('kryptcode'); console.log('typescript', Object.keys(m).length, 'exports')"; if ($LASTEXITCODE) { exit 1 }
+      - name: Python tests
+        if: always()
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = 1
+          python -m pip install -q -e "sdk/python[test,openai,anthropic,openai-agents,langchain,pydantic-ai,mcp]"
+          python -m pytest sdk/python/tests -q -rs; if ($LASTEXITCODE) { exit 1 }
+      - name: TypeScript tests
+        if: always()
+        shell: pwsh
+        run: cd sdk/typescript; npm ci --ignore-scripts --no-audit --no-fund; npm test
+
+  plugins:
+    if: inputs.what == 'plugins'
+    name: plugins ${{ inputs.args }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CLAUDE_CODE_VERSION: "2.1.354"
+      CODEX_VERSION: "0.179.0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Platform setup
+        run: |
+          python -m pip install pywinpty==3.1.2
+          py=$(dirname "$(command -v python)"); [ -e "$py/python3.exe" ] || cp "$py/python.exe" "$py/python3.exe"
+          command -v jq || choco install jq -y --no-progress
+          mkdir -p "$RUNNER_TEMP/curlhome"; printf 'ssl-revoke-best-effort\n' > "$RUNNER_TEMP/curlhome/.curlrc"
+          echo "CURL_HOME=$(cygpath -m "$RUNNER_TEMP")/curlhome" >> "$GITHUB_ENV"
+          echo "RUN=$(cygpath -m "$RUNNER_TEMP")/lab run" >> "$GITHUB_ENV"
+      - name: Install the agents and the lab's servers
+        run: |
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" "@openai/codex@$CODEX_VERSION" "@xai-official/grok@1.0.116" @github/copilot@1.0.129
+          mkdir -p "$RUN/nm" && cd "$RUN/nm"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund @modelcontextprotocol/sdk@1.32.3 @modelcontextprotocol/server-everything@1.0.0 express@5 oidc-provider@9.16.2
+      - name: Start the lab
+        run: |
+          mkdir -p "$RUN/bin"; curl -fsSL -o k.zip "https://github.com/Saivineeth147/kryptcode/releases/download/v$NEW/kryptcode_${NEW}_windows_amd64.zip"
+          unzip -o -q k.zip kryptcode.exe -d "$RUN/bin"   # the published program, not a build of the checkout
+          bash test/agents/start-lab.sh
+          bash test/agents/kc-setup.sh
+      - name: Check the plugins
+        run: bash test/agents/run-plugins.sh ${{ inputs.args }}
+      - name: Results
+        if: always()
+        run: |
+          { echo "### ${{ matrix.os }}"; echo '```'; cat "$RUN/plugin-results.txt"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          ! grep -q ^FAIL "$RUN/plugin-results.txt"
+
+  bundle:
+    if: inputs.what == 'bundle'
+    name: bundle (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: stable
+      - name: Run it
+        shell: bash
+        run: python test/windows-lab/bundle.py "$GITHUB_EVENT_PATH"

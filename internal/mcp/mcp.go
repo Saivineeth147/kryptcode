@@ -48,7 +48,7 @@ func (s *Server) Decide(agent, tool string) policy.Decision {
 		}
 		for _, g := range r.Tools {
 			if Glob(g, tool) {
-				return policy.Decision{Action: r.Action, Rule: r.Name}
+				return policy.Decision{Action: r.Action, Rule: r.Name, Index: i + 1}
 			}
 		}
 	}

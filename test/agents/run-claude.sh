@@ -9,7 +9,7 @@ EXTRA=(); while IFS= read -r l; do [ -n "$l" ] && [ "${l#\#}" = "$l" ] && EXTRA+
 SH=(); [ "$LAB_OS" = windows ] || SH=(SHELL="$(command -v bash)")
 clean_env ${EXTRA[@]+"${EXTRA[@]}"} ${SH[@]+"${SH[@]}"} PATH="$LAB_PATH" HOME="$RUN/home-claude" IS_SANDBOX=1 TERM=dumb \
   ANTHROPIC_BASE_URL=https://model.lab.test DISABLE_TELEMETRY=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1 \
-  "$KC" exec --agent claude-code --config "$RUN/kc/kryptcode.yaml" -- \
+  "$KC" exec --agent claude-code ${LAB_LOCK:+--lock} --config "$RUN/kc/kryptcode.yaml" -- \
   timeout 300 claude -p "SCENARIO=$SC" --model claude-lab --mcp-config "${MCPCFG:-$RUN/cc-mcp.json}" --strict-mcp-config \
   --dangerously-skip-permissions --output-format stream-json --verbose "$@" </dev/null >"$OUT" 2>"$OUT.stderr"
 echo "claude exit $?"

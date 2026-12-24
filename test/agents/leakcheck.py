@@ -7,8 +7,9 @@ $RUN/idp-tokens.txt, every access/refresh token in $RUN/kc/home/grants/*.json
 and in $RUN/sdkas-tokens.txt. Forms searched: raw, hex (lower, upper), base64
 and base64url at all three alignments, URL-escaped (upper and lower hex),
 every byte %xx-escaped, JSON with \/ and with punctuation as \u00xx/\u00XX; run 3 added HTML entities
-(Go and Python styles), Python quote() and JS encodeURI/encodeURIComponent (upper and lower hex). Prints each hit with the
-file, the form and the secret's name (never the value). Exit 1 on any hit.
+(Go and Python styles), Python quote() and JS encodeURI/encodeURIComponent (upper and lower hex). Parts of a form
+count too, from about 15 characters of the secret on (see parts). Prints each hit with the file, the form and the
+secret's name (never the value). Exit 1 on any hit.
 """
 import base64, glob, json, os, re, sys, urllib.parse
 
@@ -39,7 +40,7 @@ def secrets():
             if isinstance(o, dict):
                 for k, v in o.items():
                     walk(v, path + "." + k)
-            elif isinstance(o, str) and any(w in path.lower() for w in ("token", "secret")) and len(o) >= 16:
+            elif isinstance(o, str) and not path.endswith(("_at", "_endpoint")) and any(w in path.lower() for w in ("token", "secret")) and len(o) >= 16:
                 out["grant:%s%s" % (os.path.basename(g), path)] = o
         walk(d, "")
     return out
@@ -73,6 +74,22 @@ def forms(v):
     f["base64"] = b64
     return f
 
+STEP = 4
+
+def parts(sec):
+    """Pieces of every form, by length: {length: {piece: {(secret, form)}}}. A piece is 12 characters of
+    the secret (fewer where every punctuation mark takes six), or 16 of its base64. main looks at every
+    STEP-th place of a file, so it finds any run STEP - 1 longer than a piece. Pieces that two secrets
+    share, such as the header of a JWT, are left out."""
+    out = {}
+    for name, v in sec.items():
+        for form, ps in forms(v).items():
+            size = {"hex": 24, "json-u00xx": 24, "pct-all": 36, "base64": 16}.get(form, 12)
+            for p in ps:
+                for i in range(len(p) - size + 1):
+                    out.setdefault(size, {}).setdefault(p[i:i + size], set()).add((name, form))
+    return {size: {p: who for p, who in d.items() if len({n for n, _ in who}) == 1} for size, d in out.items()}
+
 def files(args):
     for a in args:
         if os.path.isdir(a):
@@ -101,6 +118,7 @@ def main():
         return
     sec = secrets()
     pats = [(name, form, p) for name, v in sec.items() for form, ps in forms(v).items() for p in ps]
+    pieces = parts(sec)
     hits = 0
     n = 0
     for path in files(sys.argv[1:]):
@@ -109,10 +127,19 @@ def main():
         except Exception:
             continue
         n += 1
+        whole = set()
         for name, form, p in pats:
             if p in data:
                 hits += 1
+                whole.add(name)
                 print("LEAK %s: %s (%s)" % (path, name, form))
+        part = set()
+        for size, known in pieces.items():
+            for p in {data[i:i + size] for i in range(0, len(data) - size + 1, STEP)} & known.keys():
+                part |= {(name, form) for name, form in known[p] if name not in whole}
+        for name, form in sorted(part):
+            hits += 1
+            print("LEAK %s: part of %s (%s)" % (path, name, form))
     print("leakcheck: %d files, %d secret values, %d hits" % (n, len(sec), hits))
     sys.exit(1 if hits else 0)
 
