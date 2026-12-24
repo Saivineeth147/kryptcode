@@ -23,13 +23,52 @@ If you installed it another way:
 | Scoop | `scoop update kryptcode` |
 | `go install` | `go install github.com/Saivineeth147/kryptcode/cmd/kryptcode@latest` |
 | Source | in the clone, `git pull`, then `make build` |
-| Docker | in the clone, `git pull`, then `docker build --build-arg VERSION="$(git describe --tags)" -t kryptcode:latest .`, then `docker compose up -d kryptcode` in `examples/docker` (`docker compose restart` would keep the old version) |
+| Docker | the steps under [Docker](#docker) |
 
 Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit log stay in `~/.kryptcode`. Read the [CHANGELOG](../CHANGELOG.md) first: changed defaults and config keys are listed there. `kryptcode check` tells you if the config needs a change.
 
+### Docker
+
+In the `examples/docker` folder of your clone:
+
+```sh
+docker pull ghcr.io/saivineeth147/kryptcode
+docker tag ghcr.io/saivineeth147/kryptcode kryptcode:latest
+docker compose up -d kryptcode
+docker compose exec kryptcode kryptcode version
+```
+
+This also works if you built the image yourself before. `docker compose restart` would keep the old version. Your `kryptcode.yaml` and `.env`, and the volume with the CA, sign-ins and audit log, stay as they are.
+
+**If your example is from before 0.5.1**, its network also lets the agent reach services on the Docker host. Check it:
+
+```sh
+grep inhibit_ipv4 compose.yaml
+```
+
+If this prints nothing, add the two `driver_opts` lines to the `agents` network at the end of `compose.yaml`:
+
+```yaml
+networks:
+  agents:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.inhibit_ipv4: "true"
+  internet: {}
+```
+
+Then close the agent and make the network again. Without `-v`, `down` keeps the volume:
+
+```sh
+docker compose down
+docker compose up -d kryptcode
+```
+
+If `down` says that the network is still in use, an agent is still open. Close it and run both lines again.
+
 ## Uninstall
 
-1. **Stop KryptCode** (Ctrl-C in the terminal running `kryptcode run`) and close agents started with `kryptcode exec`.
+1. **Stop KryptCode** (Ctrl-C in the terminal running `kryptcode run`) and close agents started with `kryptcode exec`. In Docker, close the agent and run `docker compose stop` in `examples/docker`.
 
 2. **Sign out of each OAuth connection**, so the provider revokes the refresh token:
 
@@ -38,6 +77,8 @@ Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit 
    ```
 
    If the connection has a `client_id_env` or `client_secret_env`, run this in the shell where that variable is set. The other secrets are not needed.
+
+   In Docker, the command is `docker compose run --rm kryptcode logout github`.
 
    If a provider has no revocation endpoint, `logout` says so. Remove the app's access in that provider's account settings.
 
@@ -69,6 +110,8 @@ Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit 
    Remove-Item -Recurse -Force "$env:USERPROFILE\.kryptcode"
    ```
 
+   In Docker, the folder is in a volume, which the next step deletes.
+
    If you set `home`, `audit_log` or `KRYPTCODE_CONFIG` to other places, delete those too. Keep the audit log first if you need the record.
 
 7. **Delete the program:**
@@ -80,7 +123,7 @@ Then restart `kryptcode run`. Your config, CA, agent tokens, sign-ins and audit 
    | Scoop | `scoop uninstall kryptcode` |
    | `go install` | `rm "$(go env GOPATH)/bin/kryptcode"` |
    | Source | delete the clone, and the copy you put on your `PATH` |
-   | Docker | `docker compose down -v` in `examples/docker` (this deletes its volume too), then `docker image rm kryptcode:latest`, and delete `.env` and `kryptcode-ca.pem` |
+   | Docker | `docker compose down -v` in `examples/docker` (this deletes its volume too), then `docker image rm kryptcode:latest`, and `docker image rm ghcr.io/saivineeth147/kryptcode` if you downloaded the image. Delete `.env` and `kryptcode-ca.pem`, or the whole clone |
 
    On Windows, also remove the folder from your `PATH`: open Settings, search for "Edit environment variables for your account", open `Path` and delete the line that ends in `Programs\kryptcode`. On macOS and Linux, delete the line you added to your shell profile, if you added one only for KryptCode.
 

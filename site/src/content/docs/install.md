@@ -135,17 +135,9 @@ docker pull ghcr.io/saivineeth147/kryptcode
 
 The image runs on 64-bit Intel, AMD and Arm, as a non-root user. It was tested on Linux with Docker Engine, not with Docker Desktop or Podman.
 
-On its own, the container does not protect anything. What protects you is that the agent has no way to the internet except through KryptCode. The repo has an example that does this with two containers, one for KryptCode and one for the agent. Get it, and give the image the name it uses:
+On its own, the container does not protect anything. What protects you is that the agent has no way to the internet except through KryptCode. The repo has an example that does this with two containers, one for KryptCode and one for the agent: follow the steps under [Containers](/docs/hardening#containers). In its folder, `examples/docker`, `kryptcode.yaml` holds your rules and `.env` your real keys. The CA key, OAuth sign-ins and audit log are in a Docker volume that the agent's container does not get.
 
-```sh
-docker tag ghcr.io/saivineeth147/kryptcode kryptcode:latest
-git clone --branch v0.5.1 https://github.com/Saivineeth147/kryptcode.git
-cd kryptcode
-```
-
-Then follow the steps under [Containers](/docs/hardening#containers), without the `docker build` line, because you already have the image. In `examples/docker`, `kryptcode.yaml` holds your rules and `.env` your real keys. The CA key, OAuth sign-ins and audit log are in a Docker volume that the agent's container does not get.
-
-To upgrade, run the `docker pull` and `docker tag` lines again, then `docker compose up -d kryptcode` in `examples/docker`.
+To upgrade or remove it, see [Upgrade and uninstall](/docs/uninstall#docker).
 
 ## About the local CA
 

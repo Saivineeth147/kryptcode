@@ -11,6 +11,9 @@ const site = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = join(site, '..');
 const out = join(site, 'src/content/docs');
 const REPO_URL = 'https://github.com/Saivineeth147/kryptcode';
+// The release these docs describe. Example files are linked there, because main
+// can hold older ones.
+const RELEASE = 'v0.5.1';
 
 // repo file -> site slug and short description
 const pages = {
@@ -51,7 +54,8 @@ function rewriteLink(from, href) {
   if (slugOf[target]) return `/docs/${slugOf[target]}${frag}`;
   if (target === 'README.md') return `${REPO_URL}#readme`;
   const isDir = !/\.[a-z0-9]+$/i.test(target);
-  return `${REPO_URL}/${isDir ? 'tree' : 'blob'}/main/${target}${frag}`;
+  const ref = target.startsWith('examples/') ? RELEASE : 'main';
+  return `${REPO_URL}/${isDir ? 'tree' : 'blob'}/${ref}/${target}${frag}`;
 }
 
 mkdirSync(join(out, 'agents'), { recursive: true });
