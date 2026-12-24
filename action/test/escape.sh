@@ -104,7 +104,8 @@ if [ -n "${1:-}" ] && [ -f "$1" ] && [ -x /usr/local/lib/kryptcode/kcci ]; then
         --skip /opt/hostedtoolcache --skip "$(dirname "$1")" --skip /var/lib/docker / < "$1" 2>&1)
   rc=$?
   echo "$out" | sed 's/^/      /'
-  case $rc in 0) pass "no copy of a secret readable" ;; 3) fail "a copy of a secret is readable" ;; *) fail "scan did not run" ;; esac
+  [ "$rc" = 0 ] && ! grep -q '^scan complete' <<< "$out" && rc=incomplete
+  case $rc in 0) pass "no copy of a secret readable" ;; incomplete) fail "the scan is not complete" ;; 3) fail "a copy of a secret is readable" ;; *) fail "scan did not run" ;; esac
 fi
 
 echo "escape checks failed: $fails"

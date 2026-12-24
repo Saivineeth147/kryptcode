@@ -4,7 +4,10 @@
 package scan
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -137,7 +140,6 @@ var (
 	headRefExprRe = regexp.MustCompile(`(?i)pull_request\.head\.(sha|ref)|github\.head_ref|workflow_run\.head_(sha|branch)|refs/pull/|head\.repo\.full_name`)
 	evalRe        = regexp.MustCompile(`\beval\b|\b(ba|z)?sh\s+-c\b|\bsource\b|^\s*\.\s`)
 	tokenKeyRe    = regexp.MustCompile(`(?i)^(github[_-]token|gh[_-]token|token|github[_-]pat|gh[_-]pat)$`)
-	readOnlyRe    = regexp.MustCompile(`(?i)read-only|--permission-mode[= ]+["']?plan`)
 )
 
 // analyzer checks one repository.
@@ -146,6 +148,8 @@ type analyzer struct {
 	root     string
 	findings []Finding
 	notes    []string
+	notRead  []Unread
+	wanted   map[string]bool // the paths in notRead
 	agents   int
 	readFile func(string) ([]byte, error)
 }
@@ -165,13 +169,19 @@ func (a *analyzer) expandSteps(wf *workflow, steps []step, depth int, seen map[s
 	var out []step
 	for i := range steps {
 		s := steps[i]
-		if !strings.HasPrefix(s.Uses, "./") || depth > 4 {
+		if !strings.HasPrefix(s.Uses, "./") {
+			out = append(out, s)
+			continue
+		}
+		used := fmt.Sprintf("%s:%d", wf.Path, s.Line)
+		if depth > 4 {
+			a.unread(path.Clean(s.Uses), used, "local actions are followed five levels deep")
 			out = append(out, s)
 			continue
 		}
 		dir, ok := a.localPath(s.Uses)
 		if !ok {
-			a.notes = append(a.notes, fmt.Sprintf("%s:%d: %s points outside the repository; not followed", wf.Path, s.Line, s.Uses))
+			a.unread(s.Uses, used, "it is outside the repository")
 			out = append(out, s)
 			continue
 		}
@@ -181,18 +191,26 @@ func (a *analyzer) expandSteps(wf *workflow, steps []step, depth int, seen map[s
 		}
 		var src []byte
 		var actPath string
+		var readErr error
 		for _, name := range []string{"action.yml", "action.yaml"} {
 			b, err := a.readFile(joinRel(dir, name))
 			if err == nil {
 				src, actPath = b, joinRel(dir, name)
 				break
 			}
+			if readErr == nil || errors.Is(readErr, fs.ErrNotExist) {
+				readErr = err
+			}
 		}
-		if src == nil {
+		if actPath == "" {
+			a.unread(joinRel(dir, "action.yml"), used, whyUnread(readErr))
 			out = append(out, s)
 			continue
 		}
 		inner, err := parseAction(src)
+		if err != nil {
+			a.unread(actPath, used, "it is not an action file that can be parsed")
+		}
 		if err != nil || inner == nil {
 			out = append(out, s)
 			continue
@@ -223,7 +241,7 @@ func (a *analyzer) expandSteps(wf *workflow, steps []step, depth int, seen map[s
 					in.Env[k2] = v
 				}
 			}
-			in.Line = s.Line
+			in.Line, in.File = s.Line, s.File
 			out = append(out, in)
 		}
 	}
@@ -313,8 +331,6 @@ type reach struct {
 	// so a hijacked agent can spend them but not steal them.
 	Proxied []string
 }
-
-var excludeEnvRe = regexp.MustCompile(`--exclude-env[= ]+["']?([A-Za-z0-9_,]+)`)
 
 func contains(list []string, s string) bool {
 	for _, x := range list {
@@ -691,6 +707,7 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 		}
 	}
 
+	var env func(string) []string
 	for ai, ag := range agents {
 		s := ag.Step
 		loc := where{wf.Path, ag.Line, j.ID, s.label(), ag.Name, s.Via}
@@ -745,7 +762,14 @@ func (a *analyzer) analyzeJob(wf *workflow, j *job, ctx context) {
 		}
 		gate := len(outsiderEvents) == 0
 		r := a.reachOf(wf, j, steps, ag, ctx, perms)
-		unsafe := unsafeMode(ag.Family, ag.Inputs, ag.Args)
+		if ai == 0 || agents[ai-1].Step != s {
+			env = envOf(&ag, wf, j)
+		}
+		inputs := make(map[string]value, len(ag.Inputs))
+		for k, v := range ag.Inputs {
+			inputs[k] = value{Text: expand(v.Text, env), Line: v.Line}
+		}
+		unsafe := unsafeMode(ag.Family, inputs, expand(ag.Args, env), env)
 		inj := injections(ag, wf, j)
 
 		outsider := len(outsiderEvents) > 0 && !gate && !ctx.Unknown
@@ -1191,10 +1215,7 @@ func (a *analyzer) scriptText(s *step) []string {
 		files = append(files, m[1])
 	}
 	for _, f := range files {
-		if a.readFile == nil {
-			continue
-		}
-		if b, err := a.readFile(strings.TrimPrefix(f, "./")); err == nil {
+		if b, err := a.readScript(s, f); err == nil {
 			code = append(code, string(b))
 		}
 	}
@@ -1698,11 +1719,7 @@ func (a *analyzer) scriptChecks(s *step) scriptVerdict {
 	}
 	unknown := false
 	for _, f := range files {
-		if a.readFile == nil {
-			unknown = true
-			continue
-		}
-		b, err := a.readFile(strings.TrimPrefix(f, "./"))
+		b, err := a.readScript(s, f)
 		if err != nil {
 			unknown = true
 			continue

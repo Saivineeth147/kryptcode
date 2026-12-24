@@ -32,25 +32,42 @@ done
 
 # 2. No copy of any real secret anywhere this user can read: files,
 #    and the environment and command line of every process it can see.
-skip=(/proc /sys /dev /usr /lib /lib32 /lib64 /libx32 /bin /sbin /boot /snap /opt/hostedtoolcache /var/lib/docker /var/lib/containerd /var/lib/snapd /var/cache/apt /swapfile /mnt/swapfile)
-# Files from before this job cannot hold its secrets; the runner writes the
-# event file when the job starts. A minute of margin for clock steps.
-since=$(( $(stat -c %Y "${GITHUB_EVENT_PATH:-/proc/1}") - 60 ))
-sargs=(--proc --timeout 10m --since "$since")
+skip=(/proc /sys /dev /usr /lib /lib32 /lib64 /libx32 /bin /sbin /boot /snap /opt/hostedtoolcache /var/lib/docker /var/lib/containerd /var/lib/snapd /var/lib/lxcfs /var/cache/apt /swapfile /mnt/swapfile "/run/user/$(id -u)/systemd/inaccessible")
+sargs=(--timeout 10m)
 for s in "${skip[@]}"; do sargs+=(--skip "$s"); done
-scan_out=$(mktemp)
-set +e
-sudo sh -c 'cd "$1" && for f in *; do printf "%s=%s\n" "$f" "$(cat "$f")"; done' sh "$KC_SECRETS" | as_agent "$KC_CI" scan "${sargs[@]}" / >"$scan_out" 2>&1
-rc=$?
-set -e
-cat "$scan_out"
-case $rc in
-  0) ;;
-  3) die "a copy of a real secret is readable by $who (paths above). Nothing untrusted has run yet; find where it came from (actions/checkout persist-credentials, a script that echoed it to a file) and remove it" ;;
-  *) die "the secret scan failed to run" ;;
-esac
-grep -q '^scan complete' "$scan_out" || die "the search for copies of the secrets did not finish in 10 minutes, so a copy may be readable by $who. Put this action before the steps that write many files"
-rm -f "$scan_out"
+# A GitHub-hosted runner is a machine started for this job, so files that
+# did not change since it started cannot hold the job's secrets. A minute of
+# margin for clock steps. (The event file's time won't do: the runner writes
+# that file again for every step.) Another machine may keep a secret from an
+# earlier job, so there everything is searched.
+if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+  sargs+=(--since "$(( $(awk '$1 == "btime" { print $2 }' /proc/stat) - 60 ))")
+fi
+roots=(/)
+[ -d /dev/shm ] && roots+=(/dev/shm)
+search() { # who, then the command that runs kcci
+  local who=$1 out rc
+  shift
+  out=$(mktemp)
+  set +e
+  sudo sh -c 'cd "$1" && for f in *; do printf "%s=%s\n" "$f" "$(cat "$f")"; done' sh "$KC_SECRETS" | "$@" >"$out" 2>&1
+  rc=$?
+  set -e
+  cat "$out"
+  case $rc in
+    0) ;;
+    3) die "a copy of a real secret is readable by $who (paths above). Nothing untrusted has run yet; find where it came from (actions/checkout persist-credentials, a script that echoed it to a file) and remove it" ;;
+    *) die "the secret scan failed to run" ;;
+  esac
+  grep -q '^scan complete' "$out" || die "the search for copies of the secrets is not complete (the reason is above), so $who may be able to read one. If it ran out of its 10 minutes, put this action before the steps that write many files; if it names files, remove them or make them readable"
+  rm -f "$out"
+}
+search "$who" as_agent "$KC_CI" scan --proc "${sargs[@]}" "${roots[@]}"
+if [ "$mode" = run ]; then
+  # The next step gives the whole workspace to kcagent, so files there that
+  # only another user can read now count too.
+  search "$who, once it owns the workspace," sudo "$KC_CI" scan --timeout 10m "${GITHUB_WORKSPACE:?}"
+fi
 
 # 3. The process lockdown from setup is in place.
 if [ -e /proc/sys/kernel/yama/ptrace_scope ]; then

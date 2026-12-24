@@ -8,10 +8,8 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -24,11 +22,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
 func main() {
@@ -500,182 +495,4 @@ func unsetAll(cf, key string) error {
 func isUnder(p, dir string) bool {
 	rel, err := filepath.Rel(dir, p)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
-}
-
-// ---- scan ----
-
-// Needles returns every form of every secret the scan looks for: the forms
-// the gateway scrubs from responses, plus git's Basic auth header value.
-func Needles(names, values []string) []secrets.Pair {
-	var pairs []secrets.Pair
-	for i, v := range values {
-		if i >= len(names) || len(v) < 8 {
-			continue
-		}
-		name := names[i]
-		forms := secrets.Variants([]byte(v))
-		for _, user := range []string{"x-access-token:", "git:", "token:"} {
-			forms = append(forms, []byte(base64.StdEncoding.EncodeToString([]byte(user+v))))
-		}
-		for _, f := range forms {
-			pairs = append(pairs, secrets.Pair{Name: name, From: f, To: nil})
-		}
-	}
-	return pairs
-}
-
-// cmdScan reads NAME=VALUE lines from stdin (the real secrets) and looks
-// for any form of them in files under the given roots and, with -proc, in
-// the environment and command line of every process this user can read.
-// It prints where it found something, never what.
-func cmdScan(args []string, stdin io.Reader, w io.Writer) (bool, error) {
-	fl := flag.NewFlagSet("scan", flag.ContinueOnError)
-	proc := fl.Bool("proc", false, "also scan /proc/*/environ and /proc/*/cmdline")
-	budget := fl.Duration("timeout", 3*time.Minute, "stop after this long (reported as incomplete)")
-	maxSize := fl.Int64("max-file-mb", 256, "skip larger files")
-	since := fl.Int64("since", 0, "read only files changed at or after this Unix time (files from before the job cannot hold its secrets)")
-	var skip multi
-	fl.Var(&skip, "skip", "directory to skip; repeatable")
-	if err := fl.Parse(args); err != nil {
-		return false, err
-	}
-	var names, values []string
-	sc := bufio.NewScanner(stdin)
-	sc.Buffer(make([]byte, 64*1024), 1<<20)
-	for sc.Scan() {
-		n, v, ok := strings.Cut(sc.Text(), "=")
-		if ok && v != "" {
-			names, values = append(names, n), append(values, v)
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return false, err
-	}
-	if len(values) == 0 {
-		return false, errors.New("no secrets on stdin")
-	}
-	rep := secrets.NewReplacer(Needles(names, values))
-	maxNeedle := 0
-	for _, p := range rep.Pairs() {
-		if len(p.From) > maxNeedle {
-			maxNeedle = len(p.From)
-		}
-	}
-	deadline := time.Now().Add(*budget)
-	skipSet := map[string]bool{"/proc": true, "/sys": true, "/dev": true}
-	for _, s := range skip {
-		skipSet[filepath.Clean(s)] = true
-	}
-	found := false
-	var files, denied, older, large int
-	report := func(where string, hits []string) {
-		found = true
-		sort.Strings(hits)
-		fmt.Fprintf(w, "FOUND %s (%s)\n", where, strings.Join(uniq(hits), ", "))
-	}
-	buf := make([]byte, 1<<20)
-	scanReader := func(where string, r io.Reader) {
-		var carry []byte
-		var hits []string
-		for {
-			n, err := r.Read(buf)
-			if n > 0 {
-				chunk := make([]byte, 0, len(carry)+n)
-				chunk = append(append(chunk, carry...), buf[:n]...)
-				hits = append(hits, rep.Contains(chunk)...)
-				keep := maxNeedle - 1
-				if keep > len(chunk) {
-					keep = len(chunk)
-				}
-				carry = append([]byte(nil), chunk[len(chunk)-keep:]...)
-			}
-			if err != nil {
-				break
-			}
-		}
-		if len(hits) > 0 {
-			report(where, hits)
-		}
-	}
-	incomplete := false
-	for _, root := range fl.Args() {
-		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if time.Now().After(deadline) {
-				incomplete = true
-				return filepath.SkipAll
-			}
-			if err != nil {
-				denied++
-				if d != nil && d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if d.IsDir() {
-				if skipSet[filepath.Clean(p)] {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !d.Type().IsRegular() {
-				return nil
-			}
-			info, err := d.Info()
-			if err != nil {
-				return nil
-			}
-			if *since > 0 && info.ModTime().Unix() < *since {
-				older++
-				return nil
-			}
-			if info.Size() > *maxSize<<20 {
-				large++
-				return nil
-			}
-			f, err := os.Open(p) //nolint:gosec // reading every file is the point
-			if err != nil {
-				denied++
-				return nil
-			}
-			files++
-			scanReader(p, f)
-			_ = f.Close()
-			return nil
-		})
-	}
-	procs := 0
-	if *proc {
-		ents, _ := os.ReadDir("/proc")
-		for _, e := range ents {
-			if _, err := strconv.Atoi(e.Name()); err != nil {
-				continue
-			}
-			for _, part := range []string{"environ", "cmdline"} {
-				b, err := os.ReadFile("/proc/" + e.Name() + "/" + part)
-				if err != nil {
-					continue
-				}
-				procs++
-				if hits := rep.Contains(b); len(hits) > 0 {
-					report("/proc/"+e.Name()+"/"+part, hits)
-				}
-			}
-		}
-	}
-	state := "complete"
-	if incomplete {
-		state = "INCOMPLETE (time budget)"
-	}
-	fmt.Fprintf(w, "scan %s: %d files read, %d older than the job, %d not readable, %d over %d MB not read, %d process files read, secrets found: %v\n", state, files, older, denied, large, *maxSize, procs, found)
-	return found, nil
-}
-
-func uniq(s []string) []string {
-	var out []string
-	for i, v := range s {
-		if i == 0 || v != s[i-1] {
-			out = append(out, v)
-		}
-	}
-	return out
 }

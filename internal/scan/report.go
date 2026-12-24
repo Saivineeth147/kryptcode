@@ -71,9 +71,15 @@ func WriteText(w io.Writer, r *Result, fs []Finding) error {
 		counts[f.Severity]++
 	}
 	fmt.Fprintf(&b, "Scanned %d workflow file%s, %d agent step%s.", len(r.Files), plural(len(r.Files)), r.Agents, plural(r.Agents))
+	unread := len(r.Errors)
+	for _, n := range r.Notes {
+		if strings.HasPrefix(n, NotCheckedPrefix) {
+			unread++
+		}
+	}
 	switch {
-	case len(fs) == 0 && len(r.Errors) > 0:
-		fmt.Fprintf(&b, " %d file%s could not be read, so this result is not complete.\n", len(r.Errors), plural(len(r.Errors)))
+	case len(fs) == 0 && unread > 0:
+		fmt.Fprintf(&b, " %d file%s could not be read, so this result is not complete.\n", unread, plural(unread))
 	case len(fs) == 0:
 		if r.Agents == 0 {
 			b.WriteString(" No AI agents found in these workflows.\n")
@@ -95,8 +101,8 @@ func WriteText(w io.Writer, r *Result, fs []Finding) error {
 		if len(unclear) > 0 {
 			fmt.Fprintf(&b, " %d need%s a human check.", len(unclear), map[bool]string{true: "s", false: ""}[len(unclear) == 1])
 		}
-		if len(r.Errors) > 0 {
-			fmt.Fprintf(&b, " %d file%s could not be read.", len(r.Errors), plural(len(r.Errors)))
+		if unread > 0 {
+			fmt.Fprintf(&b, " %d file%s could not be read.", unread, plural(unread))
 		}
 		b.WriteString("\n")
 	}

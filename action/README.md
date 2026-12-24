@@ -6,7 +6,7 @@ In August 2026 one issue from a stranger got Claude Code Action, Gemini CLI and 
 
 - The agent gets placeholders. KryptCode, running as a separate user, swaps in the real key only on the way to the model API, and the real token only on the way to this repository on GitHub.
 - The agent runs as its own unprivileged user whose only way to the network is KryptCode. It cannot read KryptCode's files or memory, become root, use Docker, or go around the proxy.
-- The token `actions/checkout` stores in `.git` is removed before the agent starts, and before it hands over, the action searches the files changed since the job started, and the running processes, for a copy of any secret that the agent could read. If it finds one, or cannot finish the search, the job fails. It does not search system folders such as `/usr` and `/opt/hostedtoolcache`, or files over 256 MB.
+- The token `actions/checkout` stores in `.git` is removed before the agent starts, and before it hands over, the action searches the files changed since the runner started, and the running processes, for a copy of any secret that the agent could read. If it finds one, or cannot finish the search, the job fails. It does not search system folders such as `/usr` and `/opt/hostedtoolcache`, or look inside compressed files. [What is searched](../docs/ci/DESIGN.md#what-the-search-covers).
 
 How it works and what it does not cover: [DESIGN.md](../docs/ci/DESIGN.md).
 

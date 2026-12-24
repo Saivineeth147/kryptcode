@@ -13,7 +13,7 @@ import (
 type agentAction struct {
 	Repo   string // owner/repo (lower case), matched before "@" or a sub path
 	Name   string
-	Family string // claude, codex, gemini or other
+	Family string // claude, codex, gemini, opencode or other
 	// Gated actions refuse to run unless the triggering user has write
 	// access, unless an input opens them up.
 	Gated bool
@@ -33,7 +33,7 @@ var agentActions = []agentAction{
 	{"qodo-ai/pr-agent", "PR-Agent", "other", false, false},
 	{"codium-ai/pr-agent", "PR-Agent", "other", false, false},
 	{"coderabbitai/ai-pr-reviewer", "CodeRabbit AI PR reviewer", "other", false, false},
-	{"sst/opencode", "OpenCode", "other", false, true},
+	{"sst/opencode", "OpenCode", "opencode", false, true},
 	{"warpdotdev/oz-agent-action", "Warp agent", "other", false, true},
 }
 
@@ -92,9 +92,9 @@ var agentCLIs = []agentCLI{
 	{Bin: "claude", Packages: []string{"@anthropic-ai/claude-code"}, Name: "Claude Code", Family: "claude", Skip: append([]string{"setup-token", "migrate-installer", "plugin"}, commonSkip...)},
 	{Bin: "codex", Packages: []string{"@openai/codex"}, Name: "Codex", Family: "codex", Skip: append([]string{"apply", "sandbox", "debug"}, commonSkip...)},
 	{Bin: "gemini", Packages: []string{"@google/gemini-cli"}, Name: "Gemini CLI", Family: "gemini", Skip: append([]string{"extensions"}, commonSkip...)},
-	{Bin: "opencode", Packages: []string{"opencode-ai"}, Name: "OpenCode", Family: "other", Need: []string{"run"}},
+	{Bin: "opencode", Packages: []string{"opencode-ai"}, Name: "OpenCode", Family: "opencode", Need: []string{"run"}},
 	{Bin: "copilot", Packages: []string{"@github/copilot"}, Name: "Copilot CLI", Family: "copilot", Skip: commonSkip},
-	{Bin: "cursor-agent", Name: "Cursor agent", Family: "other", Skip: commonSkip},
+	{Bin: "cursor-agent", Name: "Cursor agent", Family: "cursor", Skip: commonSkip},
 	{Bin: "aider", Packages: []string{"aider-chat"}, Name: "Aider", Family: "aider", Skip: commonSkip},
 	{Bin: "goose", Name: "Goose", Family: "other", Need: []string{"run"}},
 	{Bin: "amp", Packages: []string{"@sourcegraph/amp"}, Name: "Amp", Family: "other", Skip: commonSkip},
@@ -121,41 +121,19 @@ type cliCall struct {
 	OtherUser bool
 }
 
-var heredocRe = regexp.MustCompile(`<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
-
 // findCLICalls finds agent commands in a shell script. It skips comments
 // and here-document bodies, and only looks at words in command position.
 func findCLICalls(script string) []cliCall {
 	var out []cliCall
-	lines := strings.Split(script, "\n")
-	var heredocEnd string
-	var joined strings.Builder
-	start := -1
-	for i, raw := range lines {
-		if heredocEnd != "" {
-			if strings.TrimSpace(raw) == heredocEnd {
-				heredocEnd = ""
-			}
+	lines := blankHeredocs(strings.Split(script, "\n"))
+	tries := maxOpen
+	for i := 0; i < len(lines); i++ {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "#") {
 			continue
 		}
-		if start < 0 {
-			start = i
-		}
-		trimmed := strings.TrimRight(raw, " \t\r")
-		if strings.HasSuffix(trimmed, "\\") {
-			joined.WriteString(strings.TrimSuffix(trimmed, "\\"))
-			joined.WriteString(" ")
-			continue
-		}
-		joined.WriteString(trimmed)
-		logical := joined.String()
-		joined.Reset()
-		lineNo := start
-		start = -1
-		if m := heredocRe.FindStringSubmatch(logical); m != nil {
-			heredocEnd = m[1]
-		}
-		out = append(out, callsInLine(logical, lineNo)...)
+		cmd, last := joinCommand(lines, i, &tries)
+		out = append(out, callsInLine(cmd, i)...)
+		i = last
 	}
 	return out
 }
@@ -183,6 +161,14 @@ func shellSegments(line string) []string {
 	}
 	for i := 0; i < len(line); i++ {
 		c := line[i]
+		if quote != '\'' {
+			// An expression or a variable's braces don't end a command.
+			if n := bracedLen(line[i:]); n > 0 {
+				cur.WriteString(line[i : i+n])
+				i += n - 1
+				continue
+			}
+		}
 		if quote == '"' && (c == '`' || c == '$' && i+1 < len(line) && line[i+1] == '(') {
 			// Command substitution runs even inside double quotes.
 			start := i + 1
@@ -224,7 +210,12 @@ func shellSegments(line string) []string {
 		case '#':
 			if cur.Len() == 0 || strings.HasSuffix(cur.String(), " ") || strings.HasSuffix(cur.String(), "\t") {
 				flush("#")
-				return out
+				nl := strings.IndexByte(line[i:], '\n')
+				if nl < 0 {
+					return out
+				}
+				i += nl
+				continue
 			}
 			cur.WriteByte(c)
 		case '$':
@@ -243,7 +234,14 @@ func shellSegments(line string) []string {
 			if opened > 0 {
 				opened--
 			}
-		case ';', '|', '&', '{', '}', '`':
+		case '&':
+			// 2>&1 and &> send output somewhere; they end nothing.
+			if i > 0 && (line[i-1] == '>' || line[i-1] == '<') || i+1 < len(line) && line[i+1] == '>' {
+				cur.WriteByte(c)
+				continue
+			}
+			flush("&")
+		case ';', '|', '{', '}', '`', '\n':
 			flush(string(c))
 		default:
 			cur.WriteByte(c)
@@ -304,29 +302,26 @@ func callsInLine(line string, lineNo int) []cliCall {
 	return out
 }
 
+var dashCRe = regexp.MustCompile(`^-[A-Za-z]*c$`)
+
 // shellDashC returns the script of "bash -c '...'" and the like.
 func shellDashC(seg string) (string, bool) {
-	f := strings.Fields(seg)
+	_, f := splitWords(seg)
 	i := skipWrappers(f, 0)
-	if i+1 >= len(f) {
+	if i >= len(f) {
 		return "", false
 	}
-	switch path.Base(strings.Trim(f[i], `"'`)) {
+	switch path.Base(f[i]) {
 	case "sh", "bash", "zsh", "dash":
 	default:
 		return "", false
 	}
-	if f[i+1] != "-c" && f[i+1] != "-lc" && f[i+1] != "-ec" {
-		return "", false
-	}
-	idx := strings.Index(seg, " "+f[i+1]+" ")
-	if idx < 0 {
-		return "", false
-	}
-	arg := strings.TrimSpace(seg[idx+len(f[i+1])+2:])
-	if len(arg) >= 2 && (arg[0] == '\'' || arg[0] == '"') {
-		if end := strings.LastIndexByte(arg, arg[0]); end > 0 {
-			return arg[1:end], true
+	for i++; i+1 < len(f) && strings.HasPrefix(f[i], "-"); i++ {
+		if dashCRe.MatchString(f[i]) {
+			return f[i+1], true
+		}
+		if strings.HasSuffix(f[i], "o") { // -o pipefail
+			i++
 		}
 	}
 	return "", false
@@ -337,9 +332,9 @@ var assignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 func callInSegment(seg string) (cliCall, bool) {
 	c, ok := callInSegment0(seg)
 	if ok {
-		f := strings.Fields(seg)
+		_, f := splitWords(seg)
 		for k := 0; k < len(f); k++ {
-			w := strings.Trim(f[k], `"'`)
+			w := f[k]
 			if w == "env" && k+1 < len(f) && (f[k+1] == "-i" || f[k+1] == "--ignore-environment" || f[k+1] == "-") {
 				c.CleanEnv = true
 			}
@@ -388,7 +383,7 @@ var optWithArg = map[string]map[string]bool{
 // lookupAt reports whether the command at f[i] only looks another one
 // up: "command -v", "type", "which", "hash".
 func lookupAt(f []string, i int) bool {
-	w := strings.Trim(f[i], `"'`)
+	w := f[i]
 	switch w {
 	case "type", "which", "hash", "whereis":
 		return true
@@ -403,7 +398,7 @@ func lookupAt(f []string, i int) bool {
 // returning the index of the word that is the real command.
 func skipWrappers(f []string, i int) int {
 	for i < len(f) {
-		w := strings.Trim(f[i], `"'`)
+		w := f[i]
 		switch {
 		case assignRe.MatchString(w):
 			i++
@@ -437,12 +432,12 @@ func skipWrappers(f []string, i int) int {
 }
 
 func callInSegment0(seg string) (cliCall, bool) {
-	f := strings.Fields(seg)
+	raw, f := splitWords(seg)
 	i := skipWrappers(f, 0)
 	if i >= len(f) {
 		return cliCall{}, false
 	}
-	w := strings.Trim(f[i], `"'`)
+	w := f[i]
 	switch {
 	case lookupAt(f, i):
 		return cliCall{}, false // looks a command up, doesn't run it
@@ -454,7 +449,7 @@ func callInSegment0(seg string) (cliCall, bool) {
 		if i < len(f) && (f[i] == "run") {
 			i++
 		}
-		return pkgCall(f, i)
+		return pkgCall(raw, f, i)
 	case w == "pnpm" || w == "yarn" || w == "bun" || w == "npm":
 		if i+1 < len(f) && (f[i+1] == "dlx" || f[i+1] == "x" || f[i+1] == "exec") {
 			i += 2
@@ -464,35 +459,35 @@ func callInSegment0(seg string) (cliCall, bool) {
 			if i < len(f) && f[i] == "--" {
 				i++
 			}
-			return pkgCall(f, i)
+			return pkgCall(raw, f, i)
 		}
 		return cliCall{}, false
 	}
-	return binCall(f, i, path.Base(w))
+	return binCall(raw, i, path.Base(w))
 }
 
-func pkgCall(f []string, i int) (cliCall, bool) {
+func pkgCall(raw, f []string, i int) (cliCall, bool) {
 	if i >= len(f) {
 		return cliCall{}, false
 	}
-	pkg := strings.Trim(f[i], `"'`)
+	pkg := f[i]
 	if at := strings.LastIndex(pkg, "@"); at > 0 {
 		pkg = pkg[:at]
 	}
 	for k := range agentCLIs {
 		for _, p := range agentCLIs[k].Packages {
 			if pkg == p {
-				return finish(&agentCLIs[k], f[i+1:])
+				return finish(&agentCLIs[k], raw[i+1:])
 			}
 		}
 	}
-	return binCall(f, i, path.Base(pkg))
+	return binCall(raw, i, path.Base(pkg))
 }
 
-func binCall(f []string, i int, name string) (cliCall, bool) {
+func binCall(raw []string, i int, name string) (cliCall, bool) {
 	for k := range agentCLIs {
 		if agentCLIs[k].Bin == name {
-			return finish(&agentCLIs[k], f[i+1:])
+			return finish(&agentCLIs[k], raw[i+1:])
 		}
 	}
 	return cliCall{}, false
@@ -520,92 +515,4 @@ func finish(c *agentCLI, args []string) (cliCall, bool) {
 		}
 	}
 	return cliCall{CLI: c, Args: strings.Join(args, " ")}, true
-}
-
-// unsafeMode looks for settings that let the agent run any command or
-// skip its sandbox. text is everything passed to the agent: inputs,
-// arguments and settings.
-func unsafeMode(family string, inputs map[string]value, args string) []string {
-	var why []string
-	all := args
-	for _, v := range byName(inputs) {
-		all += "\n" + v.Text
-	}
-	add := func(cond bool, s string) {
-		if cond {
-			why = append(why, s)
-		}
-	}
-	lower := strings.ToLower(all)
-	switch family {
-	case "claude":
-		add(strings.Contains(all, "--dangerously-skip-permissions"), "--dangerously-skip-permissions")
-		add(bypassPermsRe.MatchString(all), "permission mode bypassPermissions")
-		if t := unrestrictedTools(inputs, args); len(t) > 0 {
-			why = append(why, "allowed tools include "+strings.Join(t, ", "))
-		}
-	case "codex":
-		add(strings.Contains(all, "--dangerously-bypass-approvals-and-sandbox"), "--dangerously-bypass-approvals-and-sandbox")
-		add(strings.Contains(all, "--yolo"), "--yolo")
-		add(strings.Contains(lower, "danger-full-access"), "sandbox danger-full-access")
-		if v, ok := inputs["safety-strategy"]; ok && strings.TrimSpace(strings.ToLower(v.Text)) == "unsafe" {
-			why = append(why, "safety-strategy: unsafe")
-		}
-	case "gemini":
-		add(yoloFlagRe.MatchString(all), "yolo mode")
-		add(approvalYoloRe.MatchString(lower), "approval mode yolo")
-	case "copilot":
-		add(strings.Contains(all, "--allow-all-tools") || strings.Contains(all, "--allow-all") || strings.Contains(all, "--yolo"), "all tools allowed")
-	case "aider":
-		// Aider takes any clear start of a flag, so --yes is --yes-always.
-		add(aiderYesRe.MatchString(all), "--yes-always")
-	default:
-		add(strings.Contains(all, "--dangerously-skip-permissions"), "--dangerously-skip-permissions")
-		add(strings.Contains(all, "--yolo"), "--yolo")
-	}
-	return why
-}
-
-var (
-	bypassPermsRe  = regexp.MustCompile(`(?i)(--permission-mode[= ]+["']?bypassPermissions|"?defaultMode"?\s*:\s*"?bypassPermissions)`)
-	yoloFlagRe     = regexp.MustCompile(`(^|\s)(--yolo|-y|--yes-always)(\s|$|=)`)
-	aiderYesRe     = regexp.MustCompile(`(^|\s)--yes(-[a-z]*)?(\s|$|=)`)
-	approvalYoloRe = regexp.MustCompile(`--approval-mode[= ]+["']?yolo|"?approvalmode"?\s*:\s*"?yolo`)
-	toolTokenRe    = regexp.MustCompile(`(?:^|[\s,"'\[])(Bash|WebFetch)(\((\*|:\*)?\))?(?:$|[\s,"'\]])`)
-)
-
-var (
-	allowedToolsFlagRe = regexp.MustCompile(`(?i)--allowed-?tools[= ]+((?:[^-\n]|-[^-\n])*)`)
-	allowListRe        = regexp.MustCompile(`"allow"\s*:\s*\[[^\]]*\]`)
-)
-
-// unrestrictedTools finds Claude Code tool grants with no limits: Bash
-// alone or Bash(*), and WebFetch with no domain. Only tool lists count,
-// not prompts that mention a tool.
-func unrestrictedTools(inputs map[string]value, args string) []string {
-	var lists []string
-	for k, v := range byName(inputs) {
-		if strings.EqualFold(k, "allowed_tools") {
-			lists = append(lists, v.Text)
-		}
-	}
-	all := args
-	for _, v := range byName(inputs) {
-		all += "\n" + v.Text
-	}
-	for _, m := range allowedToolsFlagRe.FindAllStringSubmatch(all, -1) {
-		lists = append(lists, m[1])
-	}
-	lists = append(lists, allowListRe.FindAllString(all, -1)...)
-	var out []string
-	seen := map[string]bool{}
-	for _, l := range lists {
-		for _, m := range toolTokenRe.FindAllStringSubmatch(" "+l+" ", -1) {
-			if name := m[1] + m[2]; !seen[name] {
-				seen[name] = true
-				out = append(out, name)
-			}
-		}
-	}
-	return out
 }
