@@ -15,12 +15,11 @@ STATICCHECK_VERSION   := v0.8.2
 GOVULNCHECK_VERSION   := v1.11.0
 DEADCODE_VERSION      := v0.54.0
 
-FUZZ_TARGETS := \
-	./internal/secrets:FuzzReader \
-	./internal/policy:FuzzSplitHostPort \
-	./internal/policy:FuzzCleanPath \
-	./internal/mcp:FuzzParse \
-	./internal/oauth:FuzzAuthParam
+# Every fuzz target in the repository, as ./package:FuzzName.
+FUZZ_TARGETS = $(shell grep -rE '^func Fuzz[A-Za-z0-9_]+' --include='*_test.go' ./action ./cmd ./internal | sed -E 's,/[^/]*:func (Fuzz[A-Za-z0-9_]+).*,:\1,' | sort)
+
+# need stops with a hint when a tool from `make tools` is missing.
+need = test -x $(BIN)/$(1) || { echo "$(1) is missing; run: make tools"; exit 1; }
 
 .PHONY: help
 help: ## Show the targets
@@ -44,7 +43,8 @@ fmt: ## Format the code
 
 .PHONY: fmt-check
 fmt-check: ## Fail if any file is not formatted
-	@out="$$($(BIN)/gofumpt -l .)"; if [ -n "$$out" ]; then echo "not formatted:"; echo "$$out"; exit 1; fi
+	@$(call need,gofumpt)
+	@out="$$($(BIN)/gofumpt -l .)" || exit 1; if [ -n "$$out" ]; then echo "not formatted:"; echo "$$out"; exit 1; fi
 
 .PHONY: vet
 vet: ## go vet
@@ -52,19 +52,23 @@ vet: ## go vet
 
 .PHONY: lint
 lint: ## golangci-lint with the strict config
+	@$(call need,golangci-lint)
 	$(BIN)/golangci-lint run ./...
 
 .PHONY: staticcheck
 staticcheck: ## staticcheck
+	@$(call need,staticcheck)
 	$(BIN)/staticcheck ./...
 
 .PHONY: vuln
 vuln: ## Known vulnerabilities in dependencies and the standard library
+	@$(call need,govulncheck)
 	$(BIN)/govulncheck ./...
 
 .PHONY: deadcode
 deadcode: ## Fail on code that nothing, not even a test, reaches
-	@out="$$($(BIN)/deadcode -test ./...)"; if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
+	@$(call need,deadcode)
+	@out="$$($(BIN)/deadcode -test ./...)" || exit 1; if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
 
 .PHONY: test
 test: ## Tests with the race detector; bin/test-*.log keeps what they print

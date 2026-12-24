@@ -1,8 +1,9 @@
 # Testing
 
 ```sh
-make check            # format, vet, lint, staticcheck, dead code, vulnerabilities, race tests
-make fuzz FUZZTIME=60s  # every fuzz target
+make tools            # once: installs the pinned tools that make check needs into ./bin
+make check            # format, vet, lint, staticcheck, dead code, vulnerabilities, race tests, 30 s of each fuzz target
+make fuzz FUZZTIME=60s  # every fuzz target for longer
 ```
 
 `make test` keeps what the tests print in `bin/test-*.log`. The agent checks in `test/agents` keep what a failed check saw in `$RUN/failed`.
@@ -50,7 +51,7 @@ The proxy tests start KryptCode, two fake upstream servers (TLS and plain) with 
 | The lock (`exec --lock`): every way around KryptCode is tried without the lock, where it has to work, and then with it, where it has to fail: TCP and UDP to this machine and its network address, abstract and file system Unix sockets, KryptCode's files, other processes. On Linux, sockets that a program outside makes after the start, reached 15 ways, and five races in which the agent swaps the file, the path, the folder, the address or the descriptor while its `connect` is decided. Nested namespaces, replaced folders, inherited descriptors, exit codes, signals, a killed `exec`, processes left behind, and the cases in which it has to refuse. On macOS also the things that system programs do for others: launchd jobs, `open`, Apple events, the keychain, the clipboard, disk images, downloads, `lldb`, the `security` tool with a real keychain, and name lookups in about 30 ways, checked against a recording of the traffic (`KRYPTCODE_TEST_CAPTURE=1`, needs `sudo`) | `cmd/kryptcode` `TestLock*`, `internal/lock` (Linux and macOS, not as root; `KRYPTCODE_TEST_LOCK=require` fails instead of skipping where the system does not allow the lock) |
 | Starter config parses; `exec` removes real secrets from the agent's environment | `cmd/kryptcode` |
 
-Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort`, `FuzzCleanPath` and `FuzzParse` (MCP messages: whatever KryptCode accepts, a case-insensitive reader that keeps the last duplicate must read the same method and tool). Fuzzing found two bugs, both fixed with regression tests: IPv6 addresses ending in `::` were rejected, and a double-encoded path (`%252e%252e`) got past the `..` check.
+Fuzz targets: `FuzzReader` (streaming replacer), `FuzzSplitHostPort`, `FuzzCleanPath`, `FuzzParse` (MCP messages: whatever KryptCode accepts, a case-insensitive reader that keeps the last duplicate must read the same method and tool), `FuzzParseDocument` (GraphQL documents), `FuzzAuthParam` (`WWW-Authenticate` headers) and `FuzzScan` (workflow files for `kryptcode scan`). Fuzzing found two bugs, both fixed with regression tests: IPv6 addresses ending in `::` were rejected, and a double-encoded path (`%252e%252e`) got past the `..` check.
 
 The tests were also checked by breaking the code on purpose (no response redaction, secrets bound to every host, no header redaction, no trailer redaction, wrong location check, no audit redaction, OAuth refresh not serialized, access token not removed, dead refresh token retried, no DPoP nonce retry, no scope narrowing, no MCP check, no event-stream hiding, no UTF-8 check, notifications answered as tool errors). Each break made at least one test fail.
 
