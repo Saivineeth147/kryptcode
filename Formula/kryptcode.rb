@@ -5,23 +5,23 @@ class Kryptcode < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/Saivineeth147/kryptcode/releases/download/v0.4.1/kryptcode_0.4.1_darwin_arm64.tar.gz"
-      sha256 "6a7fae3d08851c4424e6304ae2501acf802b2f49121c65aa89e589e8481fdf2f"
+      url "https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.0/kryptcode_0.5.0_darwin_arm64.tar.gz"
+      sha256 "686ece401e5396046f390d5200b69167d3850bcb8fc10b2e1e20b7dcc411a0fa"
     end
     on_intel do
-      url "https://github.com/Saivineeth147/kryptcode/releases/download/v0.4.1/kryptcode_0.4.1_darwin_amd64.tar.gz"
-      sha256 "1f25f5e777d82171c56409fcde742411b24ad6c6883fcd655ddc122204c55e87"
+      url "https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.0/kryptcode_0.5.0_darwin_amd64.tar.gz"
+      sha256 "5f837bac6a8a9c84222ee5720171188315f760e2ce1c5ca2313b6097cd381dea"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/Saivineeth147/kryptcode/releases/download/v0.4.1/kryptcode_0.4.1_linux_arm64.tar.gz"
-      sha256 "b7dcc8d3f01b39a8d3e1c4ecf6a4464ab1a1fa9ee8349e3d0b0bb42980f1c1d6"
+      url "https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.0/kryptcode_0.5.0_linux_arm64.tar.gz"
+      sha256 "1d6090d724965c6dc7c65ce6dfbb5d0a982880e9595b741b8ab65dd1888e45fd"
     end
     on_intel do
-      url "https://github.com/Saivineeth147/kryptcode/releases/download/v0.4.1/kryptcode_0.4.1_linux_amd64.tar.gz"
-      sha256 "cb5024ff784ad6d9937d52f2c4cd3cf11005819fc4b311b3b2787ac585566a47"
+      url "https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.0/kryptcode_0.5.0_linux_amd64.tar.gz"
+      sha256 "3c165d01ceadccf7d21e3f568a6de217eb49cf3fc325bef946ae98a1535bae54"
     end
   end
 
