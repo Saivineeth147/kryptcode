@@ -90,13 +90,25 @@ export function denialFrom(headers: unknown, status: number, body?: unknown): De
 const bodies = new WeakMap<object, unknown>();
 
 /** Remember the parsed body of a refusal so `denial()` can read it later from the response or an SDK error. */
-export function noteDenialBody(resp: object, body: unknown): void {
+export function noteDenialBody(resp: { headers: object }, body: unknown): void {
   bodies.set(resp, body);
+  // SDK errors such as OpenAI's keep the response's headers object, but only part of its body.
+  bodies.set(resp.headers, body);
+}
+
+function parsed(text: unknown): unknown {
+  if (typeof text !== "string") return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
  * The Denial behind a Response or an error (an SDK status error such as
- * OpenAI's PermissionDeniedError, or anything with `cause`), or undefined.
+ * OpenAI's PermissionDeniedError or the AI SDK's APICallError, or anything
+ * with `cause`), or undefined.
  */
 export function denial(x: unknown): Denial | undefined {
   const seen = new Set<unknown>();
@@ -107,12 +119,17 @@ export function denial(x: unknown): Denial | undefined {
     const o = cur as Record<string, unknown>;
     const status = typeof o.status === "number" ? o.status : typeof o.statusCode === "number" ? o.statusCode : 0;
     if (o.headers) {
-      const d = denialFrom(o.headers, status, bodies.get(cur) ?? (typeof o.error === "object" ? o.error : undefined));
+      const d = denialFrom(o.headers, status, bodies.get(cur) ?? bodies.get(o.headers as object) ?? (typeof o.error === "object" ? o.error : undefined));
+      if (d) return d;
+    }
+    if (o.responseHeaders) {
+      // The AI SDK's APICallError.
+      const d = denialFrom(o.responseHeaders, status, parsed(o.responseBody));
       if (d) return d;
     }
     if (o.response && typeof o.response === "object") {
       const r = o.response as Record<string, unknown>;
-      const d = denialFrom(r.headers, typeof r.status === "number" ? r.status : status, bodies.get(r));
+      const d = denialFrom(r.headers, typeof r.status === "number" ? r.status : status, bodies.get(r) ?? bodies.get(r.headers as object));
       if (d) return d;
     }
     cur = o.cause;

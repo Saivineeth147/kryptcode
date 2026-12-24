@@ -30,5 +30,22 @@ export async function startLab(host = "127.0.0.1") {
       return [];
     }
   };
+  // The gateway writes a request's line after it answers, so wait until no new line has come for a moment.
+  const settled = async (least) => {
+    const end = Date.now() + 5000;
+    let last = -1;
+    let since = Date.now();
+    while (Date.now() < end) {
+      const n = info.audit().length;
+      if (n !== last) [last, since] = [n, Date.now()];
+      else if (n >= least && Date.now() - since >= 150) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return info.audit();
+  };
+  /** How many lines the audit log has once it is quiet. */
+  info.auditSize = async () => (await settled(0)).length;
+  /** The lines after the first `n`, once at least `count` are there and the log is quiet. */
+  info.auditSince = async (n, count = 1) => (await settled(n + count)).slice(n);
   return info;
 }

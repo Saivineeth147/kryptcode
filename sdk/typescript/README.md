@@ -22,6 +22,30 @@ await generateText({ model: openai("gpt-5"), prompt: "hi" });
 
 `connect` runs `kryptcode env --agent NAME`, so the binary stays the only thing that reads the config and the agent's token. Inside `kryptcode exec`, with no binary on `PATH`, it reads the same settings from the environment. Node 20.19 or newer.
 
+### Add the agent and the key to the config
+
+`kryptcode init` makes token files for the coding agents in its starter config. For an agent of your own, write one yourself:
+
+```sh
+(umask 077; openssl rand -hex 24 > ~/.kryptcode/agents/researcher.token)
+```
+
+Then add the agent to `agents:` in `~/.kryptcode/kryptcode.yaml`, and make sure the key it uses is under `secrets:`. In the starter config the model keys are commented out:
+
+```yaml
+agents:
+  - name: researcher
+    token_file: agents/researcher.token
+
+secrets:
+  - name: openai
+    from_env: OPENAI_API_KEY          # read by `kryptcode run`, not by your app
+    hosts: [api.openai.com]
+    export_as: [OPENAI_API_KEY]
+```
+
+`kryptcode check` shows mistakes. Restart `kryptcode run`, with the real key in its environment.
+
 ## What this protects
 
 The library sends requests through KryptCode. It does not stop other code in the process from going around it. KryptCode keeps the real keys safe and applies your rules only when both of these hold:

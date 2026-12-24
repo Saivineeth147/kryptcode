@@ -296,8 +296,10 @@ export async function connect(agent?: string, opts: ConnectOptions = {}): Promis
       gw = new Gateway(got, { fromEnviron: true });
     }
   }
-  if (gw.unsets.length) {
-    process.emitWarning(unsetWarning(gw.unsets), { type: "KryptCodeWarning", code: "KRYPTCODE_UNSET" });
+  // npm sets npm_config_noproxy to nothing in every script it runs: an empty variable holds no secret and no proxy.
+  const still = gw.unsets.filter((name) => process.env[name]);
+  if (still.length) {
+    process.emitWarning(unsetWarning(still), { type: "KryptCodeWarning", code: "KRYPTCODE_UNSET" });
   }
   if (opts.check !== false) await gw.check();
   return gw;

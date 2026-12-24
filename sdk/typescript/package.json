@@ -23,10 +23,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepack": "npm run build",
-    "test": "npm run build && node --test --test-concurrency=1 \"test/*.test.mjs\""
+    "test": "npm run build && node --test --test-concurrency=1 test/core.test.mjs test/integrations.test.mjs test/claude-e2e.test.mjs"
   },
   "dependencies": {
-    "undici": ">=6.21.0 <9"
+    "undici": ">=6.21.0 <8"
   },
   "peerDependencies": {
     "openai": ">=5",
@@ -56,7 +56,7 @@
     "ai": "7.1.16",
     "openai": "7.80.0",
     "typescript": "7.1.2",
-    "undici": "8.14.1",
+    "undici": "7.30.5",
     "zod": "^4"
   }
 }

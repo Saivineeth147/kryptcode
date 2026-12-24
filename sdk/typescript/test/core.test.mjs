@@ -99,24 +99,25 @@ test("global Request objects and FormData bodies work", async () => {
 
 test("policy refusal is readable", async () => {
   await lab.reset();
+  const n = await lab.auditSize();
   const r = await alpha.fetch(`${lab.upstream}/admin/drop`, { method: "POST", body: "{}" });
   assert.equal(r.status, 403);
   const d = denial(r);
   assert.equal(d.reason, "policy");
   assert.equal(d.rule, "admin");
-  assert.ok(lab.audit().some((e) => e.id === d.auditId && e.decision === "deny"));
+  assert.ok((await lab.auditSince(n)).some((e) => e.id === d.auditId && e.decision === "deny"));
   assert.deepEqual(await lab.seen(), []);
   await assert.rejects(raiseForDenial(r), (e) => e instanceof Denied && e.denial.rule === "admin");
 });
 
 test("host not allowed is a final 403 with the gateway's audit id", async () => {
-  const n = lab.audit().length;
+  const n = await lab.auditSize();
   const r = await alpha.fetch("https://evil.example/upload");
   assert.equal(r.status, 403);
   const d = denial(r);
   assert.equal(d.reason, "host_not_allowed");
   assert.equal(d.host, "evil.example:443");
-  const added = lab.audit().slice(n);
+  const added = await lab.auditSince(n);
   assert.equal(added.length, 1);
   assert.equal(added[0].id, d.auditId);
 });
@@ -133,11 +134,12 @@ test("wrong agent token is a 407", async () => {
 
 test("agents get their own rules and audit names", async () => {
   const body = JSON.stringify({ model: "m", max_tokens: 5, messages: [] });
+  const n = await lab.auditSize();
   const ra = await alpha.fetch(`${lab.upstream}/v1/messages`, { method: "POST", body, headers: { "x-api-key": "sk-ant-kryptcode-lab" } });
   const rb = await beta.fetch(`${lab.upstream}/v1/messages`, { method: "POST", body, headers: { "x-api-key": "sk-ant-kryptcode-lab" } });
   assert.equal(ra.status, 200);
   assert.equal(denial(rb).rule, "beta-no-messages");
-  assert.deepEqual(new Set(lab.audit().slice(-2).map((e) => e.agent)), new Set(["alpha", "beta"]));
+  assert.deepEqual((await lab.auditSince(n, 2)).map((e) => e.agent).sort(), ["alpha", "beta"]);
 });
 
 test("streaming arrives in pieces", async () => {
@@ -177,10 +179,10 @@ test("missing CA file", () => {
 
 test("a caller's dispatcher cannot route around the gateway", async () => {
   const { Agent } = await import("undici");
-  const n = lab.audit().length;
+  const n = await lab.auditSize();
   const r = await alpha.fetch(`${lab.upstream}/echo`, { dispatcher: new Agent(), headers: { authorization: "Bearer kcp_openai" } });
   assert.equal(r.status, 200);
-  assert.equal(lab.audit().length, n + 1);
+  assert.equal((await lab.auditSince(n)).length, 1);
 });
 
 test("upstream 403 is not a denial", async () => {
@@ -192,6 +194,7 @@ test("upstream 403 is not a denial", async () => {
 test("env for child processes, and a warning naming what is still set", async () => {
   process.env.LAB_OPENAI_KEY = lab.real_openai_key;
   process.env.npm_config_https_proxy = "http://bypass:1";
+  process.env.npm_config_noproxy = ""; // what npm sets in every script it runs
   const warnings = [];
   const onWarn = (w) => { if (w.code === "KRYPTCODE_UNSET") warnings.push(w.message); };
   process.on("warning", onWarn);
@@ -201,6 +204,7 @@ test("env for child processes, and a warning naming what is still set", async ()
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /LAB_OPENAI_KEY/);
     assert.match(warnings[0], /npm_config_https_proxy/);
+    assert.doesNotMatch(warnings[0], /npm_config_noproxy/);
     assert.ok(!warnings[0].includes(lab.real_openai_key));
     const env = gw.env();
     assert.equal(env.LAB_OPENAI_KEY, undefined);
@@ -212,6 +216,7 @@ test("env for child processes, and a warning naming what is still set", async ()
     process.off("warning", onWarn);
     delete process.env.LAB_OPENAI_KEY;
     delete process.env.npm_config_https_proxy;
+    delete process.env.npm_config_noproxy;
   }
 });
 
