@@ -89,6 +89,12 @@ kryptcode init
 kryptcode init --config ~/work/kryptcode/kryptcode.yaml
 ```
 
+### File rights on Windows
+
+KryptCode's folder and files are for your account, the system and the administrators only, as they are for your user alone on macOS and Linux. Everybody can read `ca.pem`, `ca-bundle.pem` and `curl`, which hold no secret, and nobody else can change them.
+
+A new folder outside your user folder lets every account of the PC read and change it. So `init` and `run` take the rights of others away from KryptCode's own files, and from its folder if nothing else is in it, and say so. The other commands do the same for files that belong to you. A folder with other files in it keeps its rights, with a warning. FAT32 and exFAT drives have no file rights: `init` makes nothing new there. On a network share the server decides, and KryptCode changes nothing. The messages are explained in [Troubleshooting](/docs/troubleshooting#file-rights).
+
 ## run
 
 Start the gateway.
