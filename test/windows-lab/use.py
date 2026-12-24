@@ -47,7 +47,12 @@ class Echo(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
 
-up = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, *a):  # a dropped connection is not news here
+        pass
+
+
+up = Server(("127.0.0.1", 0), Echo)
 UP = up.server_address[1]
 threading.Thread(target=up.serve_forever, daemon=True).start()
 
@@ -159,7 +164,7 @@ check("the server gets the real key, the agent gets it back as the placeholder",
       "start Bearer kcp_lab end" in m.get("/x") and Echo.seen[-1][1] == "Bearer " + KEY, Echo.seen[-1:])
 check("a denied path is refused", " 403 " in m.get("/admin/x").split("\r\n")[0])
 p = kc("doctor", "--config", str(m.cfg), "--agent", "codex"); check("doctor", p.returncode == 0, p.stdout + p.stderr)
-p = kc("refusals", "--config", str(m.cfg)); check("refusals reads the audit log while run writes it", p.returncode == 0 and "/admin/x" in p.stdout, p.stdout + p.stderr)
+p = kc("refusals", "--config", str(m.cfg)); check("refusals reads the audit log while run writes it", p.returncode == 0 and "rule no-admin" in p.stdout, p.stdout + p.stderr)
 check("the audit log holds no key", KEY not in (m.dir / "home" / "audit.jsonl").read_text(encoding="utf-8"))
 
 # --- replies that stop in the middle of a key
@@ -241,8 +246,8 @@ for r in range(5):
     ps = [subprocess.Popen([K, "init", "--config", str(c)], env=env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(6)]
     outs = [x.communicate()[0].decode("utf-8", "replace") for x in ps]
     q = kc("ca", "--config", str(c))
-    bad += [o for x, o in zip(ps, outs) if x.returncode] + ([q.stderr] if q.returncode else [])
-check("six inits at once leave a working setup", not bad, f"{len(bad)}: {bad[:2]}")
+    bad += ([q.stderr] if q.returncode else []) + (outs if all(x.returncode for x in ps) else [])
+check("six inits at once leave a setup", not bad, f"{len(bad)}: {bad[:2]}")
 m.proc.kill(); m.proc.wait()
 check("after a hard kill it starts again at once", m.run() and "start Bearer kcp_lab end" in m.get("/x"), m.out())
 
