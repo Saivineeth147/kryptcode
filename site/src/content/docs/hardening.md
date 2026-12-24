@@ -49,7 +49,7 @@ Do not switch the restriction off for the whole system.
 
 Use this where the lock does not work, or on Windows without WSL2.
 
-[`examples/docker/`](https://github.com/Saivineeth147/kryptcode/tree/main/examples/docker/) runs KryptCode and an agent in two containers:
+[`examples/docker/`](https://github.com/Saivineeth147/kryptcode/tree/v0.5.1/examples/docker/) runs KryptCode and an agent in two containers:
 
 - The agent is only on an `internal` Docker network. It has no route to the internet or to services on the Docker host, so KryptCode is its only way out.
 - KryptCode is on that network and on a normal one. Its CA key, sign-ins and audit log live in a volume the agent never mounts. The real secrets are in KryptCode's environment only.
@@ -57,9 +57,11 @@ Use this where the lock does not work, or on Windows without WSL2.
 - KryptCode runs as a non-root user on a distroless image, with a read-only root file system, no Linux capabilities and `no-new-privileges`.
 
 ```sh
-cd examples/docker
+git clone --branch v0.5.1 https://github.com/Saivineeth147/kryptcode.git
+cd kryptcode/examples/docker
 cp .env.example .env && chmod 600 .env   # put your real GITHUB_TOKEN and a random agent token in .env
-docker build --build-arg VERSION="$(git describe --tags)" -t kryptcode:latest ../..
+docker pull ghcr.io/saivineeth147/kryptcode
+docker tag ghcr.io/saivineeth147/kryptcode kryptcode:latest   # the name compose.yaml uses
 docker compose run --rm kryptcode init
 docker compose up -d kryptcode
 docker compose cp kryptcode:/home/nonroot/.kryptcode/ca.pem ./kryptcode-ca.pem
@@ -67,6 +69,8 @@ docker compose exec kryptcode kryptcode doctor --agent agent
 docker compose run --rm agent
 ```
 
+- To build the image from the clone and not download it, run `docker build --build-arg VERSION="$(git describe --tags)" -t kryptcode:latest ../..` in place of the `docker pull` and `docker tag` lines.
+- If you use an example from before 0.5.1, its network lets the agent reach services on the Docker host. [Upgrade and uninstall](/docs/uninstall#docker) has the fix.
 - If `GITHUB_TOKEN` or `KRYPTCODE_AGENT_TOKEN` is set in your shell, Compose takes that one and not the one in `.env`: `unset` it first.
 - Copy `ca.pem` before you start the agent. If you did not, Docker made a folder named `kryptcode-ca.pem`: delete it and copy again.
 - If `kryptcode.yaml` cannot be read (`permission denied`), run `chmod 644 kryptcode.yaml`: the user in the container is another one than you.

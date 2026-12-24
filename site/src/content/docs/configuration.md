@@ -3,7 +3,7 @@ title: "Config reference"
 description: "Every key in kryptcode.yaml: agents, secrets, rules, OAuth connections and MCP servers."
 source: "docs/CONFIG.md"
 ---
-Every key in `kryptcode.yaml`. For the commands, see [CLI.md](/docs/cli). For a full starter file, see [examples/kryptcode.yaml](https://github.com/Saivineeth147/kryptcode/blob/main/examples/kryptcode.yaml), or run `kryptcode init`.
+Every key in `kryptcode.yaml`. For the commands, see [CLI.md](/docs/cli). For a full starter file, see [examples/kryptcode.yaml](https://github.com/Saivineeth147/kryptcode/blob/v0.5.1/examples/kryptcode.yaml), or run `kryptcode init`.
 
 The config file is `$KRYPTCODE_CONFIG`, or `~/.kryptcode/kryptcode.yaml`, unless a command gets `--config`. `kryptcode check` reads it and lists every problem at once. Unknown keys and values of the wrong type come first, on their own; the other problems show once those are fixed.
 
