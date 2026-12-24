@@ -88,8 +88,8 @@ const LOCAL = 'kryptcode scan';
 <script>
   import {
     API, MAX_TOTAL, GitHubError, apiError, parseInput, validRef, rawURL, blobURL,
-    shareHash, readHash, isUnclear, scriptFiles, pickInitial, actionFiles, localUses, isWorkflow, SETTINGS_FILES, MAX_FILE, readCapped,
-    rawOutcome, capItems, summarize,
+    shareHash, readHash, isUnclear, pickInitial, addLocalFiles, isWorkflow, SETTINGS_FILES, MAX_FILE, readCapped,
+    rawOutcome, summarize,
   } from '../lib/checker-core.mjs';
 
   const root = document.querySelector<HTMLElement>('.checker')!;
@@ -222,7 +222,7 @@ const LOCAL = 'kryptcode scan';
     return { owner: o, repo: r, ref, sha, isDefault: ref === meta.default_branch, entries: (tree.tree || []) as Entry[], truncated: !!tree.truncated };
   }
 
-  async function collect(repo: Awaited<ReturnType<typeof readRepo>>, onStep: (s: string) => void) {
+  async function collect(repo: Awaited<ReturnType<typeof readRepo>>, scanReady: ReturnType<typeof loadScanner>, onStep: (s: string) => void) {
     const { owner, repo: name, sha, entries, truncated } = repo;
     const files: Record<string, string> = {};
     const skipped: string[] = [];
@@ -288,63 +288,11 @@ const LOCAL = 'kryptcode scan';
     onStep(`Downloading ${nWorkflows} workflow file${nWorkflows === 1 ? '' : 's'}...`);
     await fetchAll(todo);
 
-    // Local actions ("uses: ./dir"), and actions those use, up to the
-    // same depth the scanner follows.
-    const dirsDone = new Set<string>();
-    for (let depth = 0; depth < 5; depth++) {
-      const dirs = new Set<string>();
-      for (const [p, text] of Object.entries(files)) {
-        if (p.endsWith('.json') || p.endsWith('.toml')) continue;
-        for (const d of localUses(text)) if (!dirsDone.has(d)) dirs.add(d);
-      }
-      if (dirs.size === 0) break;
-      dirs.forEach((d) => dirsDone.add(d));
-      const want = [...dirs].filter((d) => !d.startsWith('.github/workflows/'));
-      let items: Item[];
-      if (truncated) {
-        items = want.flatMap((d) => [{ path: `${d}/action.yml`, size: 0, guess: true }, { path: `${d}/action.yaml`, size: 0, guess: true }]);
-      } else {
-        items = actionFiles(want, entries);
-      }
-      if (items.length === 0) break;
-      onStep('Downloading local actions...');
-      const capped = capItems(items, 100, 'the page reads at most 100 local action files at each level');
-      skipped.push(...capped.skipped);
-      await fetchAll(capped.keep);
-      if (truncated) {
-        // Looked up by name: a local action whose action.yml and
-        // action.yaml both failed was not checked.
-        for (const d of want) {
-          const got = files[`${d}/action.yml`] !== undefined || files[`${d}/action.yaml`] !== undefined;
-          const noted = skipped.some((x) => x.startsWith(`${d}/`));
-          const tried = capped.keep.some((t) => t.path.startsWith(`${d}/`));
-          if (tried && !got && !noted) skipped.push(`${d}: local action not found by name, not checked`);
-        }
-      }
-    }
-    // Scripts that steps run (node .github/scripts/gate.js, require('./x')),
-    // so the rules can see whether they check who started the run.
-    const scripts = new Set<string>();
-    for (const [p, text] of Object.entries(files)) {
-      if (p.endsWith('.json') || p.endsWith('.toml')) continue;
-      for (const f of scriptFiles(text)) scripts.add(f);
-    }
-    const listed = new Map(entries.filter((e) => e.type === 'blob').map((e) => [e.path, e.size || 0]));
-    const wanted: Item[] = [...scripts]
-      .filter((f) => truncated || listed.has(f))
-      .map((f) => ({ path: f, size: listed.get(f) || 0, guess: truncated }))
-      .filter((t) => {
-        if (t.size <= MAX_FILE) return true;
-        skipped.push(`${t.path}: larger than 2 MiB, not checked`);
-        return false;
-      });
-    const cappedScripts = capItems(wanted, 50, 'the page reads at most 50 scripts');
-    skipped.push(...cappedScripts.skipped);
-    const scriptItems = cappedScripts.keep;
-    if (scriptItems.length) {
-      onStep('Downloading the scripts workflows run...');
-      await fetchAll(scriptItems);
-    }
+    const scan = await scanReady;
+    await addLocalFiles({
+      scan: (f: Record<string, string>) => JSON.parse(scan(f, `${owner}/${name}`)),
+      files, skipped, entries, truncated, seen, fetchAll, onStep,
+    });
     return { files, skipped, notes, nWorkflows, more, listCut };
   }
 
@@ -566,7 +514,7 @@ const LOCAL = 'kryptcode scan';
     try {
       const scanReady = loadScanner();
       const repo = await readRepo(parsed.owner, parsed.repo, refs, step);
-      const got = await collect(repo, step);
+      const got = await collect(repo, scanReady, step);
       step('Checking...');
       const scan = await scanReady;
       const out = JSON.parse(scan(got.files, `${repo.owner}/${repo.repo}`));

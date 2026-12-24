@@ -101,18 +101,60 @@ test('browser scan uses the repository name like kryptcode scan does', async () 
   assert.deepEqual(JSON.parse(scan(files, 5)).findings, open.findings);
 });
 
-test('gate scripts the page fetches settle the same gates as kryptcode scan', async () => {
+// What the page reads of a repository: the files it starts with, and then
+// what the scanner asks for.
+async function pageFiles(all, truncated) {
+  const { pickInitial, addLocalFiles, SETTINGS_FILES } = await import('../src/lib/checker-core.mjs');
   const scan = await load();
-  const { scriptFiles, isWorkflow } = await import('../src/lib/checker-core.mjs');
-  const d = 'gated-script-gate';
-  const all = tree(join(fixtures, d));
-  // What the page has before fetching scripts: workflows only.
-  const wf = Object.fromEntries(Object.entries(all).filter(([p]) => isWorkflow(p)));
-  const want = new Set(Object.values(wf).flatMap((t) => scriptFiles(t)));
-  assert.ok(want.size > 0, 'the fixture runs a gate script');
-  for (const p of want) assert.ok(p in all, `${p} is in the fixture`);
-  const fetched = { ...wf, ...Object.fromEntries([...want].map((p) => [p, all[p]])) };
-  assert.deepEqual(JSON.parse(scan(fetched)).findings, goScan(d).findings);
+  const entries = Object.entries(all).map(([path, t]) => ({ path, type: 'blob', size: Buffer.byteLength(t) }));
+  const files = {};
+  const skipped = [];
+  const seen = new Set();
+  const fetchAll = async (items) => {
+    for (const t of items) {
+      seen.add(t.path);
+      if (t.path in all) files[t.path] = all[t.path];
+    }
+  };
+  await fetchAll([...pickInitial(entries).fetch, ...SETTINGS_FILES.map((path) => ({ path }))]);
+  await addLocalFiles({ scan: (f) => JSON.parse(scan(f)), files, skipped, entries: truncated ? [] : entries, truncated, seen, fetchAll });
+  return { files, skipped };
+}
+
+test('with the files the page fetches, every fixture gives what kryptcode scan gives', async () => {
+  const scan = await load();
+  for (const d of readdirSync(fixtures).filter((d) => statSync(join(fixtures, d)).isDirectory())) {
+    const all = tree(join(fixtures, d));
+    const want = goScan(d);
+    for (const truncated of [false, true]) {
+      const { files } = await pageFiles(all, truncated);
+      const got = JSON.parse(scan(files));
+      assert.deepEqual(got.findings, want.findings, d);
+      assert.equal(got.agent_steps, want.agent_steps, d);
+    }
+  }
+});
+
+test('the page follows local actions however they are written', async () => {
+  const scan = await load();
+  const action = 'runs:\n  using: composite\n  steps:\n    - run: claude -p hi\n      shell: bash\n      env:\n        ANTHROPIC_API_KEY: ${{ inputs.key }}\n';
+  const key = '{key: "${{ secrets.K }}"}';
+  for (const [step, path] of [
+    [`{uses: ./, with: ${key}}`, 'action.yml'],
+    [`{uses: ./, with: ${key}}`, 'action.yaml'],
+    [`{uses: ./act, with: ${key}}`, 'act/action.yml'],
+    [`{uses: ./act/, with: ${key}}`, 'act/action.yml'],
+    [`{uses: "./my act", with: ${key}}`, 'my act/action.yml'],
+    [`{"uses": './act', with: ${key}}`, 'act/action.yml'],
+    [`{uses: $/act, with: ${key}}`, 'act/action.yml'],
+  ]) {
+    const all = { '.github/workflows/w.yml': `on: issues\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - ${step}\n`, [path]: action };
+    const { files } = await pageFiles(all, false);
+    assert.ok(path in files, step);
+    const out = JSON.parse(scan(files));
+    assert.equal(out.agent_steps, 1, step);
+    assert.ok(out.findings.some((f) => f.rule === 'outsider-starts-agent' && f.severity === 'high'), step);
+  }
 });
 
 test('browser scan handles bad input without throwing', async () => {

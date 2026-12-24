@@ -4,9 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isUnclear, scriptFiles,
-  parseInput, validRef, rawURL, blobURL, shareHash, readHash, pickInitial, actionFiles, localUses,
-  apiError, MAX_FILE, MAX_WORKFLOWS,
+  isUnclear, wantedFiles, addLocalFiles,
+  parseInput, validRef, rawURL, blobURL, shareHash, readHash, pickInitial,
+  apiError, MAX_FILE, MAX_WORKFLOWS, MAX_ACTIONS,
   rawOutcome, capItems, summarize,
 } from '../src/lib/checker-core.mjs';
 
@@ -93,31 +93,52 @@ test('pickInitial picks workflows and agent settings, and skips huge files', () 
   assert.deepEqual(pickInitial([]), { fetch: [], skipped: [], more: 0 });
 });
 
-test('localUses finds local actions only', () => {
-  const yml = `
-steps:
-  - uses: ./.github/actions/setup
-  - uses: './tools/agent'
-  - uses: "./x/y/"
-  - uses: ./z@main
-  - uses: actions/checkout@v4
-  - uses: ./../outside
-  - uses: ./a//b
-  - uses: docker://alpine
-  # uses: ./commented   (still listed; the scanner decides)
-`;
-  assert.deepEqual(localUses(yml).sort(), ['.github/actions/setup', 'commented', 'tools/agent', 'x/y', 'z'].sort());
-  assert.deepEqual(localUses(''), []);
+test('wantedFiles keeps files that exist, or guesses when the listing is cut', () => {
+  const entries = [
+    { path: 'a/action.yml', type: 'blob', size: 7 },
+    { path: 'action.yaml', type: 'blob' },
+    { path: 'c/action.yml', type: 'tree' },
+    { path: '.github/workflows/big.yml', type: 'blob', size: 1 },
+    null,
+  ];
+  const missing = ['a/action.yml', 'a/action.yaml', 'action.yaml', 'c/action.yml', '.github/workflows/big.yml'];
+  assert.deepEqual(wantedFiles(missing, entries, false), [{ path: 'a/action.yml', size: 7 }, { path: 'action.yaml', size: 0 }]);
+  assert.deepEqual(wantedFiles(['x/action.yml'], [], true), [{ path: 'x/action.yml', size: 0, guess: true }]);
 });
 
-test('actionFiles prefers action.yml and needs the file to exist', () => {
-  const entries = [
-    { path: 'a/action.yml', type: 'blob', size: 1 },
-    { path: 'a/action.yaml', type: 'blob', size: 1 },
-    { path: 'b/action.yaml', type: 'blob', size: 1 },
-    { path: 'c', type: 'tree' },
-  ];
-  assert.deepEqual(actionFiles(['a', 'b', 'c', 'd'], entries).map((f) => f.path), ['a/action.yml', 'b/action.yaml']);
+// addLocalFiles with a stand-in for the scanner: need says which files each file asks for.
+async function added(need, repo, { truncated = false, skipped = [] } = {}) {
+  const files = { w: '' };
+  const seen = new Set(['w']);
+  const asked = [];
+  const entries = Object.entries(repo).map(([path, size]) => ({ path, type: 'blob', size }));
+  await addLocalFiles({
+    files, skipped, entries, truncated, seen,
+    scan: (f) => ({ missing: Object.keys(f).flatMap((k) => need[k] || []).filter((p) => !(p in f)) }),
+    fetchAll: async (items) => { for (const t of items) { asked.push(t.path); if (t.path in repo) files[t.path] = ''; } },
+  });
+  return { files: Object.keys(files).sort(), skipped, asked };
+}
+
+test('addLocalFiles follows what the scanner asks for and stops', async () => {
+  const need = { w: ['a/action.yml', 'a/action.yaml', 'gone/action.yml'], 'a/action.yml': ['b/action.yml', 'scripts/x.sh'], 'b/action.yml': ['a/action.yml'] };
+  const r = await added(need, { 'a/action.yml': 1, 'b/action.yml': 1, 'scripts/x.sh': 1, other: 1 });
+  assert.deepEqual(r.files, ['a/action.yml', 'b/action.yml', 'scripts/x.sh', 'w']);
+  assert.deepEqual(r.asked, ['a/action.yml', 'b/action.yml', 'scripts/x.sh']);
+  assert.deepEqual(r.skipped, []);
+});
+
+test('addLocalFiles says what it did not read', async () => {
+  const big = await added({ w: ['a/action.yml', 's.sh'] }, { 'a/action.yml': MAX_FILE + 1, 's.sh': 1 }, { skipped: ['s.sh: larger than 2 MiB, not checked'] });
+  assert.deepEqual(big.asked, []);
+  assert.deepEqual(big.skipped, ['s.sh: larger than 2 MiB, not checked', 'a/action.yml: larger than 2 MiB, not checked']);
+  const names = Array.from({ length: MAX_ACTIONS + 2 }, (_, i) => `a${i}/action.yml`);
+  const many = await added({ w: names }, Object.fromEntries(names.map((n) => [n, 1])));
+  assert.equal(many.asked.length, MAX_ACTIONS);
+  assert.equal(many.skipped.length, 2);
+  assert.match(many.skipped[0], /at most 100 local action files/);
+  const cut = await added({ w: ['a/action.yml', 'a/action.yaml', 'b/action.yml', 'b/action.yaml', 'action.yml', 'action.yaml', 'x.sh'] }, { 'a/action.yaml': 1 }, { truncated: true });
+  assert.deepEqual(cut.skipped, ['b: local action not found by name, not checked', 'the action in the main folder: local action not found by name, not checked']);
 });
 
 test('apiError explains GitHub answers', () => {
@@ -143,19 +164,6 @@ test('isUnclear', () => {
   assert.equal(isUnclear({ certainty: 'likely' }), false);
   assert.equal(isUnclear({}), false);
   assert.equal(isUnclear(null), false);
-});
-
-test('scriptFiles finds the scripts steps run, like the scanner', () => {
-  assert.deepEqual(scriptFiles('run: node .github/scripts/gate.js'), ['.github/scripts/gate.js']);
-  assert.deepEqual(scriptFiles('run: python3 -u ./scripts/check_user.py --x'), ['scripts/check_user.py']);
-  assert.deepEqual(scriptFiles('run: bash tools/a.sh && sh tools/a.sh'), ['tools/a.sh']);
-  assert.deepEqual(scriptFiles("script: require('./.github/gate.cjs')(github)"), ['.github/gate.cjs']);
-  assert.deepEqual(scriptFiles("script: require('${{ github.workspace }}/scripts/p.js')"), ['scripts/p.js']);
-  // Outside the folders the scanner reads, or escaping the repository.
-  assert.deepEqual(scriptFiles('run: node src/app.js'), []);
-  assert.deepEqual(scriptFiles("script: require('./../x.js')"), []);
-  assert.deepEqual(scriptFiles('run: node .github/../../etc.js'), []);
-  assert.deepEqual(scriptFiles(''), []);
 });
 
 // ---- Incomplete checks never get a clean headline ----

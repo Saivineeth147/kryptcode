@@ -12,6 +12,8 @@ export const RAW = 'https://raw.githubusercontent.com';
 export const MAX_FILE = 2 << 20;
 export const MAX_WORKFLOWS = 300;
 export const MAX_TOTAL = 30 << 20;
+export const MAX_ACTIONS = 100;
+export const MAX_SCRIPTS = 50;
 export const SETTINGS_FILES = ['.claude/settings.json', '.gemini/settings.json', '.codex/config.toml'];
 
 // readCapped reads a fetch Response body, stopping once it passes max
@@ -133,21 +135,6 @@ export function isWorkflow(path) {
   return /^\.github\/workflows\/[^/]+\.(?:ya?ml|md)$/.test(path);
 }
 
-// localUses lists the directories of local actions ("uses: ./dir") in a
-// workflow or action file. The scanner decides what they mean; this only
-// says which files to fetch.
-export function localUses(text) {
-  const out = new Set();
-  const re = /\buses:\s*["']?\.\/([^\s"'@#]+)/g;
-  let m;
-  while ((m = re.exec(text)) !== null) {
-    const p = m[1].replace(/\/+$/, '');
-    if (!p || p.split('/').some((s) => s === '..' || s === '')) continue;
-    out.add(p);
-  }
-  return [...out];
-}
-
 // pickInitial chooses the first files to fetch from a recursive tree
 // listing: the workflows and the agent settings files. Returns
 // { fetch: [{path,size}], skipped: [messages], more: n }.
@@ -169,21 +156,57 @@ export function pickInitial(entries) {
   return { fetch, skipped, more };
 }
 
-// actionFiles finds the action.yml or action.yaml of each local action
-// directory that exists in the tree listing.
-export function actionFiles(dirs, entries) {
-  const have = new Map(entries.filter((e) => e && e.type === 'blob').map((e) => [e.path, e]));
-  const out = [];
-  for (const d of dirs) {
-    for (const name of ['action.yml', 'action.yaml']) {
-      const e = have.get(`${d}/${name}`);
-      if (e) {
-        out.push({ path: e.path, size: e.size || 0 });
-        break;
-      }
+const isAction = (p) => /(?:^|\/)action\.ya?ml$/.test(p);
+
+// wantedFiles turns the files the scanner asked for ("missing" in its
+// result) into downloads. With a full listing, only files that exist; with
+// a shortened one, every path is a guess, where a 404 is normal. Workflows
+// are left out: pickInitial chose those.
+export function wantedFiles(missing, entries, truncated) {
+  missing = missing.filter((path) => !isWorkflow(path));
+  if (truncated) return missing.map((path) => ({ path, size: 0, guess: true }));
+  const have = new Map(entries.filter((e) => e && e.type === 'blob').map((e) => [e.path, e.size || 0]));
+  return missing.filter((path) => have.has(path)).map((path) => ({ path, size: have.get(path) }));
+}
+
+// addLocalFiles downloads the local actions and scripts that the rules ask
+// for, and what those use, until they ask for nothing new. The scanner
+// itself says which, so the page reads what kryptcode scan would read.
+//   scan(files): the scanner's result as an object; fetchAll(items): puts
+//   the files it gets into files; seen: paths already tried.
+export async function addLocalFiles({ scan, files, skipped, entries, truncated, seen, fetchAll, onStep = () => {} }) {
+  // An action is looked up as action.yml and as action.yaml.
+  const room = { action: truncated ? 2 * MAX_ACTIONS : MAX_ACTIONS, script: MAX_SCRIPTS };
+  for (;;) {
+    const out = scan(files);
+    const items = wantedFiles(out.missing || [], entries, truncated)
+      .filter((t) => !seen.has(t.path) && !skipped.some((x) => x.startsWith(`${t.path}: `)));
+    if (items.length === 0) return;
+    const keep = [];
+    for (const kind of ['action', 'script']) {
+      const why = kind === 'action' ? `the page reads at most ${MAX_ACTIONS} local action files` : `the page reads at most ${MAX_SCRIPTS} scripts`;
+      const capped = capItems(items.filter((t) => isAction(t.path) === (kind === 'action')), room[kind], why);
+      room[kind] -= capped.keep.length;
+      skipped.push(...capped.skipped);
+      keep.push(...capped.keep);
+    }
+    const fresh = keep.filter((t) => {
+      if (t.size <= MAX_FILE) return true;
+      skipped.push(`${t.path}: larger than 2 MiB, not checked`);
+      return false;
+    });
+    onStep('Downloading the local actions and scripts workflows use...');
+    await fetchAll(fresh);
+    items.forEach((t) => seen.add(t.path));
+    if (!truncated) continue;
+    // Looked up by name: a local action whose action.yml and action.yaml
+    // both failed was not checked.
+    for (const d of new Set(fresh.filter((t) => isAction(t.path)).map((t) => t.path.replace(/\/?action\.ya?ml$/, '')))) {
+      const names = ['action.yml', 'action.yaml'].map((n) => (d ? `${d}/${n}` : n));
+      if (names.some((n) => files[n] !== undefined || skipped.some((x) => x.startsWith(`${n}: `)))) continue;
+      skipped.push(`${d || 'the action in the main folder'}: local action not found by name, not checked`);
     }
   }
-  return out;
 }
 
 // GitHubError carries what went wrong in words for the page.
@@ -215,25 +238,6 @@ export function apiError(res, what) {
 // accepted too, so the page works with either spelling.
 export function isUnclear(f) {
   return !!f && (f.certainty === 'unclear' || f.confidence === 'unclear' || f.unclear === true);
-}
-
-// Repository scripts a workflow runs, as kryptcode scan finds them
-// (scriptFileRe and requireRe in internal/scan/rules.go): the page
-// downloads them so a gate script that checks permission can be read.
-const SCRIPT_RUN_RE = /(?:^|\s)(?:node|python3?|bash|sh|tsx|ts-node|deno run|bun)\s+(?:[\w-]+\s+)*?\.?\/?((?:\.github|scripts|tools)\/[\w./-]+\.(?:js|mjs|cjs|ts|py|sh))/g;
-const SCRIPT_REQUIRE_RE = /require\(\s*['"]\$\{\{\s*github\.workspace\s*\}\}\/([^'"]+)['"]\s*\)|require\(\s*['"]\.\/([^'"]+)['"]\s*\)/g;
-
-export function scriptFiles(text) {
-  const out = new Set();
-  const add = (p) => {
-    if (!p) return;
-    const clean = p.replace(/^\.\//, '');
-    if (clean.startsWith('/') || clean.split('/').includes('..') || clean.length > 300) return;
-    out.add(clean);
-  };
-  for (const m of String(text).matchAll(SCRIPT_RUN_RE)) add(m[1]);
-  for (const m of String(text).matchAll(SCRIPT_REQUIRE_RE)) add(m[1] || m[2]);
-  return [...out];
 }
 
 // rawOutcome sorts a raw.githubusercontent.com answer: a 404 means the
