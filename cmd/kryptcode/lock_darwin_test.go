@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/Saivineeth147/kryptcode/internal/keystore/keystoretest"
 )
 
 func needLock(t *testing.T) {
@@ -28,6 +30,7 @@ func needLock(t *testing.T) {
 		why = fmt.Sprintf("no sandbox here, perhaps because this runs in one: %v %s", err, out)
 	}
 	if why == "" {
+		keystoretest.NeedsNoKeyShown(t)
 		return
 	}
 	if os.Getenv("KRYPTCODE_TEST_LOCK") == "require" {

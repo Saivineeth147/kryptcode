@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Saivineeth147/kryptcode/internal/keystore/keystoretest"
 	"github.com/Saivineeth147/kryptcode/internal/secrets"
 )
 
@@ -162,6 +163,7 @@ func TestOpPathAndEnvironment(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "bin", "op"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	keystoretest.ShowsKey(t)
 	t.Setenv("GH", "ghp_1234567890")
 	t.Setenv("ATOK", "agent-token-value")
 	t.Setenv("OP_SERVICE_ACCOUNT_TOKEN", "ops_FAKE")

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Saivineeth147/kryptcode/internal/keystore/keystoretest"
 )
 
 const fakeKey = "sk-FAKE-key-for-tests-0123456789"
@@ -127,6 +129,7 @@ func TestOnePasswordFailures(t *testing.T) {
 		check(t, nil, err, "", "exit code 1")
 	})
 	t.Run("own token and control characters in the message", func(t *testing.T) {
+		keystoretest.ShowsKey(t)
 		r := op(t, `printf 'bad token %s \033[2J here\n' "$OP_SERVICE_ACCOUNT_TOKEN" >&2; exit 1`)
 		r.Environ = []string{"PATH=" + os.Getenv("PATH"), "OP_SERVICE_ACCOUNT_TOKEN=ops_FAKE_service_token"}
 		if _, err := r.OnePassword(ref); err == nil || strings.Contains(err.Error(), "ops_FAKE") || strings.Contains(err.Error(), "\x1b") || !strings.Contains(err.Error(), "[hidden]") {
