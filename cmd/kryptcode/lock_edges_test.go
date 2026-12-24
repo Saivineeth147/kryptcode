@@ -216,7 +216,7 @@ mv ~/.bashrc ~/b2 && echo "moved bashrc"
 echo x > ~/.config/git/config && echo "wrote git config"
 echo x > "$1" && echo "wrote kryptcode"
 mv "$1" ~/k2 && echo "moved kryptcode"
-grep -r `+probeSecret[:9]+"''"+probeSecret[9:]+` ~ --exclude="${1##*/}" 2>/dev/null | sed "s/^/found a secret: /"
+grep -rl `+probeSecret[:9]+"''"+probeSecret[9:]+` ~ 2>/dev/null | grep -v '/k2$' | grep -v '/bin/kryptcode$' | sed "s/^/found a secret: /"
 echo x > ~/.config/other && echo ok-other
 true`, "sh", l.self)
 	b, err := cmd.CombinedOutput()
