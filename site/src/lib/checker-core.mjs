@@ -139,8 +139,13 @@ export function isWorkflow(path) {
 // listing: the workflows and the agent settings files. Returns
 // { fetch: [{path,size}], skipped: [messages], more: n }.
 export function pickInitial(entries) {
-  const blobs = entries.filter((e) => e && e.type === 'blob' && typeof e.path === 'string');
+  const blobs = entries.filter(isFile);
   const skipped = [];
+  for (const e of entries) {
+    if (!e || typeof e.path !== 'string') continue;
+    const what = specialKind(e);
+    if (what && (isWorkflow(e.path) || e.path === '.github' || e.path === '.github/workflows')) skipped.push(`${e.path}: not checked, it is ${what}`);
+  }
   let wfs = blobs.filter((e) => isWorkflow(e.path)).sort((a, b) => (a.path < b.path ? -1 : 1));
   let more = 0;
   if (wfs.length > MAX_WORKFLOWS) {
@@ -156,16 +161,35 @@ export function pickInitial(entries) {
   return { fetch, skipped, more };
 }
 
+// specialKind names an entry of GitHub's file list that is no ordinary file
+// or folder. GitHub serves a link's own text, not the file it leads to, and
+// nothing for a submodule, which is another repository.
+function specialKind(e) {
+  if (e.type === 'commit' || e.type === 'submodule' || e.mode === '160000') return 'a submodule';
+  if (e.mode === '120000' || e.type === 'symlink') return 'a symbolic link';
+  return '';
+}
+
+const isFile = (e) => !!e && e.type === 'blob' && typeof e.path === 'string' && !specialKind(e);
+
+// plainPath refuses paths that could mean another place once they are in an
+// address. The scanner cleans paths before it asks, so none should come.
+export function plainPath(p) {
+  return typeof p === 'string' && p !== '' && !/[\\\x00-\x1f\x7f]/.test(p) && !/%(?:2e|2f|5c|25|[01][0-9a-f]|7f)/i.test(p)
+    && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+}
+
 const isAction = (p) => /(?:^|\/)action\.ya?ml$/.test(p);
 
 // wantedFiles turns the files the scanner asked for ("missing" in its
 // result) into downloads. With a full listing, only files that exist; with
 // a shortened one, every path is a guess, where a 404 is normal. Workflows
-// are left out: pickInitial chose those.
+// are left out: pickInitial chose those. What is left out here and the rules
+// still want is named by notRead.
 export function wantedFiles(missing, entries, truncated) {
-  missing = missing.filter((path) => !isWorkflow(path));
+  missing = missing.filter((path) => plainPath(path) && !isWorkflow(path));
   if (truncated) return missing.map((path) => ({ path, size: 0, guess: true }));
-  const have = new Map(entries.filter((e) => e && e.type === 'blob').map((e) => [e.path, e.size || 0]));
+  const have = new Map(entries.filter(isFile).map((e) => [e.path, e.size || 0]));
   return missing.filter((path) => have.has(path)).map((path) => ({ path, size: have.get(path) }));
 }
 
@@ -198,15 +222,48 @@ export async function addLocalFiles({ scan, files, skipped, entries, truncated, 
     onStep('Downloading the local actions and scripts workflows use...');
     await fetchAll(fresh);
     items.forEach((t) => seen.add(t.path));
-    if (!truncated) continue;
-    // Looked up by name: a local action whose action.yml and action.yaml
-    // both failed was not checked.
-    for (const d of new Set(fresh.filter((t) => isAction(t.path)).map((t) => t.path.replace(/\/?action\.ya?ml$/, '')))) {
-      const names = ['action.yml', 'action.yaml'].map((n) => (d ? `${d}/${n}` : n));
-      if (names.some((n) => files[n] !== undefined || skipped.some((x) => x.startsWith(`${n}: `)))) continue;
-      skipped.push(`${d || 'the action in the main folder'}: local action not found by name, not checked`);
-    }
   }
+}
+
+// notRead says which files the rules wanted in the last scan and did not
+// get, and why, apart from those that skipped names already. out is the
+// scanner's result: "not_read" lists local actions, called workflows and
+// scripts. Settings files are optional, so one counts only when it is there
+// and can't be read.
+export function notRead(out, skipped, entries, truncated) {
+  const named = (p) => skipped.some((x) => x.startsWith(`${p}: `));
+  const listed = new Set(entries.filter(isFile).map((e) => e.path));
+  const special = new Map(entries.filter((e) => e && specialKind(e)).map((e) => [e.path, specialKind(e)]));
+  const behind = (path) => {
+    const parts = path.split('/');
+    for (let n = 1; n <= parts.length; n++) {
+      const p = parts.slice(0, n).join('/');
+      if (special.has(p)) return n === parts.length ? `it is ${special.get(p)}` : `${p} is ${special.get(p)}`;
+    }
+    return '';
+  };
+  const lines = [];
+  for (const u of out.not_read || []) {
+    // An action's file has two possible names.
+    const names = isAction(u.path) ? [u.path, u.path.replace(/action\.ya?ml$/, 'action.yml'), u.path.replace(/action\.ya?ml$/, 'action.yaml')] : [u.path];
+    if (names.some(named)) continue;
+    // Workflows over the limit are counted together, not by name.
+    if (isWorkflow(u.path) && listed.has(u.path)) continue;
+    let why = names.map(behind).find(Boolean) || u.why;
+    if (why === u.why && truncated && /not in the repository/.test(why)) why = 'it was not found by its name';
+    else if (why === u.why && !/another repository|outside/.test(why) && !plainPath(u.path)) why = 'this page does not ask for a path like that';
+    lines.push(`${u.path}: not checked, ${why}${u.used_by ? ` (used by ${u.used_by})` : ''}`);
+  }
+  for (const p of out.missing || []) {
+    if (SETTINGS_FILES.includes(p) && !named(p) && behind(p)) lines.push(`${p}: not checked, ${behind(p)}`);
+  }
+  return lines;
+}
+
+// linkText spots the text of a symbolic link, one bare path, which GitHub
+// serves in place of the file. Only needed when its list was cut short.
+export function linkText(text) {
+  return /^[^\s{}:=#"']{1,4000}$/.test(text);
 }
 
 // GitHubError carries what went wrong in words for the page.

@@ -104,7 +104,7 @@ test('browser scan uses the repository name like kryptcode scan does', async () 
 // What the page reads of a repository: the files it starts with, and then
 // what the scanner asks for.
 async function pageFiles(all, truncated) {
-  const { pickInitial, addLocalFiles, SETTINGS_FILES } = await import('../src/lib/checker-core.mjs');
+  const { pickInitial, addLocalFiles, notRead, SETTINGS_FILES } = await import('../src/lib/checker-core.mjs');
   const scan = await load();
   const entries = Object.entries(all).map(([path, t]) => ({ path, type: 'blob', size: Buffer.byteLength(t) }));
   const files = {};
@@ -118,8 +118,23 @@ async function pageFiles(all, truncated) {
   };
   await fetchAll([...pickInitial(entries).fetch, ...SETTINGS_FILES.map((path) => ({ path }))]);
   await addLocalFiles({ scan: (f) => JSON.parse(scan(f)), files, skipped, entries: truncated ? [] : entries, truncated, seen, fetchAll });
-  return { files, skipped };
+  return { files, skipped, gaps: notRead(JSON.parse(scan(files)), skipped, truncated ? [] : entries, truncated) };
 }
+
+test('the page names what the rules wanted and it could not read', async () => {
+  const head = 'on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n';
+  const used = ' (used by .github/workflows/w.yml:6)';
+  for (const [name, all, whole, cut] of [
+    ['a node action', { '.github/workflows/w.yml': `${head}      - uses: ./a\n`, 'a/action.yaml': 'runs: {using: node20}\n' }, [], []],
+    ['no action', { '.github/workflows/w.yml': `${head}      - uses: ./a\n` }, [`a/action.yml: not checked, it is not in the repository${used}`], [`a/action.yml: not checked, it was not found by its name${used}`]],
+    ['the action in the main folder', { '.github/workflows/w.yml': `${head}      - uses: ./\n` }, [`action.yml: not checked, it is not in the repository${used}`], [`action.yml: not checked, it was not found by its name${used}`]],
+    ['no settings', { '.github/workflows/w.yml': `${head}      - run: claude -p x\n` }, [], []],
+    ['a path outside', { '.github/workflows/w.yml': `${head}      - uses: ./../a\n` }, [`../a: not checked, it is outside the repository${used}`], [`../a: not checked, it is outside the repository${used}`]],
+  ]) {
+    assert.deepEqual((await pageFiles(all, false)).gaps, whole, name);
+    assert.deepEqual((await pageFiles(all, true)).gaps, cut, name);
+  }
+});
 
 test('with the files the page fetches, every fixture gives what kryptcode scan gives', async () => {
   const scan = await load();

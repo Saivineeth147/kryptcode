@@ -4,6 +4,7 @@
 package scan
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -106,6 +107,7 @@ type step struct {
 	With     map[string]value
 	Env      map[string]value
 	Line     int
+	File     string // the workflow it is in
 	Via      string // "path:line" of the local action this step came from, if any
 	// ContinueOnError is continue-on-error as written: "", a literal or
 	// an expression.
@@ -437,6 +439,9 @@ func parseWorkflow(path string, src []byte) (*workflow, error) {
 			ContinueOnError: text(get(jn, "continue-on-error")),
 			Outputs:         strMap(get(jn, "outputs")),
 		}
+		for i := range j.Steps {
+			j.Steps[i].File = path
+		}
 		j.RunsOn, j.SelfHosted = runsOnText(get(jn, "runs-on"))
 		j.Needs = strList(get(jn, "needs"))
 		if sec := get(jn, "secrets"); sec != nil {
@@ -466,7 +471,10 @@ func parseAction(src []byte) ([]step, error) {
 		return nil, err
 	}
 	runs := get(resolve(&doc), "runs")
-	if !strings.EqualFold(text(get(runs, "using")), "composite") {
+	switch using := text(get(runs, "using")); {
+	case using == "":
+		return nil, errors.New("no runs.using")
+	case !strings.EqualFold(using, "composite"):
 		return nil, nil
 	}
 	return parseSteps(get(runs, "steps")), nil

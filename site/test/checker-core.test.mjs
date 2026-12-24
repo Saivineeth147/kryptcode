@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isUnclear, wantedFiles, addLocalFiles,
+  isUnclear, wantedFiles, addLocalFiles, notRead, plainPath, linkText,
   parseInput, validRef, rawURL, blobURL, shareHash, readHash, pickInitial,
   apiError, MAX_FILE, MAX_WORKFLOWS, MAX_ACTIONS,
   rawOutcome, capItems, summarize,
@@ -137,8 +137,67 @@ test('addLocalFiles says what it did not read', async () => {
   assert.equal(many.asked.length, MAX_ACTIONS);
   assert.equal(many.skipped.length, 2);
   assert.match(many.skipped[0], /at most 100 local action files/);
-  const cut = await added({ w: ['a/action.yml', 'a/action.yaml', 'b/action.yml', 'b/action.yaml', 'action.yml', 'action.yaml', 'x.sh'] }, { 'a/action.yaml': 1 }, { truncated: true });
-  assert.deepEqual(cut.skipped, ['b: local action not found by name, not checked', 'the action in the main folder: local action not found by name, not checked']);
+});
+
+// ---- F-111: what the rules wanted and the page did not read ----
+
+const absent = 'it is not in the repository';
+
+test('notRead names files behind links and in submodules', () => {
+  const entries = [
+    { path: 'linked', type: 'blob', mode: '120000' },
+    { path: 'third', type: 'tree', mode: '040000' },
+    { path: 'third/sub', type: 'commit', mode: '160000' },
+    { path: 'c/action.yaml', type: 'blob', mode: '120000' },
+    { path: '.claude', type: 'blob', mode: '120000' },
+    { path: 'scripts/x.js', type: 'blob', mode: '100644' },
+    null,
+  ];
+  const want = (path) => ({ path, used_by: '.github/workflows/w.yml:7', why: absent });
+  const out = { not_read: ['linked/a/action.yml', 'third/sub/action.yml', 'c/action.yml', 'gone/action.yml', 'big/action.yml'].map(want), missing: ['.claude/settings.json', '.gemini/settings.json'] };
+  const by = ' (used by .github/workflows/w.yml:7)';
+  assert.deepEqual(notRead(out, ['big/action.yaml: larger than 2 MiB, not checked'], entries, false), [
+    `linked/a/action.yml: not checked, linked is a symbolic link${by}`,
+    `third/sub/action.yml: not checked, third/sub is a submodule${by}`,
+    `c/action.yml: not checked, it is a symbolic link${by}`,
+    `gone/action.yml: not checked, ${absent}${by}`,
+    '.claude/settings.json: not checked, .claude is a symbolic link',
+  ]);
+  assert.deepEqual(notRead({}, [], entries, false), []);
+  assert.deepEqual(notRead({ not_read: [want('x/action.yml')] }, [], [], true), [`x/action.yml: not checked, it was not found by its name${by}`]);
+  assert.deepEqual(notRead({ not_read: [{ path: 'o/r/.github/workflows/x.yml@v1', why: 'it is in another repository' }] }, [], [], true), ['o/r/.github/workflows/x.yml@v1: not checked, it is in another repository']);
+  assert.match(notRead({ not_read: [want('a%2fb/action.yml')] }, [], [], false)[0], /does not ask for a path like that/);
+  // A workflow over the limit is in the count of those left out; one that is not there has a line.
+  const wf = [{ path: '.github/workflows/z.yml', type: 'blob' }];
+  assert.deepEqual(notRead({ not_read: [want('.github/workflows/z.yml')] }, [], wf, false), []);
+  assert.equal(notRead({ not_read: [want('.github/workflows/y.yml')] }, [], wf, false).length, 1);
+});
+
+test('pickInitial names linked workflows and folders, and reads no link', () => {
+  const r = pickInitial([
+    { path: '.github/workflows/a.yml', type: 'blob', mode: '120000', size: 9 },
+    { path: '.github/workflows/b.yml', type: 'blob', mode: '100644', size: 9 },
+    { path: '.claude/settings.json', type: 'blob', mode: '120000', size: 9 },
+  ]);
+  assert.deepEqual(r.fetch.map((f) => f.path), ['.github/workflows/b.yml']);
+  assert.deepEqual(r.skipped, ['.github/workflows/a.yml: not checked, it is a symbolic link']);
+  assert.deepEqual(pickInitial([{ path: '.github', type: 'commit', mode: '160000' }]).skipped, ['.github: not checked, it is a submodule']);
+  assert.equal(pickInitial([{ path: '.github/workflows', type: 'blob', mode: '120000' }]).skipped.length, 1);
+});
+
+test('wantedFiles asks for plain paths only, and for no link', () => {
+  const bad = ['../x', 'a/../b', '/etc/x', 'a//b', './a', 'a\\b', 'a\nb', 'a\x00b', 'a%2fb', 'a%2F..', '%2e%2e/a', 'a%5cb', 'a%252fb', ''];
+  for (const p of bad) assert.equal(plainPath(p), false, JSON.stringify(p));
+  for (const p of ['a/action.yml', 'my act/action.yml', '.github/scripts/x.js', 'a..b/c', '100%/x', 'é/x']) assert.equal(plainPath(p), true, p);
+  const entries = bad.map((path) => ({ path, type: 'blob' }));
+  assert.deepEqual(wantedFiles(bad, entries, false), []);
+  assert.deepEqual(wantedFiles(bad, [], true), []);
+  assert.deepEqual(wantedFiles(['a/action.yml'], [{ path: 'a/action.yml', type: 'blob', mode: '120000' }], false), []);
+});
+
+test('linkText knows a link from a file', () => {
+  for (const t of ['../shared/action.yml', 'x']) assert.equal(linkText(t), true, t);
+  for (const t of ['', 'runs: {}', '{}', '../x\n', '#x']) assert.equal(linkText(t), false, t);
 });
 
 test('apiError explains GitHub answers', () => {

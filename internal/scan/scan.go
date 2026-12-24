@@ -36,6 +36,70 @@ type Result struct {
 	// asked for: local actions, called workflows and scripts. A caller that
 	// downloads files one by one can add them and scan again.
 	Missing []string `json:"missing,omitempty"`
+	// NotRead lists files that the rules follow but could not read. Notes
+	// names them too.
+	NotRead []Unread `json:"not_read,omitempty"`
+}
+
+// Unread is a file that a scanned file uses and that could not be read, so
+// what an agent in it could do is not in the result.
+type Unread struct {
+	Path   string `json:"path"`
+	UsedBy string `json:"used_by,omitempty"` // path:line
+	Why    string `json:"why"`
+}
+
+// NotCheckedPrefix starts the note for each file in NotRead.
+const NotCheckedPrefix = "not checked: "
+
+func (u Unread) note() string {
+	by := ""
+	if u.UsedBy != "" {
+		by = " (used by " + u.UsedBy + ")"
+	}
+	return NotCheckedPrefix + u.Path + by + ": " + u.Why
+}
+
+// unread records a file the rules wanted, once.
+func (a *analyzer) unread(p, usedBy, why string) {
+	if !strings.HasPrefix(p, "../") {
+		p = strings.TrimPrefix(p, "./")
+	}
+	if a.wanted[p] {
+		return
+	}
+	if a.wanted == nil {
+		a.wanted = map[string]bool{}
+	}
+	a.wanted[p] = true
+	a.notRead = append(a.notRead, Unread{Path: p, UsedBy: usedBy, Why: why})
+}
+
+var (
+	errOutside  = errors.New("outside the repository")
+	errTooLarge = fmt.Errorf("larger than %d bytes, skipped", maxFile)
+)
+
+func whyUnread(err error) string {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "it is not in the repository"
+	case errors.Is(err, errOutside):
+		return "it is a link to outside the repository"
+	case errors.Is(err, errTooLarge):
+		return "it is larger than 2 MiB"
+	}
+	return "it could not be read"
+}
+
+// readScript reads a repository file that a step runs.
+func (a *analyzer) readScript(s *step, f string) ([]byte, error) {
+	f = strings.TrimPrefix(f, "./")
+	b, err := a.readFile(f)
+	if err != nil {
+		a.unread(f, fmt.Sprintf("%s:%d", s.File, s.Line), whyUnread(err))
+	}
+	return b, err
 }
 
 // Options change how a scan reads a repository. The zero value is fine.
@@ -72,14 +136,29 @@ func RepoWith(root string, o Options) (*Result, error) {
 		return nil, err
 	}
 	var files []string
+	var links []Unread
 	for _, e := range entries {
 		n := e.Name()
-		if e.Type().IsRegular() && (strings.HasSuffix(n, ".yml") || strings.HasSuffix(n, ".yaml") || strings.HasSuffix(n, ".md")) {
+		if !strings.HasSuffix(n, ".yml") && !strings.HasSuffix(n, ".yaml") && !strings.HasSuffix(n, ".md") {
+			continue
+		}
+		switch {
+		case e.Type().IsRegular():
 			files = append(files, filepath.Join(dir, n))
+		case e.Type()&fs.ModeSymlink != 0:
+			links = append(links, Unread{Path: ".github/workflows/" + n, Why: "it is a symbolic link"})
 		}
 	}
 	sort.Strings(files)
-	return FilesWith(root, files, o)
+	res, err := FilesWith(root, files, o)
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range links {
+		res.NotRead = append(res.NotRead, u)
+		res.Notes = append(res.Notes, u.note())
+	}
+	return res, nil
 }
 
 var remoteRe = regexp.MustCompile(`(?m)^\s*url\s*=\s*\S*github\.com[:/]+([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?\s*$`)
@@ -132,7 +211,7 @@ func FilesWith(root string, files []string, o Options) (*Result, error) {
 	a.readFile = func(rel string) ([]byte, error) {
 		p, ok := a.inside(filepath.Join(absRoot, filepath.FromSlash(rel)))
 		if !ok {
-			return nil, fmt.Errorf("%s: outside the repository", rel)
+			return nil, fmt.Errorf("%s: %w", rel, errOutside)
 		}
 		return readLimited(p)
 	}
@@ -169,10 +248,12 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 			hasSource[f] = true
 		}
 	}
+	failed := map[string]bool{}
 	for _, f := range files {
 		rel := a.rel(f)
 		src, err := readWF(f)
 		if err != nil {
+			failed[rel] = true
 			res.Errors = append(res.Errors, err.Error())
 			continue
 		}
@@ -194,6 +275,7 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 			}
 			w, err = parseWorkflow(rel, src)
 			if err != nil {
+				failed[rel] = true
 				res.Errors = append(res.Errors, err.Error())
 				continue
 			}
@@ -209,13 +291,14 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 	for _, w := range wfs {
 		for _, j := range w.Jobs {
 			if !strings.HasPrefix(j.Uses, "./") {
-				if j.Uses != "" && strings.Contains(j.Uses, ".github/workflows/") {
-					a.notes = append(a.notes, fmt.Sprintf("%s:%d: job %q calls %s, which is in another repository and was not scanned", w.Path, j.Line, j.ID, j.Uses))
+				if j.Uses != "" {
+					a.unread(j.Uses, fmt.Sprintf("%s:%d", w.Path, j.Line), "it is in another repository")
 				}
 				continue
 			}
 			target, ok := a.localPath(strings.SplitN(j.Uses, "@", 2)[0])
 			if !ok {
+				a.unread(j.Uses, fmt.Sprintf("%s:%d", w.Path, j.Line), "it is outside the repository")
 				continue
 			}
 			ctx := context{Triggers: w.Triggers, CallerJob: j, CallerWF: w, Secrets: map[string]string{}}
@@ -229,13 +312,19 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 			}
 			callers[target] = append(callers[target], ctx)
 			if _, loaded := byPath[target]; !loaded {
-				if src, err := a.readFile(target); err == nil {
-					if cw, err := parseWorkflow(target, src); err == nil {
-						byPath[target] = cw
-						wfs = append(wfs, cw)
-						res.Files = append(res.Files, target)
-					}
+				src, err := a.readFile(target)
+				if err != nil {
+					a.unread(target, fmt.Sprintf("%s:%d", w.Path, j.Line), whyUnread(err))
+					continue
 				}
+				cw, err := parseWorkflow(target, src)
+				if err != nil {
+					a.unread(target, fmt.Sprintf("%s:%d", w.Path, j.Line), "it is not a workflow that can be parsed")
+					continue
+				}
+				byPath[target] = cw
+				wfs = append(wfs, cw)
+				res.Files = append(res.Files, target)
 			}
 		}
 	}
@@ -292,6 +381,12 @@ func (a *analyzer) run(root string, files []string, readWF func(string) ([]byte,
 
 	res.Agents = a.agents
 	res.Findings = dedupe(a.findings)
+	for _, u := range a.notRead {
+		if !failed[u.Path] { // Errors has the others
+			res.NotRead = append(res.NotRead, u)
+			a.notes = append(a.notes, u.note())
+		}
+	}
 	res.Notes = uniq(a.notes)
 	sort.SliceStable(res.Findings, func(i, j int) bool {
 		fi, fj := res.Findings[i], res.Findings[j]
@@ -318,7 +413,7 @@ func readLimited(p string) ([]byte, error) {
 		return nil, fmt.Errorf("%s: not a regular file", p)
 	}
 	if st.Size() > maxFile {
-		return nil, fmt.Errorf("%s: larger than %d bytes, skipped", p, maxFile)
+		return nil, fmt.Errorf("%s: %w", p, errTooLarge)
 	}
 	return os.ReadFile(p)
 }
@@ -622,10 +717,7 @@ func (a *analyzer) stepScriptFiles(st *step) []string {
 	}
 	var out []string
 	for _, f := range files {
-		if a.readFile == nil {
-			continue
-		}
-		if b, err := a.readFile(strings.TrimPrefix(f, "./")); err == nil {
+		if b, err := a.readScript(st, f); err == nil {
 			out = append(out, string(b))
 		}
 	}
@@ -933,6 +1025,9 @@ func (a *analyzer) checkAgentSettings() {
 	for _, f := range []file{{".claude/settings.json", "claude"}, {".gemini/settings.json", "gemini"}, {".codex/config.toml", "codex"}} {
 		src, err := a.readFile(f.path)
 		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				a.unread(f.path, "", whyUnread(err))
+			}
 			continue
 		}
 		s := string(src)
@@ -945,7 +1040,9 @@ func (a *analyzer) checkAgentSettings() {
 					Allow       []string `json:"allow"`
 				} `json:"permissions"`
 			}
-			if json.Unmarshal(src, &cfg) == nil {
+			if err := json.Unmarshal(src, &cfg); err != nil {
+				a.unread(f.path, "", "it is not JSON that can be parsed")
+			} else {
 				if cfg.Permissions.DefaultMode == "bypassPermissions" {
 					why = append(why, "permissions.defaultMode is bypassPermissions")
 				}

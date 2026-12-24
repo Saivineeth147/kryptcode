@@ -44,7 +44,7 @@ func MemoryWith(files map[string][]byte, o Options) (*Result, error) {
 	get := func(rel string) ([]byte, error) {
 		c, ok := memPath(rel)
 		if !ok {
-			return nil, fmt.Errorf("%s: outside the repository", rel)
+			return nil, fmt.Errorf("%s: %w", rel, errOutside)
 		}
 		b, ok := clean[c]
 		if !ok {
@@ -52,7 +52,7 @@ func MemoryWith(files map[string][]byte, o Options) (*Result, error) {
 			return nil, fmt.Errorf("%s: %w", c, fs.ErrNotExist)
 		}
 		if len(b) > maxFile {
-			return nil, fmt.Errorf("%s: larger than %d bytes, skipped", c, maxFile)
+			return nil, fmt.Errorf("%s: %w", c, errTooLarge)
 		}
 		return b, nil
 	}
