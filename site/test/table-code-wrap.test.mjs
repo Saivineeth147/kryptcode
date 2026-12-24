@@ -83,3 +83,10 @@ test('cell attributes stay, and each row counts from its first cell', () => {
   const out = stackWideTables(t);
   assert.match(out, /<td style="text-align:right" role="cell" data-label="Flag">x<\/td><td role="cell" data-label="Default">y<\/td>/);
 });
+
+test('a single token longer than 30 characters may wrap, 30 or fewer stay whole', () => {
+  const long = 'TestUnreadableResponseEncodingFailsClosed';
+  assert.equal(markWrappingCode(`<td><code>${long}</code></td>`), `<td><code class="can-wrap">${long}</code></td>`);
+  const edge = 'x'.repeat(30);
+  assert.equal(markWrappingCode(`<td><code>${edge}</code></td>`), `<td><code>${edge}</code></td>`);
+});

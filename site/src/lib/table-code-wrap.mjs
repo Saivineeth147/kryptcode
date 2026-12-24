@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Code in a docs table stays on one line, so a short token like --timeout
-// never splits at its hyphen. Code that holds a space gets class="can-wrap",
-// which docs.css lets break at spaces, so long messages do not widen a table.
+// never splits at its hyphen. Code that holds a space, or one token longer
+// than LONG characters (a Go test name), gets class="can-wrap", which docs.css
+// lets break, so long messages do not widen a table or run off a phone.
 //
 // Every table gets class="stack" and a data-label on each cell. On a phone
 // docs.css shows each row as a block, every cell under its column name (two
@@ -17,12 +18,13 @@ import { fileURLToPath } from 'node:url';
 
 const CELL = /<(td|th)(?:\s[^>]*)?>[\s\S]*?<\/\1>/g;
 const CODE = /<code>([\s\S]*?)<\/code>/g;
+const LONG = 30;
 
 export function markWrappingCode(html) {
   return html.replace(CELL, (cell) =>
     cell.replace(CODE, (whole, inner) => {
       const text = inner.replace(/<[^>]*>/g, '').trim();
-      return /\s/.test(text) ? `<code class="can-wrap">${inner}</code>` : whole;
+      return /\s/.test(text) || text.length > LONG ? `<code class="can-wrap">${inner}</code>` : whole;
     }),
   );
 }
