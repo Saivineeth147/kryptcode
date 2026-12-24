@@ -1,5 +1,5 @@
 {
-    "version": "0.5.0",
+    "version": "0.5.1",
     "description": "Secrets and permissions gateway for AI coding agents",
     "homepage": "https://kryptcode.com",
     "license": "Apache-2.0",
@@ -9,12 +9,12 @@
     ],
     "architecture": {
         "64bit": {
-            "url": "https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.0/kryptcode_0.5.0_windows_amd64.zip",
-            "hash": "ac0c11f719754f920779fbde9e054a19fef67b1bc661e5e1f1ba7484542c3f2e"
+            "url": "https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.1/kryptcode_0.5.1_windows_amd64.zip",
+            "hash": "45e177ca91e1faa18bfabafd1cde5d29311130a02a677c5db3a3a5c2804c5be1"
         },
         "arm64": {
-            "url": "https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.0/kryptcode_0.5.0_windows_arm64.zip",
-            "hash": "e1b5d6ed50c583356c1db8d40c66b71a8628b37276fe9a8139ff32e75ee5533f"
+            "url": "https://github.com/Saivineeth147/kryptcode/releases/download/v0.5.1/kryptcode_0.5.1_windows_arm64.zip",
+            "hash": "23e5b28e51ed4cc84180870261ca9bfa1fd313a8706256e5dd3c94cc080be277"
         }
     },
     "bin": "kryptcode.exe",

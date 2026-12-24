@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Device size test</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 12px; background: #888; }
+  #out { white-space: pre-wrap; background: #fff; padding: 8px; font: 12px/1.35 ui-monospace, monospace; }
+  #frames { display: flex; gap: 8px; align-items: flex-start; overflow: auto; }
+  iframe { border: 0; background: #fff; flex: none; }
+  body.view { margin: 0; background: #444; }
+  body.view h1, body.view #out { display: none; }
+</style>
+</head>
+<body>
+<h1>Device size test (preview only)</h1>
+<pre id="out">running…</pre>
+<div id="frames"></div>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var out = document.getElementById('out');
+  var frames = document.getElementById('frames');
+
+  var PAGES = ['/', '/check', '/research', '/benchmark', '/security', '/contact', '/conduct', '/privacy',
+    '/docs', '/docs/install', '/docs/quickstart', '/docs/faq', '/docs/agents/claude-code', '/docs/agents/codex',
+    '/docs/agents/copilot-cli', '/docs/agents/grok-build', '/docs/agents/muse-code', '/docs/agents/openclaw',
+    '/docs/agents/opencode', '/docs/agents/other', '/docs/agents/plugins', '/docs/architecture', '/docs/audit-log',
+    '/docs/changelog', '/docs/cli', '/docs/configuration', '/docs/examples', '/docs/hardening', '/docs/mcp',
+    '/docs/oauth', '/docs/refusals', '/docs/rules', '/docs/scan', '/docs/secrets', '/docs/testing',
+    '/docs/threat-model', '/docs/troubleshooting', '/docs/uninstall', '/no-such-page-404-test'];
+  var SIZES = (q.get('sizes') || '360,390,430,768,1024,1440').split(',').map(Number);
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function load(src, w, h) {
+    return new Promise(function (resolve) {
+      var f = document.createElement('iframe');
+      f.width = w; f.height = h;
+      f.style.width = w + 'px'; f.style.height = h + 'px';
+      // quiet=1 keeps the framed page out of the accessibility tree, so a
+      // browser snapshot of this page stays small; screenshots are unchanged.
+      if (q.get('quiet')) f.setAttribute('aria-hidden', 'true');
+      var done = false;
+      f.onload = function () { if (!done) { done = true; resolve(f); } };
+      setTimeout(function () { if (!done) { done = true; resolve(f); } }, 15000);
+      f.src = src;
+      frames.appendChild(f);
+    });
+  }
+
+  // Phones draw no scrollbar, so the page gets the full width, as there.
+  function noScrollbar(doc) {
+    var s = doc.createElement('style');
+    s.textContent = 'html{scrollbar-width:none}html::-webkit-scrollbar{display:none}';
+    doc.head.appendChild(s);
+  }
+
+  function name(el) {
+    var s = el.tagName.toLowerCase();
+    if (el.id) s += '#' + el.id;
+    if (typeof el.className === 'string' && el.className.trim()) s += '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.');
+    var t = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    return t ? s + ' "' + t + '"' : s;
+  }
+
+  function measure(win) {
+    var doc = win.document, vw = doc.documentElement.clientWidth;
+    var res = { vw: vw, scrollW: Math.max(doc.documentElement.scrollWidth, doc.body.scrollWidth), cut: [], inner: [] };
+    var all = doc.body.querySelectorAll('*'), bad = new Set();
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i], cs = win.getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      var r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) continue;
+      var ox = cs.overflowX;
+      if ((ox === 'auto' || ox === 'scroll') && el.scrollWidth > el.clientWidth + 1) {
+        res.inner.push(name(el).slice(0, 60) + ' ' + el.scrollWidth + '/' + el.clientWidth);
+      }
+      if (r.right <= vw + 1 && r.left >= -1) continue;
+      var held = false;
+      for (var p = el.parentElement; p && p !== doc.body; p = p.parentElement) {
+        var pox = win.getComputedStyle(p).overflowX;
+        if (pox !== 'visible') {
+          var pr = p.getBoundingClientRect();
+          if (pr.right <= vw + 1 && pr.left >= -1) { held = true; break; }
+        }
+      }
+      if (!held) bad.add(el);
+    }
+    bad.forEach(function (el) {
+      for (var c = el.firstElementChild; c; c = c.nextElementSibling) if (bad.has(c)) return;
+      var r = el.getBoundingClientRect(), fixed = win.getComputedStyle(el).position === 'fixed';
+      res.cut.push(name(el) + ' [' + Math.round(r.left) + '..' + Math.round(r.right) + ']' + (fixed ? ' fixed' : ''));
+    });
+    return res;
+  }
+
+  async function run() {
+    frames.style.visibility = 'hidden';
+    var lines = [], cutCount = 0, innerCount = 0, measured = 0;
+    for (var pi = 0; pi < PAGES.length; pi++) {
+      frames.textContent = '';
+      var loaded = await Promise.all(SIZES.map(function (w) { return load(PAGES[pi], w, 800); }));
+      for (var k = 0; k < loaded.length; k++) {
+        var f = loaded[k], w = SIZES[k];
+        try {
+          var win = f.contentWindow;
+          noScrollbar(win.document);
+          if (win.document.fonts) await win.document.fonts.ready;
+          await sleep(250);
+          var m = measure(win);
+          measured++;
+          if (m.cut.length) { cutCount++; lines.push('CUT ' + PAGES[pi] + ' @' + w + ' (vw ' + m.vw + ', scrollW ' + m.scrollW + '): ' + m.cut.slice(0, 6).join(' | ')); }
+          if (m.inner.length) { innerCount++; lines.push('inner ' + PAGES[pi] + ' @' + w + ': ' + m.inner.slice(0, 4).join(' | ') + (m.inner.length > 4 ? ' (+' + (m.inner.length - 4) + ')' : '')); }
+        } catch (e) {
+          lines.push('ERROR ' + PAGES[pi] + ' @' + w + ': ' + e.message);
+        }
+      }
+      out.textContent = 'running ' + (pi + 1) + '/' + PAGES.length + '\n' + lines.join('\n');
+    }
+    frames.textContent = '';
+    out.textContent = 'DONE measured=' + measured + ' pages=' + PAGES.length + ' sizes=' + SIZES.join(',') +
+      ' cut=' + cutCount + ' inner=' + innerCount + '\n' + lines.join('\n');
+  }
+
+  async function view() {
+    document.body.className = 'view';
+    var w = Number(q.get('w') || 390), h = Number(q.get('h') || 844);
+    if (q.get('theme')) { try { localStorage.setItem('theme', q.get('theme')); } catch (e) {} }
+    var f = await load(q.get('view'), w, h);
+    var doc = f.contentWindow.document;
+    noScrollbar(doc);
+    await sleep(400);
+    if (q.get('sel')) { var el = doc.querySelector(q.get('sel')); if (el) el.scrollIntoView(); }
+    if (q.get('y')) f.contentWindow.scrollTo(0, Number(q.get('y')));
+    if (q.get('click')) { var b = doc.querySelector(q.get('click')); if (b) b.click(); }
+  }
+
+  if (q.get('view')) view(); else run();
+})();
+</script>
+</body>
+</html>

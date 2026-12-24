@@ -288,6 +288,60 @@
   background: var(--surface-2);
 }
 
+/* On phones each docs table shows each row as a block, every cell under its
+   column name (see src/lib/table-code-wrap.mjs). */
+@media (max-width: 600px) {
+  .prose table.stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .prose table.stack tbody,
+  .prose table.stack tr,
+  .prose table.stack td {
+    display: block;
+  }
+  .prose table.stack tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .prose table.stack tbody tr:hover {
+    background: none;
+  }
+  .prose table.stack td {
+    padding: 0 8px 0 0;
+    border: 0;
+  }
+  .prose table.stack td + td {
+    margin-top: 8px;
+  }
+  .prose table.stack td:empty {
+    display: none;
+  }
+  .prose table.stack td::before {
+    content: attr(data-label);
+    content: attr(data-label) / "";
+    display: block;
+    margin-bottom: 2px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .prose table.stack td[data-label=""]::before,
+  .prose table.stack.two td::before {
+    content: none;
+  }
+  .prose table.stack.two td:first-child {
+    font-weight: 600;
+  }
+  .prose table.stack.two td + td {
+    margin-top: 4px;
+  }
+}
+
 /* prev / next */
 .pager {
   display: grid;
@@ -382,6 +436,14 @@
 .prose th code {
   white-space: nowrap;
   overflow-wrap: normal;
+}
+
+.prose td code.can-wrap,
+.prose th code.can-wrap {
+  white-space: normal;
+  overflow-wrap: break-word;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .side,
 .toc {

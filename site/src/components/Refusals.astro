@@ -19,16 +19,16 @@ const rows = [
       <p>The cases that usually slip through a proxy are handled on purpose. Every reason is on the <a href="/docs/refusals">refusal codes</a> page.</p>
     </div>
     <div class="table-wrap card reveal">
-      <table>
+      <table role="table">
         <caption class="sr-only">Requests KryptCode refuses and what happens</caption>
-        <thead>
-          <tr><th scope="col">Request</th><th scope="col">Result</th></tr>
+        <thead role="rowgroup">
+          <tr role="row"><th scope="col" role="columnheader">Request</th><th scope="col" role="columnheader">Result</th></tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map(([req, res, kind]) => (
-            <tr>
-              <td>{req}</td>
-              <td><span class={kind === 'deny' ? 'tag-deny' : 'pill'}>{kind === 'deny' ? 'refused' : 'by design'}</span> <span class="res">{res}</span></td>
+            <tr role="row">
+              <td role="cell">{req}</td>
+              <td role="cell"><span class={kind === 'deny' ? 'tag-deny' : 'pill'}>{kind === 'deny' ? 'refused' : 'by design'}</span> <span class="res">{res}</span></td>
             </tr>
           ))}
         </tbody>
@@ -75,5 +75,40 @@ const rows = [
   .res {
     display: inline;
     margin-left: 6px;
+  }
+  /* On phones each row becomes a card line: the request, then the result
+     under it, so nothing sits off the right edge. The role attributes keep
+     the table readable as a table to screen readers. */
+  @media (max-width: 600px) {
+    table {
+      min-width: 0;
+    }
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    tr {
+      display: block;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    tbody tr:last-child {
+      border-bottom: 0;
+    }
+    td,
+    td:first-child {
+      display: block;
+      width: auto;
+      padding: 0;
+      border: 0;
+    }
+    td:first-child {
+      font-weight: 500;
+      margin-bottom: 6px;
+    }
   }
 </style>
