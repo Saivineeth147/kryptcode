@@ -217,11 +217,17 @@ def test_genai_sync_and_async(alpha, upstream, seen):
 async def test_adk_agent(alpha, upstream, seen):
     pytest.importorskip("google.adk")
     from google.adk.agents import LlmAgent
+    from google.adk.models.google_llm import Gemini
     from google.adk.runners import InMemoryRunner
     from google.genai import types
 
     from kryptcode.integrations.google_adk import gemini
 
+    if "client" not in Gemini.model_fields:
+        # Before 2.8.0.
+        with pytest.raises(ImportError, match="2.8.0"):
+            gemini(alpha, "lab", base_url=upstream)
+        return
     agent = LlmAgent(name="helper", model=gemini(alpha, "lab", base_url=upstream), instruction="Answer.")
     runner = InMemoryRunner(agent=agent, app_name="kc")
     session = await runner.session_service.create_session(app_name="kc", user_id="u")

@@ -5,6 +5,7 @@
 
 The client holds the placeholder exported as GEMINI_API_KEY (or the name
 you pass); KryptCode swaps it in the x-goog-api-key header on the way out.
+gemini needs google-adk 2.8.0 or newer.
 """
 
 from __future__ import annotations
@@ -32,4 +33,8 @@ def gemini(gw: Any, model: str, *, api_key_env: str = "GEMINI_API_KEY", base_url
     """An ADK Gemini model whose calls go through KryptCode."""
     from google.adk.models.google_llm import Gemini
 
+    # Before 2.8.0 ADK drops our client without a word and makes its own, with a key from the environment.
+    if "client" not in Gemini.model_fields:
+        raise ImportError("gemini needs google-adk 2.8.0 or newer; "
+                          "older ones would call Gemini without KryptCode")
     return Gemini(model=model, client=genai_client(gw, api_key_env=api_key_env, base_url=base_url), **kwargs)
