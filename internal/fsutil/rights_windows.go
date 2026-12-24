@@ -175,7 +175,7 @@ func accountName(sid string) string {
 	if err != nil {
 		return sid
 	}
-	if domain != "" && !strings.HasPrefix(sid, "S-1-1-") && !strings.HasPrefix(sid, "S-1-5-32-") {
+	if domain != "" && strings.HasPrefix(sid, "S-1-5-21-") { // the others are the same on every PC
 		name = domain + `\` + name
 	}
 	return name
@@ -303,6 +303,7 @@ func descriptor(folder, public bool) (syscall.Handle, error) {
 		return 0, err
 	}
 	var sd syscall.Handle
+	//nolint:gosec // the call needs the addresses
 	if ok, _, err := procDescriptorFromText.Call(uintptr(unsafe.Pointer(utf16(text))), 1, uintptr(unsafe.Pointer(&sd)), 0); ok == 0 {
 		return 0, fmt.Errorf("making an access list: %w", err)
 	}
@@ -427,6 +428,7 @@ func Close(path string, public bool) error {
 	defer syscall.LocalFree(sd) //nolint:errcheck // nothing to do about it
 	var list *acl
 	var there, byDefault uint32
+	//nolint:gosec // the call needs the addresses
 	if ok, _, err := procGetDACL.Call(uintptr(sd), uintptr(unsafe.Pointer(&there)), uintptr(unsafe.Pointer(&list)), uintptr(unsafe.Pointer(&byDefault))); ok == 0 || there == 0 {
 		return fmt.Errorf("making an access list: %w", err)
 	}
@@ -438,6 +440,7 @@ func Close(path string, public bool) error {
 		}
 		what |= 0x1
 	}
+	//nolint:gosec // the call needs the addresses
 	if e, _, _ := procSetNamedSecurityInfo.Call(uintptr(unsafe.Pointer(utf16(longPath(path)))), 1, what,
 		uintptr(unsafe.Pointer(owner)), 0, uintptr(unsafe.Pointer(list)), 0); e != 0 {
 		return &os.PathError{Op: "change the rights of", Path: path, Err: syscall.Errno(e)}

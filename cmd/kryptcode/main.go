@@ -351,6 +351,11 @@ func cmdInit(args []string) error {
 		return err
 	}
 	dir := filepath.Dir(*path)
+	if !fileExists(ca.KeyPath(dir)) {
+		if err := fsutil.CanProtect(dir); err != nil {
+			return err
+		}
+	}
 	if err := fsutil.MkdirPrivate(dir); err != nil {
 		return err
 	}

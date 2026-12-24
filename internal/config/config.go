@@ -348,7 +348,7 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 		case a.TokenFile != "":
 			file := expand(a.TokenFile, baseDir, getenv)
 			c.PrivateFiles = append(c.PrivateFiles, file)
-			v, err := c.readSecretFile(where, file)
+			v, err := readSecretFile(file)
 			if err != nil && o.SignIn == "" {
 				bad("%s: %v", where, err)
 			}
@@ -475,9 +475,12 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 				bad("%s: environment variable %s is not set", where, s.FromEnv)
 			}
 		case s.FromFile != "":
-			v, err := c.readSecretFile(where, expand(s.FromFile, baseDir, getenv))
+			file := expand(s.FromFile, baseDir, getenv)
+			v, err := readSecretFile(file)
 			if err != nil {
 				bad("%s: %v", where, err)
+			} else if note := fsutil.Note(file); note != "" {
+				c.Warnings = append(c.Warnings, where+": "+note)
 			}
 			sec.Value = []byte(v)
 		case s.Value != "":
@@ -746,7 +749,7 @@ func (c *Config) PrivateValues(getenv func(string) string, except string) []Priv
 	return out
 }
 
-func (c *Config) readSecretFile(where, path string) (string, error) {
+func readSecretFile(path string) (string, error) {
 	if err := fsutil.CheckPrivate(path); err != nil {
 		return "", err
 	}
@@ -757,9 +760,6 @@ func (c *Config) readSecretFile(where, path string) (string, error) {
 	v := fileText(b)
 	if v == "" {
 		return "", fmt.Errorf("%s is empty", path)
-	}
-	if note := fsutil.Note(path); note != "" {
-		c.Warnings = append(c.Warnings, where+": "+note)
 	}
 	return v, nil
 }
