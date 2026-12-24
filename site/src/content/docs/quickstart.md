@@ -61,7 +61,7 @@ kryptcode exec --agent claude-code -- curl.exe -s -o NUL -w "%{http_code}" -H "A
 Then look at the record:
 
 ```sh
-tail -n 1 ~/.kryptcode/audit.jsonl  # one line per decision; secrets are never written
+tail -n 1 ~/.kryptcode/audit.jsonl  # one line per request; secrets are never written
 ```
 
 In PowerShell: `Get-Content ~\.kryptcode\audit.jsonl -Tail 1`.
@@ -78,8 +78,8 @@ If the agent is tricked into sending the placeholder to any other host, that hos
 
 ## Next
 
-- Set up [Codex](/docs/agents/codex), [OpenCode](/docs/agents/opencode), [OpenClaw](/docs/agents/openclaw) or [another agent](/docs/agents/other).
+- Set up [Codex](/docs/agents/codex), [OpenCode](/docs/agents/opencode), [OpenClaw](/docs/agents/openclaw), [Grok Build](/docs/agents/grok-build), [Muse Code](/docs/agents/muse-code), [GitHub Copilot CLI](/docs/agents/copilot-cli) or [another agent](/docs/agents/other).
 - Write [rules](/docs/rules) for the hosts your agents need, or start from an [example config](/docs/examples).
 - Use the [OAuth broker](/docs/oauth) so agents never hold a refresh token: `kryptcode login github`.
 - Add [MCP tool rules](/docs/mcp).
-- For hard isolation, run the agent in a container whose only way out is KryptCode: [Hardening](/docs/hardening).
+- For hard isolation, start the agent with `kryptcode exec --lock` on Linux (5.12 or later) and macOS, or run it in a container whose only way out is KryptCode: [Hardening](/docs/hardening).

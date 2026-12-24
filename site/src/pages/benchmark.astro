@@ -83,7 +83,7 @@ const total = groups.reduce((n, g) => n + g.rows.length, 0);
     <section aria-labelledby="ahead-h">
       <h2 id="ahead-h">Where the others are ahead, or the test is silent</h2>
       <ul>
-        <li>Agent Vault has a container isolation mode with an egress firewall, and its docs recommend running it on a separate machine. KryptCode is not a sandbox: an agent running as the same OS user can read its files. This test does not cover that.</li>
+        <li>Agent Vault has a container isolation mode with an egress firewall, and its docs recommend running it on a separate machine. KryptCode by itself is not a sandbox: an agent running as the same OS user can read its files, unless you start it with <code>kryptcode exec --lock</code> (Linux 5.12 or later, and macOS). This test does not cover that.</li>
         <li>OneCLI has a dashboard, approvals in the browser, about 75 built-in OAuth apps and a hosted service. None of that is scored here.</li>
         <li>Agent Vault's maker marks this open-source binary as no longer recommended and points to Agent Vault inside Infisical, a hosted service that was not tested.</li>
         <li>Not tested: real agents, real services, performance, and secrets taken from disk or process memory.</li>

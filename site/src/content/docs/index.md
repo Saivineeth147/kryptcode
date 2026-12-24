@@ -10,7 +10,7 @@ It is one Go binary and one YAML file. There is no server to host, no account an
 
 - [Install](/docs/install): one line on macOS, Linux and Windows.
 - [Quick start](/docs/quickstart): from nothing to a checked setup and an agent running through KryptCode in about five minutes.
-- [Agent guides](/docs/agents/claude-code): Claude Code, Codex, OpenCode, OpenClaw, or [any other agent](/docs/agents/other).
+- [Agent guides](/docs/agents/claude-code): Claude Code, Codex, OpenCode, OpenClaw, Grok Build, Muse Code, GitHub Copilot CLI, or [any other agent](/docs/agents/other).
 
 ## How it works
 
@@ -35,7 +35,7 @@ Read more in [Architecture](/docs/architecture).
 - [Rules](/docs/rules): allow, ask or deny by host, path, method and agent.
 - [OAuth broker](/docs/oauth): sign in once; refresh tokens never reach the agent.
 - [MCP tool rules](/docs/mcp): allow, ask or deny each tool on remote MCP servers.
-- [Audit log](/docs/audit-log): one JSON line per decision.
+- [Audit log](/docs/audit-log): one JSON line per request.
 
 ## Reference
 
@@ -49,4 +49,4 @@ Read more in [Architecture](/docs/architecture).
 - [Testing](/docs/testing): how it is tested.
 - [Leak test](/benchmark): 22 attacks run against KryptCode, OneCLI and Agent Vault.
 
-KryptCode is not a sandbox. An agent with an unrestricted shell running as your user can go around it. The [threat model](/docs/threat-model) explains how to isolate it when you need to.
+By itself, KryptCode is not a sandbox: an agent with an unrestricted shell running as your user can go around it. On Linux (5.12 or later) and macOS, [`kryptcode exec --lock`](/docs/cli#the-lock) closes that way: the agent then reaches the network only through KryptCode, and cannot read its files. On Windows, use [containers](/docs/hardening#containers). The [threat model](/docs/threat-model) says what the lock does not cover.

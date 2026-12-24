@@ -2,12 +2,15 @@
 const groups = [
   {
     h: 'Coding agents',
-    p: 'Started with kryptcode exec, no changes to the agent.',
+    p: 'Started with kryptcode exec (OpenClaw with kryptcode env), no changes to the agent.',
     items: [
       { n: 'Claude Code', s: 'tested', href: '/docs/agents/claude-code' },
       { n: 'Codex', s: 'tested', href: '/docs/agents/codex' },
       { n: 'OpenCode', s: 'tested', href: '/docs/agents/opencode' },
-      { n: 'OpenClaw', s: 'guide', href: '/docs/agents/openclaw' },
+      { n: 'OpenClaw', s: 'checked', href: '/docs/agents/openclaw' },
+      { n: 'Grok Build', s: 'checked', href: '/docs/agents/grok-build' },
+      { n: 'Muse Code', s: 'checked', href: '/docs/agents/muse-code' },
+      { n: 'GitHub Copilot CLI', s: 'checked', href: '/docs/agents/copilot-cli' },
       { n: 'MCP Python SDK', s: 'tested', href: '/docs/mcp' },
     ],
   },
@@ -35,7 +38,7 @@ const groups = [
 ];
 const label: Record<string, string> = {
   tested: 'Tested end to end',
-  guide: 'Setup guide',
+  checked: 'Checked, see the guide',
   preset: 'Built-in preset',
   discovery: 'Finds the sign-in server itself',
   generic: 'Any standard server',
@@ -67,7 +70,7 @@ const label: Record<string, string> = {
         </div>
       ))}
     </div>
-    <p class="fine reveal">"Tested end to end" means the agent was run through KryptCode for real on December 20, 2026. OpenClaw has a setup guide but was not tested end to end yet.</p>
+    <p class="fine reveal">"Tested end to end" means the agent was run through KryptCode for real on December 20, 2026. "Checked" means it was run through KryptCode with made-up keys and a test server in place of the model; the guide names the version.</p>
   </div>
 </section>
 

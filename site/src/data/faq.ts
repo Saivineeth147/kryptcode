@@ -5,11 +5,11 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: 'Is KryptCode a sandbox?',
-    a: 'No. It controls what an agent can do through its normal network tools. An agent with an unrestricted shell as your user can go around it. Run KryptCode as a separate OS user or in a container, and give the agent a network whose only way out is KryptCode, if you need hard isolation.',
+    a: 'Not by itself. It controls what an agent can do through its normal network tools, and an agent with an unrestricted shell as your user can go around it. On Linux (5.12 or later) and macOS, kryptcode exec --lock has the operating system close that way: the agent reaches the network only through KryptCode and cannot read its files. On Windows, run KryptCode and the agent in containers, so that KryptCode is the only way out.',
   },
   {
     q: 'Where do my real secrets live?',
-    a: 'In KryptCode\u2019s own process: read from its environment or from a file when it starts. OAuth sign-ins are saved in ~/.kryptcode as JSON files that only your user can read, and the refresh tokens in them never go to an agent.',
+    a: 'In KryptCode\u2019s own process: read from its environment, from a file or from the macOS keychain when it starts. OAuth sign-ins are saved in ~/.kryptcode as JSON files that only your user can read, and the refresh tokens in them never go to an agent.',
   },
   {
     q: 'Does KryptCode send data anywhere?',
@@ -17,7 +17,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: 'Which agents does it work with?',
-    a: 'Claude Code, Codex and OpenCode were tested end to end through KryptCode, along with the official MCP Python SDK client. OpenClaw has a setup guide too. Anything that honors HTTPS_PROXY and a CA file should work: Node, Python, Go, curl and git.',
+    a: 'Claude Code, Codex and OpenCode were tested end to end through KryptCode, along with the official MCP Python SDK client. OpenClaw, Grok Build, Muse Code and GitHub Copilot CLI were checked with made-up keys and a test server. All of them have a setup guide. Anything that honors HTTPS_PROXY and a CA file should work: Node, Python, Go, curl and git.',
   },
   {
     q: 'What about the local certificate authority?',
@@ -29,7 +29,7 @@ export const faqs: { q: string; a: string }[] = [
   },
   {
     q: 'Which platforms does it run on?',
-    a: 'It builds for macOS, Linux and Windows on amd64 and arm64. Each release has binaries for all six, with a signed checksum file and build provenance, and the one-line installers cover all of them.',
+    a: 'macOS (13 or newer), Windows (10 or Server 2016, or newer) and Linux (kernel 3.2 or newer), each on amd64 and arm64. Each release has binaries for all six, with a signed checksum file and build provenance, and the one-line installers cover all of them.',
   },
   {
     q: 'What does it cost?',

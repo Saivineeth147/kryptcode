@@ -20,8 +20,9 @@ Set exactly one of:
 
 | Field | Use it for |
 |---|---|
-| `from_env: NAME` | Most cases. The value is read from KryptCode's environment when `kryptcode run` starts, so it never appears in a file. |
-| `from_file: PATH` | A file readable only by your user (KryptCode refuses files others can read). Trailing line breaks are removed. |
+| `from_env: NAME` | Most cases. The value is read from KryptCode's environment when `kryptcode run` starts, so it does not have to be in a file. |
+| `from_file: PATH` | A file readable only by your user (KryptCode refuses files others can read; not checked on Windows). Trailing line breaks are removed. |
+| `from_keychain: {service: NAME, account: NAME}` | macOS only. The value is read from your keychain when `kryptcode run` starts, so it is in no file and no environment variable. See [Keys from the macOS keychain](/docs/configuration#keys-from-the-macos-keychain). |
 | `value: ...` | Testing only. `kryptcode check` warns about it. |
 
 Values must be at least 8 characters, so they can be found reliably in responses and logs, and may not contain line breaks.
@@ -49,10 +50,12 @@ To refuse such requests instead:
 unbound_placeholder: deny
 ```
 
-They then fail with `403` and reason `placeholder_for_other_host`, `placeholder_not_allowed_here` or `secret_over_plain_http`.
+They then fail with `403` and reason `placeholder_for_other_host`, `placeholder_not_allowed_here` or `secret_over_plain_http`. OAuth placeholders have [rules of their own](/docs/refusals#placeholders).
+
+One thing is passed on either way: a request body that KryptCode cannot read, for example one compressed with `br` or `zstd`. A placeholder in it stays a placeholder.
 
 ## Echoes
 
 Some servers send the credential back: error pages, debug endpoints, request inspectors, redirect URLs. KryptCode turns every secret it knows back into its placeholder in response headers, bodies (also gzip and streamed responses), trailers and WebSocket messages from the server. It finds the plain value, its URL- and JSON-escaped forms, hex (upper and lower case) and base64 (standard and URL-safe, padded or not, also inside a longer base64 text such as a Basic auth header).
 
-A secret split across two fields, hashed, encrypted or in another encoding gets through. See the [threat model](/docs/threat-model).
+A secret split across two fields, hashed, encrypted or in another encoding gets through. So does the start of a secret when an answer ends partway through it, as an error message does that quotes only the first 100 characters of a request. An agent can use that to find the whole secret, so do not bind a secret to a host with such an echo. See the [threat model](/docs/threat-model).

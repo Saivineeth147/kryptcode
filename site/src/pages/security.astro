@@ -39,7 +39,7 @@ import SiteForm from '../components/SiteForm.astro';
 
     <h2 id="scope">Scope</h2>
     <p><strong>In scope:</strong> anything that lets a real secret, access token or refresh token reach an agent, a log, or a host it is not bound to; ways around host, path, method or agent rules; certificate or TLS handling flaws; flaws in the OAuth broker (PKCE, state, DPoP, refresh-token rotation); unsafe defaults.</p>
-    <p><strong>Out of scope,</strong> because they are documented limits: an agent with a full shell as the same OS user reading KryptCode's files or process memory, or bypassing <code>HTTPS_PROXY</code>; data sent to hosts you allowed; secrets a server echoes back split across fields, hashed, or in encodings KryptCode does not scan; WebSocket messages sent by the agent. The <a href="/docs/threat-model">threat model</a> lists them all.</p>
+    <p><strong>Out of scope,</strong> because they are documented limits: without <code>kryptcode exec --lock</code>, an agent with a full shell as the same OS user reading KryptCode's files or process memory, or bypassing <code>HTTPS_PROXY</code>; data sent to hosts you allowed; secrets a server echoes back split across fields, hashed, or in encodings KryptCode does not scan; WebSocket messages sent by the agent. The <a href="/docs/threat-model">threat model</a> lists them all.</p>
 
     <h2 id="safe-harbor">Safe harbor</h2>
     <p>We will not take legal action against good-faith research that follows this policy, stays within scope, uses only accounts and data you own, and gives us reasonable time to fix before disclosure.</p>

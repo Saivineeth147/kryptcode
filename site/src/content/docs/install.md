@@ -2,7 +2,17 @@
 title: "Install"
 description: "Install KryptCode in one line on macOS, Linux and Windows, or by hand, with go install, from source or in Docker."
 ---
-KryptCode is a single program with nothing else to install. It runs on macOS, Linux and Windows, on Intel, AMD and Arm.
+KryptCode is a single program with nothing else to install. It runs on macOS, Linux and Windows, on 64-bit Intel, AMD and Arm.
+
+| System | Oldest version |
+|---|---|
+| macOS | 13 (Ventura) |
+| Windows | Windows 10, Windows Server 2016 |
+| Linux | kernel 3.2 |
+
+These are the limits of Go 1.27, which builds the releases. [`kryptcode exec --lock`](/docs/cli#the-lock) needs macOS, or Linux 5.12 or later.
+
+<!-- TESTED-ON-LINE -->
 
 ## macOS and Linux
 

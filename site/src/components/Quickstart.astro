@@ -8,29 +8,50 @@ const agents = [
     id: 'claude',
     name: 'Claude Code',
     cmd: 'kryptcode exec --agent claude-code -- claude',
-    note: 'Claude Code reads the standard proxy variables and trusts the KryptCode CA through NODE_EXTRA_CA_CERTS. For background agents, put the output of kryptcode env --agent claude-code in the env block of ~/.claude/settings.json.',
+    note: 'Claude Code reads the standard proxy variables and trusts the KryptCode CA through NODE_EXTRA_CA_CERTS. Background agents (claude --bg) need the variables from kryptcode env --agent claude-code in the env block of ~/.claude/settings.json instead.',
     doc: 'claude-code',
   },
   {
     id: 'codex',
     name: 'Codex',
     cmd: 'kryptcode exec --agent codex -- codex',
-    note: 'Codex takes the CA bundle from CODEX_CA_CERTIFICATE. Commands Codex runs in its sandbox inherit the setup, so git, curl and Python go through KryptCode too.',
+    note: 'Codex takes the CA bundle from CODEX_CA_CERTIFICATE. Commands Codex runs in its sandbox have no network by default. If you allow it, git, curl and Python go through KryptCode too.',
     doc: 'codex',
   },
   {
     id: 'opencode',
     name: 'OpenCode',
     cmd: 'kryptcode exec --agent opencode -- opencode',
-    note: 'OpenCode reads HTTPS_PROXY and NODE_EXTRA_CA_CERTS. If you run it as a background service, set the variables with opencode service set env.',
+    note: 'OpenCode reads HTTPS_PROXY and NODE_EXTRA_CA_CERTS. kryptcode exec keeps OpenCode 2 out of its shared background server, which may run without KryptCode.',
     doc: 'opencode',
   },
   {
     id: 'openclaw',
     name: 'OpenClaw',
     cmd: 'eval "$(kryptcode env --agent openclaw)"\nexport OPENCLAW_PROXY_URL="$HTTPS_PROXY"\nopenclaw gateway run',
-    note: 'OpenClaw uses its own proxy setting, so point OPENCLAW_PROXY_URL at KryptCode. NODE_EXTRA_CA_CERTS must be set before Node starts.',
+    note: 'OpenClaw\u2019s own proxy setting covers more of its connections than HTTPS_PROXY, so point OPENCLAW_PROXY_URL at KryptCode. An installed service needs a few more steps: see the guide.',
     doc: 'openclaw',
+  },
+  {
+    id: 'grok',
+    name: 'Grok Build',
+    cmd: 'kryptcode exec --agent grok -- grok',
+    note: 'Grok Build reads HTTPS_PROXY and trusts the CA bundle in SSL_CERT_FILE. kryptcode exec keeps it out of its shared leader process, which may run without KryptCode.',
+    doc: 'grok-build',
+  },
+  {
+    id: 'muse',
+    name: 'Muse Code',
+    cmd: 'kryptcode exec --agent muse -- muse --sandbox-network enabled',
+    note: 'By default, commands in Muse\u2019s sandbox go straight to the internet. --sandbox-network enabled sends them through KryptCode and your rules.',
+    doc: 'muse-code',
+  },
+  {
+    id: 'copilot',
+    name: 'Copilot CLI',
+    cmd: 'kryptcode exec --agent copilot -- copilot',
+    note: 'Copilot CLI sends its requests through HTTPS_PROXY, and so do the commands it runs.',
+    doc: 'copilot-cli',
   },
   {
     id: 'any',
@@ -61,7 +82,7 @@ const agents = [
           <span class="n">2</span>
           <div>
             <h3>Create the CA, agent tokens and config</h3>
-            <div class="code"><pre><code><span class="c-prompt">$ </span>kryptcode init{'\n'}<span class="c-com"># edit ~/.kryptcode/kryptcode.yaml, then check it</span>{'\n'}<span class="c-prompt">$ </span>kryptcode check</code></pre></div>
+            <div class="code"><pre><code><span class="c-prompt">$ </span>kryptcode init{'\n'}<span class="c-com"># to add keys, hosts or rules, edit ~/.kryptcode/kryptcode.yaml</span></code></pre></div>
           </div>
         </li>
         <li>

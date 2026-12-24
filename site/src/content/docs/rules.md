@@ -61,7 +61,7 @@ kryptcode: claude-code wants POST https://api.github.com/repos/acme/app/issues
 ```
 
 - `y` allows this request once.
-- `a` allows that agent to send that method to that host from then on, until KryptCode stops.
+- `a` allows that agent to send that method to that host from then on, whatever the path and also where another `ask` rule matches, until KryptCode stops.
 - `n`, Enter, or no answer before the timeout refuses it (`403`, reason `not_approved`).
 
 Change the timeout with `kryptcode run --approval-timeout 2m`. If `kryptcode run` has no terminal (for example under a service manager), every request an `ask` rule matches is refused with reason `needs_approval`, and KryptCode says so when it starts.

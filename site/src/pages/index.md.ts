@@ -62,7 +62,7 @@ Full results: https://kryptcode.com/benchmark
 
 ## Limits
 
-KryptCode is not a sandbox. An agent with an unrestricted shell as your user can ignore HTTPS_PROXY and read KryptCode's files. A key a server splits across fields or hashes gets past the response check. Local (stdin and stdout) MCP servers and localhost traffic are not covered. Threat model: https://kryptcode.com/docs/threat-model
+By itself, KryptCode is not a sandbox. An agent with an unrestricted shell as your user can ignore HTTPS_PROXY and read KryptCode's files. On Linux (5.12 or later) and macOS, kryptcode exec --lock closes both ways; on Windows, use containers. A key a server splits across fields or hashes gets past the response check, and so does the start of a key in an answer that ends partway through it. Local (stdin and stdout) MCP servers and localhost traffic are not covered. Threat model: https://kryptcode.com/docs/threat-model
 
 ## FAQ
 

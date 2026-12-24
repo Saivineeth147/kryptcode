@@ -9,9 +9,9 @@ const does = [
   'Unknown hosts are refused, which closes most ways out that do not involve secrets at all.',
 ];
 const doesnt = [
-  ['It is not a sandbox.', 'An agent with a full shell running as your user can ignore HTTPS_PROXY and read KryptCode\u2019s files. For hard isolation, run KryptCode as a separate OS user or in a container, and let the agent out only through it.'],
+  ['Without the lock, it is not a sandbox.', 'An agent with a full shell running as your user can ignore HTTPS_PROXY and read KryptCode\u2019s files. On Linux (5.12 or later) and macOS, kryptcode exec --lock closes both ways. On Windows, run both in containers and let the agent out only through KryptCode.'],
   ['Data can still go to allowed hosts.', 'If an agent can write to a repo or a paste site you allowed, it can send your code there. Narrow rules with paths and methods.'],
-  ['Some echoes get through.', 'Plain, escaped, hex and base64 echoes are scrubbed, but a key a server splits across fields, hashes or encrypts gets past the response check.'],
+  ['Some echoes get through.', 'Plain, escaped, hex and base64 echoes are scrubbed, but a key a server splits across fields, hashes or encrypts gets past the response check. So does the start of a key in an answer that ends partway through it: do not bind a key to a host that quotes requests back cut short.'],
   ['Agent-sent WebSocket messages are not read.', 'Messages from the server are scrubbed. Messages the agent sends pass through unread, so placeholders in them are not swapped.'],
   ['Local MCP servers are not seen.', 'Servers that run as a subprocess over stdin and stdout never touch the network.'],
   ['Rules match names, not addresses.', 'An allowed host name that resolves to a private address will be reached.'],

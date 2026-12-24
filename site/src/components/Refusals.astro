@@ -2,9 +2,9 @@
 const rows = [
   ['Host with no allow rule', 'Tunnel refused before any TLS', 'deny'],
   ['Path or method a rule denies', '403, reason policy', 'deny'],
-  ['Placeholder in a body, query, path or header the secret is not allowed in', '403, reason placeholder_not_allowed_here', 'deny'],
-  ['Placeholder sent to a host its secret is not bound to', 'Passed on unchanged (it is worthless) and noted in the audit log. Set unbound_placeholder: deny to refuse it.', 'note'],
-  ['Placeholder over plain HTTP', '403, reason secret_over_plain_http', 'deny'],
+  ['Method not in upper case (delete)', '400, reason bad_method', 'deny'],
+  ['MCP tool call the tool rules deny', 'Never reaches the server; the agent gets a tool error it can read', 'deny'],
+  ['Placeholder sent to a host its secret is not bound to, in a part of the request the secret is not allowed in, or over plain HTTP', 'Never swapped: passed on unchanged (it is worthless) and noted in the audit log. Set unbound_placeholder: deny to refuse it with 403.', 'note'],
   ['Paths with .., //, or encoded slashes and dots', '400, reason ambiguous_path', 'deny'],
   ['Host header or TLS name that differs from the tunnel', 'Refused', 'deny'],
   ['A response it cannot read, on a request that carried a secret', '502, fails closed', 'deny'],
@@ -16,7 +16,7 @@ const rows = [
     <div class="section-head reveal">
       <div class="eyebrow">What it refuses</div>
       <h2 id="ref-h">When in doubt, the answer is no</h2>
-      <p>The cases that usually slip through a proxy are handled on purpose. This is the same table as in the README.</p>
+      <p>The cases that usually slip through a proxy are handled on purpose. Every reason is on the <a href="/docs/refusals">refusal codes</a> page.</p>
     </div>
     <div class="table-wrap card reveal">
       <table>
