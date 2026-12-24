@@ -6,7 +6,7 @@ on:
     inputs:
       what:
         type: choice
-        options: [release, account, tests, use, sdk, plugins, bundle]
+        options: [release, account, tests, use, sdk, plugins, bundle, watch]
         default: release
       os:
         default: '["windows-latest"]'
@@ -369,3 +369,96 @@ jobs:
       - name: Run it
         shell: bash
         run: python test/windows-lab/bundle.py "$GITHUB_EVENT_PATH"
+
+  watch:
+    if: inputs.what == 'watch'
+    name: watch (${{ matrix.os.os }} ${{ matrix.os.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os.os }}
+    env:
+      PART: ${{ matrix.os.part }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: stable
+      - run: python3 test/windows-lab/watch.py start
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-01", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-02", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-03", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-04", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-05", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-06", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-07", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-08", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-09", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-10", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-11", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-12", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-13", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-14", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-15", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-16", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-17", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-18", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-19", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-20", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-21", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-22", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-23", path: watch, retention-days: 1}
+      - run: sleep 25; python3 test/windows-lab/watch.py seal
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: "watch-${{ matrix.os.part }}-24", path: watch, retention-days: 1}
