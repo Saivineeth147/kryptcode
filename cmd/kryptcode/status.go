@@ -281,7 +281,7 @@ func loopbackHost(h string) bool {
 	if hp, _, err := net.SplitHostPort(h); err == nil {
 		h = hp
 	}
-	h = strings.Trim(h, "[]")
+	h = strings.TrimSuffix(strings.Trim(h, "[]"), ".")
 	if strings.EqualFold(h, "localhost") {
 		return true
 	}

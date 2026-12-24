@@ -7,10 +7,11 @@ package audit
 import (
 	"encoding/json"
 	"io"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/Saivineeth147/kryptcode/internal/fsutil"
 )
 
 // Event is one audit record. Paths and headers are recorded in the form
@@ -55,10 +56,10 @@ type Logger struct {
 
 // Open appends to path, creating it with mode 0600.
 func Open(path string, redact func(string) string) (*Logger, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := fsutil.MkdirPrivate(filepath.Dir(path)); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := fsutil.OpenAppend(path)
 	if err != nil {
 		return nil, err
 	}

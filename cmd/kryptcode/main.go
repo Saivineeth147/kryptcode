@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -33,6 +34,7 @@ import (
 	"github.com/Saivineeth147/kryptcode/internal/audit"
 	"github.com/Saivineeth147/kryptcode/internal/ca"
 	"github.com/Saivineeth147/kryptcode/internal/config"
+	"github.com/Saivineeth147/kryptcode/internal/fsutil"
 	"github.com/Saivineeth147/kryptcode/internal/lock"
 	"github.com/Saivineeth147/kryptcode/internal/oauth"
 	"github.com/Saivineeth147/kryptcode/internal/policy"
@@ -56,8 +58,10 @@ func versionString() string {
 	return version
 }
 
+type command struct{ name, args, summary, example string }
+
 // commands lists every command for help output, in the order shown.
-var commands = []struct{ name, args, summary, example string }{
+var commands = []command{
 	{"init", "", "create the local CA, agent tokens and a starter config", "kryptcode init"},
 	{"run", "", "start the gateway", "kryptcode run --approval-timeout 2m"},
 	{"check", "", "check the config and show what it allows", "kryptcode check"},
@@ -164,20 +168,18 @@ func runMain(cmd string, args []string) int {
 	case "completion":
 		err = cmdCompletion(args)
 	case "version", "--version", "-v":
-		fmt.Println("kryptcode", versionString())
+		err = cmdVersion(args)
 	case "help", "--help", "-h":
-		if len(args) > 0 && args[0] != "help" && args[0] != "version" {
+		if len(args) > 0 && slices.ContainsFunc(commands, func(c command) bool { return c.name == args[0] }) {
 			// Same output as "kryptcode CMD --help".
 			return runMain(args[0], []string{"--help"})
 		}
+		if len(args) > 0 && !slices.Contains([]string{"help", "--help", "-h"}, args[0]) {
+			return unknownCommand(args[0])
+		}
 		fmt.Print(usageText())
 	default:
-		fmt.Fprintf(os.Stderr, "kryptcode: unknown command %q\n", cmd)
-		if s := suggest(cmd); s != "" {
-			fmt.Fprintf(os.Stderr, "Did you mean: kryptcode %s\n", s)
-		}
-		fmt.Fprint(os.Stderr, "Run \"kryptcode help\" for the list of commands.\n")
-		return 2
+		return unknownCommand(cmd)
 	}
 	if err != nil {
 		var ee exitError
@@ -188,6 +190,15 @@ func runMain(cmd string, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func unknownCommand(cmd string) int {
+	fmt.Fprintf(os.Stderr, "kryptcode: unknown command %q\n", cmd)
+	if s := suggest(cmd); s != "" {
+		fmt.Fprintf(os.Stderr, "Did you mean: kryptcode %s\n", s)
+	}
+	fmt.Fprint(os.Stderr, "Run \"kryptcode help\" for the list of commands.\n")
+	return 2
 }
 
 type exitError int
@@ -224,6 +235,28 @@ func flags(name string) (*flag.FlagSet, *string) {
 	return fs, p
 }
 
+// configFlag is the --config that a suggested command needs, if any.
+func configFlag(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil || abs == defaultConfigPath() {
+		return ""
+	}
+	if strings.ContainsAny(abs, " '()&;$") {
+		return ` --config "` + abs + `"`
+	}
+	return " --config " + abs
+}
+
+func cmdVersion(args []string) error {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	fs.Usage = func() { fmt.Fprint(fs.Output(), "Usage: kryptcode version\n\nPrint the version.\n") }
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	fmt.Println("kryptcode", versionString())
+	return nil
+}
+
 func upperFirst(s string) string {
 	if s == "" {
 		return s
@@ -254,10 +287,10 @@ func load(path string) (*config.Config, error) {
 	return loadWith(path, config.Options{Reading: sayReading})
 }
 
-// loadForSignIn is for login and logout. They need the OAuth settings, not
-// the keys, so nobody is asked to unlock a key store.
-func loadForSignIn(path string) (*config.Config, error) {
-	return loadWith(path, config.Options{SkipStores: true})
+// loadForSignIn is for login and logout. They need the settings of one OAuth
+// connection, not the keys, so nobody is asked to unlock a key store.
+func loadForSignIn(path, conn string) (*config.Config, error) {
+	return loadWith(path, config.Options{SkipStores: true, SignIn: conn})
 }
 
 // sayReading announces each read from a key store.
@@ -284,6 +317,7 @@ func opensVault(name string) bool {
 // key store too, which can wait minutes for an answer.
 func readConfig(path string, o config.Options) (*config.Config, error) {
 	o.Getenv = os.Getenv
+	closeOwn(filepath.Dir(path), filepath.Base(path), false)
 	if lock.ShowsEnvironments {
 		if c, err := config.LoadAgentSide(path, os.Getenv); err == nil {
 			lock.WipeEnv(credentialVars(c))
@@ -291,6 +325,7 @@ func readConfig(path string, o config.Options) (*config.Config, error) {
 	}
 	c, err := config.LoadWith(path, o)
 	if err == nil {
+		closeOwn(c.Home, "", false)
 		lock.WipeEnv(credentialVars(c))
 	}
 	return c, err
@@ -316,23 +351,36 @@ func cmdInit(args []string) error {
 		return err
 	}
 	dir := filepath.Dir(*path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := fsutil.MkdirPrivate(dir); err != nil {
 		return err
 	}
-	c, created, err := ca.LoadOrCreate(dir)
-	if err != nil {
+	if err := closeAll(dir, filepath.Base(*path)); err != nil {
 		return err
 	}
-	if created {
-		fmt.Printf("Created local CA: %s\n", ca.CertPath(dir))
+	var c *ca.CA
+	var created bool
+	var err error
+	why := ca.Unusable(dir, time.Now())
+	if why != "" {
+		c, err = ca.Renew(dir)
 	} else {
+		c, created, err = ca.LoadOrCreate(dir)
+	}
+	switch {
+	case err != nil:
+		return err
+	case why != "":
+		fmt.Printf("Made a new local CA, because %s: %s\nRestart kryptcode run and your agents, so that they use it.\n", why, ca.CertPath(dir))
+	case created:
+		fmt.Printf("Created local CA: %s\n", ca.CertPath(dir))
+	default:
 		fmt.Printf("Using existing CA: %s\n", ca.CertPath(dir))
 	}
 	if err := c.WriteBundle(filepath.Join(dir, "ca-bundle.pem")); err != nil {
 		return err
 	}
 	if _, err := os.Stat(*path); errors.Is(err, os.ErrNotExist) {
-		if err := os.WriteFile(*path, exampleConfig, 0o600); err != nil {
+		if err := fsutil.WriteFileAtomic(*path, exampleConfig, 0o600); err != nil {
 			return err
 		}
 		fmt.Printf("Wrote starter config: %s\n", *path)
@@ -340,7 +388,7 @@ func cmdInit(args []string) error {
 		fmt.Printf("Config already exists, left as is: %s\n", *path)
 	}
 	agentsDir := filepath.Join(dir, "agents")
-	if err := os.MkdirAll(agentsDir, 0o700); err != nil {
+	if err := fsutil.MkdirPrivate(agentsDir); err != nil {
 		return err
 	}
 	for _, name := range []string{"claude-code", "codex", "copilot", "grok", "muse", "opencode", "openclaw"} {
@@ -350,7 +398,7 @@ func cmdInit(args []string) error {
 		}
 		b := make([]byte, 24)
 		rand.Read(b)
-		if err := os.WriteFile(p, []byte(hex.EncodeToString(b)+"\n"), 0o600); err != nil {
+		if err := fsutil.WriteFileAtomic(p, []byte(hex.EncodeToString(b)+"\n"), 0o600); err != nil {
 			return err
 		}
 	}
@@ -367,9 +415,10 @@ func cmdInit(args []string) error {
 		bin = found[0]
 		agent = agentBinaries[bin]
 	}
-	run := "GITHUB_TOKEN=... kryptcode run"
+	at := configFlag(*path)
+	run := "GITHUB_TOKEN=... kryptcode run" + at
 	if runtime.GOOS == "windows" {
-		run = "$env:GITHUB_TOKEN = '...'; kryptcode run" // PowerShell
+		run = "$env:GITHUB_TOKEN = '...'; kryptcode run" + at // PowerShell
 	}
 	fmt.Printf(`
 Next:
@@ -377,10 +426,10 @@ Next:
   2. Start KryptCode with the real secrets in its own environment:
        %s
   3. In another terminal, check the setup:
-       kryptcode doctor
+       kryptcode doctor%s
   4. Start your agent through it:
        %s
-`, run, startCommand(agent, bin))
+`, run, at, strings.Replace(startCommand(agent, bin), "kryptcode exec", "kryptcode exec"+at, 1))
 	return nil
 }
 
@@ -486,7 +535,7 @@ func buildCheck(path string, c *config.Config) checkReport {
 	for _, o := range c.OAuth {
 		state := "signed in"
 		if _, err := oauth.LoadGrant(grantsDir(c), o.Name); err != nil {
-			state = "not signed in (kryptcode login " + o.Name + ")"
+			state = "not signed in (kryptcode login" + configFlag(path) + " " + o.Name + ")"
 			if !errors.Is(err, oauth.ErrNoGrant) {
 				state = err.Error()
 			}
@@ -496,7 +545,7 @@ func buildCheck(path string, c *config.Config) checkReport {
 	for _, m := range c.MCP {
 		cm := checkMCP{Name: m.Name, URL: m.URL, Default: m.Default.String(), HideDenied: m.HideDenied, Tools: []checkRule{}}
 		for _, t := range m.Rules {
-			cm.Tools = append(cm.Tools, checkRule{Action: t.Action.String(), Tools: t.Tools, Agents: t.Agents})
+			cm.Tools = append(cm.Tools, checkRule{Action: t.Action.String(), Name: t.Name, Tools: t.Tools, Agents: t.Agents})
 		}
 		r.MCP = append(r.MCP, cm)
 	}
@@ -573,7 +622,7 @@ func cmdCheck(args []string) error {
 				if len(t.Agents) > 0 {
 					who = " for " + strings.Join(t.Agents, ",")
 				}
-				fmt.Printf("    %-5s %s%s\n", t.Action, strings.Join(t.Tools, ", "), who)
+				fmt.Printf("    %-5s %-20s %s%s\n", t.Action, t.Name, strings.Join(t.Tools, ", "), who)
 			}
 		}
 	}
@@ -615,11 +664,19 @@ func cmdRun(args []string) error {
 	if err := parse(fs, args); err != nil {
 		return err
 	}
+	if err := closeAll(filepath.Dir(*path), filepath.Base(*path)); err != nil {
+		return err
+	}
 	c, err := load(*path)
 	if err != nil {
 		return err
 	}
 	caDir := filepath.Dir(*path)
+	if !sameFolder(caDir, c.Home) {
+		if err := closeAll(c.Home, ""); err != nil {
+			return err
+		}
+	}
 	authority, created, err := ca.LoadOrCreate(caDir)
 	if err != nil {
 		return err
@@ -655,6 +712,9 @@ func cmdRun(args []string) error {
 		return err
 	}
 	logger := log.New(os.Stderr, "kryptcode: ", log.LstdFlags)
+	if soon := ca.ExpiresSoon(authority.Cert, time.Now()); soon != "" {
+		logger.Print(soon)
+	}
 	al.OnError = func(err error) { logger.Printf("audit log write failed: %v", err) }
 	var hooks proxy.Hooks
 	if len(c.OAuth) > 0 {
@@ -678,7 +738,10 @@ func agentEnv(c *config.Config, agent string) (map[string]string, error) {
 	if len(c.Agents) > 0 && !ok {
 		return nil, fmt.Errorf("agent %q is not in the config", agent)
 	}
-	dir := filepath.Dir(c.Path)
+	dir, err := filepath.Abs(filepath.Dir(c.Path)) // the agent may change folder
+	if err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(ca.CertPath(dir)); err != nil {
 		return nil, fmt.Errorf("no CA yet; run: kryptcode init")
 	}
@@ -737,11 +800,6 @@ func dialAddr(listen string) string {
 		h = "::1"
 	}
 	return net.JoinHostPort(h, p)
-}
-
-func isTerminal(f *os.File) bool {
-	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }
 
 func hasAsk(c *config.Config) bool {
@@ -1010,7 +1068,7 @@ func cmdLogin(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: kryptcode login NAME")
 	}
-	c, err := loadForSignIn(*path)
+	c, err := loadForSignIn(*path, fs.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -1076,7 +1134,7 @@ func cmdLogout(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("usage: kryptcode logout NAME")
 	}
-	c, err := loadForSignIn(*path)
+	c, err := loadForSignIn(*path, fs.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -1097,20 +1155,30 @@ func cmdLogout(args []string) error {
 		g.Client.Apply(conn.Client)
 	}
 	revoked := "The provider has no revocation endpoint in the config, so also remove the app's access in the provider's settings."
-	tok := g.RefreshToken
-	if tok == "" {
-		tok = g.AccessToken
+	// A running gateway may put a newer refresh token there at any time.
+	for ended := ""; ; {
+		tok, kind := g.RefreshToken, "refresh token"
+		if tok == "" {
+			tok, kind = g.AccessToken, "access token"
+		}
+		if tok == ended {
+			break
+		}
+		switch err := conn.Client.Revoke(context.Background(), tok); {
+		case err == nil:
+			revoked = "The provider revoked the " + kind + "."
+		case !errors.Is(err, oauth.ErrNoRevocation):
+			return fmt.Errorf("revoking at the provider failed, the sign-in is kept so you can retry: %w", err)
+		}
+		ended = tok
+		if g, err = oauth.LoadGrant(grantsDir(c), oc.Name); err != nil {
+			break
+		}
 	}
-	switch err := conn.Client.Revoke(context.Background(), tok); {
-	case err == nil:
-		revoked = "The provider revoked the refresh token."
-	case !errors.Is(err, oauth.ErrNoRevocation):
-		return fmt.Errorf("revoking at the provider failed, the sign-in is kept so you can retry: %w", err)
-	}
-	if err := os.Remove(filepath.Join(grantsDir(c), oc.Name+".json")); err != nil {
+	if err := os.Remove(filepath.Join(grantsDir(c), oc.Name+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	fmt.Printf("Removed the saved sign-in for %s. %s Restart kryptcode run to drop tokens it holds in memory.\n", oc.Name, revoked)
+	fmt.Printf("Removed the saved sign-in for %s. %s A running kryptcode run stops using it too.\n", oc.Name, revoked)
 	return nil
 }
 

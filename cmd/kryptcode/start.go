@@ -37,9 +37,19 @@ type hazard struct {
 	safe    func(args []string) bool   // whether the agent stays inside, started with these arguments
 	refuse  func(args []string) string // why no option helps, or nothing
 	problem string                     // what may happen, and what to add
+	newer   bool                       // older versions have neither the option nor the shared process
 }
 
 var hazards = []hazard{
+	{
+		name: "Claude Code", bins: []string{"claude"}, pkg: "@anthropic-ai/claude-code",
+		safe: func([]string) bool { return true }, refuse: claudeBackground,
+	},
+	{
+		name: "OpenCode", bins: []string{"opencode", "opencode2"}, pkg: "@opencode/cli", add: "--standalone",
+		safe: openCodeSafe, refuse: openCodeRemote, newer: true,
+		problem: "OpenCode 2 may join a background server that runs without KryptCode. Add --standalone right after opencode",
+	},
 	{
 		name: "Codex", bins: []string{"codex"}, pkg: "@openai/codex", add: "--no-daemon",
 		safe: codexSafe, refuse: codexRemote,
@@ -87,7 +97,12 @@ func ownProcess(argv, env []string, ask optionCheck) ([]string, string, error) {
 		}
 	}
 	for _, h := range hazards {
-		if why := h.start(argv); why != "" {
+		why := h.start(argv)
+		if why != "" && h.newer && !ask(h.bins[0], h.add, env) {
+			h.safe = func([]string) bool { return true }
+			why = h.start(argv)
+		}
+		if why != "" {
 			return nil, "", errors.New(why)
 		}
 	}
@@ -432,6 +447,30 @@ func codexRemote(args []string) string {
 	return ""
 }
 
+// claudeBackground refuses what Claude Code hands to a process of its own that
+// serves all sessions of the user and may have been started without KryptCode.
+// No option keeps such a session in the environment exec gives it.
+func claudeBackground(args []string) string {
+	if hasOption(args, "--bg") || hasOption(args, "--background") || len(args) > 0 && args[0] == "agents" {
+		return "background sessions of Claude Code (--bg, claude agents) run in a process that all sessions share and that may have been started without KryptCode, so exec cannot protect them. " +
+			"Leave --bg out, or put the lines of kryptcode env in the env block of ~/.claude/settings.json: https://kryptcode.com/docs/agents/claude-code"
+	}
+	return ""
+}
+
+func openCodeSafe(args []string) bool {
+	return slices.Contains(options(args), "--standalone") || asksInfo(args) ||
+		len(args) > 0 && slices.Contains([]string{"auth", "completion", "machine", "pair", "reload", "serve", "service", "uninstall", "update", "upgrade", "web"}, args[0])
+}
+
+func openCodeRemote(args []string) string {
+	if hasOption(args, "--server") || hasOption(args, "--attach") || len(args) > 0 && args[0] == "attach" {
+		return "OpenCode with --server, --attach or attach works on the server it connects to, with that server's keys, so exec cannot protect it. " +
+			"Leave it out, or start the server through KryptCode (kryptcode exec --agent opencode -- opencode serve) and connect to it without kryptcode exec"
+	}
+	return ""
+}
+
 // museSafe wants a choice that Muse knows: anything else could be another name
 // for its default. Without a sandbox, commands keep the proxy exec gave them.
 func museSafe(args []string) bool {
@@ -471,7 +510,15 @@ func knows(bin, option string, env []string) bool {
 	}
 	cmd.Env = env
 	cmd.WaitDelay = time.Second
-	return !isUsageError(cmd.Run()) || ctx.Err() != nil
+	out, err := cmd.Output()
+	return !isUsageError(err) && !isOpenCode1(bin, out) || ctx.Err() != nil
+}
+
+// isOpenCode1 tells OpenCode 1, which does not mind options it does not know
+// as long as it only prints its version. It prints the number alone, version 2
+// writes "opencode v2.6.7".
+func isOpenCode1(bin string, version []byte) bool {
+	return program(bin) == "opencode" && regexp.MustCompile(`(?m)^v?[01]\.\d+\.\d+`).Match(version)
 }
 
 func isUsageError(err error) bool {

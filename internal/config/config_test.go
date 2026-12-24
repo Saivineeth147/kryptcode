@@ -64,6 +64,23 @@ secrets:
   - name: github
     value: short
     hosts: [api.github.com]`,
+		"host '*:443' would let the secret go to any site": `
+secrets:
+  - name: github
+    from_env: GH
+    hosts: ["*:443"]`,
+		"resource host ' * ' would send tokens anywhere": `
+oauth:
+  - name: g
+    provider: google
+    client_id: x
+    resource_hosts: [" * "]`,
+		"resource host '*:443' would send tokens anywhere": `
+oauth:
+  - name: g
+    provider: google
+    client_id: x
+    resource_hosts: ["*:443"]`,
 		"hosts is empty": `
 secrets:
   - name: github
@@ -290,5 +307,61 @@ func TestHomeInPaths(t *testing.T) {
 	}
 	if got := expand(`~\a\b`, home, env); (got == want) != (runtime.GOOS == "windows") {
 		t.Errorf("got %s", got)
+	}
+}
+
+// login and logout need the credentials of their own connection and no other.
+func TestSignInNeedsOnlyItsOwn(t *testing.T) {
+	y := []byte(`
+require_agent_auth: true
+agents:
+  - {name: a, token_env: MISSING_A}
+  - {name: b, token_file: missing-b.token}
+secrets:
+  - {name: s1, from_env: MISSING_S, hosts: [a.com]}
+  - {name: s2, from_file: missing-s, hosts: [a.com]}
+oauth:
+  - {name: one, provider: google, client_id: x, client_secret_env: ONE}
+  - {name: two, provider: google, client_id: x, client_secret_env: TWO}
+`)
+	get := env(map[string]string{"ONE": "client-secret-one"})
+	c, err := parse(y, t.TempDir(), Options{Getenv: get, SkipStores: true, SignIn: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.OAuth[0].ClientSecret != "client-secret-one" {
+		t.Fatalf("%+v", c.OAuth[0])
+	}
+	if _, err := parse(y, t.TempDir(), Options{Getenv: get, SkipStores: true, SignIn: "two"}); err == nil || !strings.Contains(err.Error(), "TWO is not set") {
+		t.Fatalf("its own secret: %v", err)
+	}
+	if _, err := parse(y, t.TempDir(), Options{Getenv: get}); err == nil {
+		t.Fatal("run accepted a config without its keys")
+	}
+}
+
+// Agents reach localhost past the gateway, so rules for it would only look as
+// if they worked.
+func TestLocalhostWarnings(t *testing.T) {
+	c, err := Parse([]byte(`
+rules:
+  - {hosts: ["*"], action: allow}
+mcp:
+  - {name: local, url: "http://localhost:3000/mcp", tools: [{match: [x], action: allow}]}
+  - {name: far, url: "https://mcp.example/mcp", tools: [{match: [x], action: allow}]}
+oauth:
+  - {name: near, provider: mcp, resource: "http://127.0.0.1:3000/mcp"}
+`), t.TempDir(), goodEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(c.Warnings, "\n")
+	for _, want := range []string{`mcp "local": agents talk to localhost directly`, `oauth "near": agents talk to localhost directly`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in:\n%s", want, all)
+		}
+	}
+	if strings.Contains(all, `"far": agents talk`) {
+		t.Errorf("a warning too many:\n%s", all)
 	}
 }

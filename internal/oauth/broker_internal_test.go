@@ -37,17 +37,14 @@ func TestRefusedStoredTokenRereadsGrant(t *testing.T) {
 	if get() != "at_old_value" {
 		t.Fatal("first token")
 	}
-	save("at_new_value") // kryptcode login, while the gateway runs
-	if get() != "at_old_value" {
-		t.Fatal("the grant should stay cached while the server accepts it")
-	}
 	b.forget("m", "a", "some_other_token") // a refusal of another token changes nothing
 	if get() != "at_old_value" {
 		t.Fatal("forgot on a refusal of another token")
 	}
 	b.forget("m", "a", "at_old_value") // the server refused the saved token
+	save("at_new_value")               // kryptcode login, while the gateway runs
 	if get() != "at_new_value" {
-		t.Fatal("new sign-in not picked up after the old token was refused")
+		t.Fatal("new sign-in not picked up")
 	}
 	// Refused again with no new sign-in: the same file is read again, and
 	// the same token tried, until the user signs in.

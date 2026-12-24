@@ -9,6 +9,7 @@ package secrets
 import (
 	"bytes"
 	"io"
+	"slices"
 )
 
 // Pair is one replacement: every From becomes To. Name says which secret
@@ -43,6 +44,14 @@ func NewReplacer(pairs []Pair) *Replacer {
 	}
 	r.setBreaks()
 	return r
+}
+
+// Without returns the replacer without the pairs whose name leave picks.
+func (r *Replacer) Without(leave func(name string) bool) *Replacer {
+	if r.Empty() || !slices.ContainsFunc(r.pairs, func(p Pair) bool { return leave(p.Name) }) {
+		return r
+	}
+	return NewReplacer(slices.DeleteFunc(slices.Clone(r.pairs), func(p Pair) bool { return leave(p.Name) }))
 }
 
 // Empty reports whether the replacer has nothing to replace.

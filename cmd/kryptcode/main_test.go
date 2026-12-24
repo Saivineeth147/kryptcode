@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Saivineeth147/kryptcode/internal/ca"
 	"github.com/Saivineeth147/kryptcode/internal/config"
 )
 
@@ -242,5 +243,75 @@ func TestCompletionCoversEveryCommand(t *testing.T) {
 	}
 	if code := runMain("completion", []string{"tcsh"}); code != 1 {
 		t.Fatalf("unknown shell exit %d", code)
+	}
+}
+
+// The agent may change folder, so a config named by a relative path must not
+// lead to relative names in its environment.
+func TestAgentEnvIsAbsolute(t *testing.T) {
+	path, _ := doctorSetup(t)
+	t.Chdir(filepath.Dir(path))
+	c, err := config.LoadAgentSide(filepath.Base(path), func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := agentEnv(c, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "KRYPTCODE_CONFIG", "GIT_SSL_CAINFO"} {
+		if !filepath.IsAbs(env[k]) {
+			t.Errorf("%s=%s", k, env[k])
+		}
+	}
+}
+
+// Service managers start programs with the null device as standard input.
+func TestNullIsNoTerminal(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Error("the null device counts as a terminal")
+	}
+}
+
+func TestInitRepairsTheCA(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kc", "kryptcode.yaml")
+	for range 2 {
+		if code := runMain("init", []string{"--config", path}); code != 0 {
+			t.Fatalf("init exit %d", code)
+		}
+	}
+	before, err := ca.Load(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(ca.CertPath(filepath.Dir(path))); err != nil {
+		t.Fatal(err)
+	}
+	if code := runMain("init", []string{"--config", path}); code != 0 {
+		t.Fatalf("init without ca.pem: exit %d", code)
+	}
+	after, err := ca.Load(filepath.Dir(path))
+	if err != nil || after.Fingerprint() == before.Fingerprint() {
+		t.Fatalf("no new CA: %v", err)
+	}
+	bundle, err := os.ReadFile(filepath.Join(filepath.Dir(path), "ca-bundle.pem"))
+	if err != nil || !strings.Contains(string(bundle), string(after.CertPEM)) {
+		t.Fatalf("the bundle lacks the new CA: %v", err)
+	}
+}
+
+func TestConfigFlag(t *testing.T) {
+	t.Setenv("KRYPTCODE_CONFIG", "")
+	dir := t.TempDir()
+	if got := configFlag(homeConfigPath()); got != "" {
+		t.Errorf("default place: %q", got)
+	}
+	if got := configFlag(filepath.Join(dir, "a b", "k.yaml")); got != ` --config "`+filepath.Join(dir, "a b", "k.yaml")+`"` {
+		t.Errorf("with a space: %q", got)
 	}
 }

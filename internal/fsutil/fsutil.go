@@ -6,43 +6,26 @@
 package fsutil
 
 import (
-	"fmt"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 )
 
-// CheckPrivate returns an error if other users can read path. On Windows,
-// file mode bits do not describe who can read a file (ACLs do), so the
-// check is skipped there; the files live in the user's profile.
-func CheckPrivate(path string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	st, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if st.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("%s is readable by other users (mode %v); run: chmod 600 %s", path, st.Mode().Perm(), path)
-	}
-	return nil
-}
-
 // WriteFileAtomic writes data to path through a temporary file in the same
 // directory, so readers never see a half-written file and a private file
 // is never readable by others, even briefly.
 func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	var id [8]byte
+	rand.Read(id[:])
+	tmp, err := createPrivate(filepath.Join(filepath.Dir(path), ".tmp-"+hex.EncodeToString(id[:])), mode)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return err
@@ -67,4 +50,17 @@ func rename(from, to string) error {
 		err = os.Rename(from, to)
 	}
 	return err
+}
+
+// OpenAppend opens a private file to add to it, and makes it if it is not
+// there.
+func OpenAppend(path string) (*os.File, error) {
+	if f, err := createPrivate(path, 0o600); err == nil {
+		if err := f.Close(); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 }

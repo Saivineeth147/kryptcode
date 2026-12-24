@@ -129,6 +129,7 @@ type Config struct {
 
 	// agentSide: loaded for an agent's environment, without real secrets.
 	agentSide bool
+	signIn    string // see Options.SignIn
 
 	// NotRead maps the secrets whose key was left in a key store to the
 	// store's name.
@@ -144,6 +145,9 @@ type Options struct {
 	// SkipStores: do not read the keychain or 1Password, which may ask the
 	// user. Those secrets have no value then.
 	SkipStores bool
+	// SignIn names the one connection whose credentials are needed. The
+	// secrets, tokens and other connections may lack theirs.
+	SignIn string
 	// CheckStores: as SkipStores, but report a store that cannot work on
 	// this machine. The store's tool is looked for and not started.
 	CheckStores bool
@@ -249,7 +253,7 @@ func Parse(b []byte, baseDir string, getenv func(string) string) (*Config, error
 }
 
 func parse(b []byte, baseDir string, o Options) (*Config, error) {
-	getenv, agentSide := o.Getenv, o.AgentSide
+	getenv, agentSide := o.Getenv, o.AgentSide || o.SignIn != ""
 	var f File
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
@@ -261,7 +265,7 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 	}
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
-	c := &Config{Agents: map[string]Agent{}, agentSide: agentSide}
+	c := &Config{Agents: map[string]Agent{}, agentSide: o.AgentSide, signIn: o.SignIn}
 
 	c.Home, c.AuditLog = homeAndLog(f.Home, f.AuditLog, baseDir, getenv)
 
@@ -338,19 +342,19 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 		case a.TokenEnv != "":
 			c.PrivateEnv = append(c.PrivateEnv, a.TokenEnv)
 			ag.Token = getenv(a.TokenEnv)
-			if ag.Token == "" {
+			if ag.Token == "" && o.SignIn == "" {
 				bad("%s: environment variable %s is not set", where, a.TokenEnv)
 			}
 		case a.TokenFile != "":
 			file := expand(a.TokenFile, baseDir, getenv)
 			c.PrivateFiles = append(c.PrivateFiles, file)
-			v, err := readSecretFile(file)
-			if err != nil {
+			v, err := c.readSecretFile(where, file)
+			if err != nil && o.SignIn == "" {
 				bad("%s: %v", where, err)
 			}
 			ag.Token = v
 		}
-		if c.RequireAgentAuth && ag.Token == "" {
+		if c.RequireAgentAuth && ag.Token == "" && o.SignIn == "" {
 			bad("%s: require_agent_auth is on, so agent %q needs token_env or token_file", where, a.Name)
 		}
 		c.Agents[a.Name] = ag
@@ -471,14 +475,14 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 				bad("%s: environment variable %s is not set", where, s.FromEnv)
 			}
 		case s.FromFile != "":
-			v, err := readSecretFile(expand(s.FromFile, baseDir, getenv))
+			v, err := c.readSecretFile(where, expand(s.FromFile, baseDir, getenv))
 			if err != nil {
 				bad("%s: %v", where, err)
 			}
 			sec.Value = []byte(v)
 		case s.Value != "":
 			sec.Value = []byte(s.Value)
-			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: value is written in the config file; prefer from_env or from_file", where))
+			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: value is written in the config file; prefer from_env, from_file or, on macOS, from_keychain", where))
 		}
 		checkValue(where, sec.Value, bad)
 		if len(s.Hosts) == 0 {
@@ -490,8 +494,8 @@ func parse(b []byte, baseDir string, o Options) (*Config, error) {
 				bad("%s: %v", where, err)
 				continue
 			}
-			if strings.TrimSpace(h) == "*" {
-				bad("%s: host '*' would let the secret go to any site", where)
+			if hp.Any() {
+				bad("%s: host '%s' would let the secret go to any site; name the hosts it is for", where, h)
 				continue
 			}
 			sec.Hosts = append(sec.Hosts, hp)
@@ -742,7 +746,7 @@ func (c *Config) PrivateValues(getenv func(string) string, except string) []Priv
 	return out
 }
 
-func readSecretFile(path string) (string, error) {
+func (c *Config) readSecretFile(where, path string) (string, error) {
 	if err := fsutil.CheckPrivate(path); err != nil {
 		return "", err
 	}
@@ -753,6 +757,9 @@ func readSecretFile(path string) (string, error) {
 	v := fileText(b)
 	if v == "" {
 		return "", fmt.Errorf("%s is empty", path)
+	}
+	if note := fsutil.Note(path); note != "" {
+		c.Warnings = append(c.Warnings, where+": "+note)
 	}
 	return v, nil
 }

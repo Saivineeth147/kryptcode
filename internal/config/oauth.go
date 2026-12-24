@@ -6,7 +6,6 @@ package config
 import (
 	"fmt"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/Saivineeth147/kryptcode/internal/policy"
@@ -90,10 +89,17 @@ func endpointOK(raw string) bool {
 		return true
 	}
 	if u.Scheme == "http" {
-		h := u.Hostname()
-		return h == "localhost" || h == "127.0.0.1" || h == "::1"
+		return localhost(u.Hostname())
 	}
 	return false
+}
+
+// localhost names this machine the way NO_PROXY of an agent does.
+func localhost(h string) bool { return h == "localhost" || h == "127.0.0.1" || h == "::1" }
+
+// needs reports whether the credentials of this connection have to be there.
+func (c *Config) needs(conn string) bool {
+	return !c.agentSide && (c.signIn == "" || c.signIn == conn)
 }
 
 func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad func(string, ...any), getenv func(string) string, checkAgents func(string, []string)) {
@@ -133,6 +139,9 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 			bad("%s: resource must be the MCP server's https URL", where)
 		case !mcp && o.Resource != "":
 			bad("%s: resource is only for provider mcp", where)
+		}
+		if u, err := url.Parse(o.Resource); mcp && err == nil && localhost(u.Hostname()) {
+			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: agents talk to localhost directly, not through KryptCode, so they get no token for %s", where, o.Resource))
 		}
 		for k, v := range p.params {
 			oc.AuthParams[k] = v
@@ -183,7 +192,7 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 			oc.ClientID = o.ClientID
 		case o.ClientIDEnv != "":
 			oc.ClientID = getenv(o.ClientIDEnv)
-			if oc.ClientID == "" && !c.agentSide {
+			if oc.ClientID == "" && c.needs(o.Name) {
 				bad("%s: environment variable %s is not set", where, o.ClientIDEnv)
 			}
 		case !mcp:
@@ -192,7 +201,7 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 		if o.ClientSecretEnv != "" {
 			c.PrivateEnv = append(c.PrivateEnv, o.ClientSecretEnv)
 			oc.ClientSecret = getenv(o.ClientSecretEnv)
-			if oc.ClientSecret == "" && !c.agentSide {
+			if oc.ClientSecret == "" && c.needs(o.Name) {
 				bad("%s: environment variable %s is not set", where, o.ClientSecretEnv)
 			}
 		}
@@ -225,13 +234,13 @@ func parseOAuth(list []OAuthFile, c *Config, secretList *[]secrets.Secret, bad f
 			bad("%s: resource_hosts is required: where may its access tokens be sent?", where)
 		}
 		for _, h := range hosts {
-			if strings.TrimSpace(h) == "*" {
-				bad("%s: resource host '*' would send tokens anywhere", where)
-				continue
-			}
 			hp, err := policy.ParseHostPattern(h)
 			if err != nil {
 				bad("%s: %v", where, err)
+				continue
+			}
+			if hp.Any() {
+				bad("%s: resource host '%s' would send tokens anywhere; name the hosts they are for", where, h)
 				continue
 			}
 			oc.ResourceHosts = append(oc.ResourceHosts, hp)

@@ -33,6 +33,11 @@ type Grant struct {
 	UpdatedAt  time.Time     `json:"updated_at"`
 }
 
+// sameSignIn reports whether two grants hold the same tokens.
+func (g *Grant) sameSignIn(o *Grant) bool {
+	return g.RefreshToken == o.RefreshToken && g.AccessToken == o.AccessToken && g.ObtainedAt.Equal(o.ObtainedAt)
+}
+
 // ErrNoGrant means nobody has signed in for this connection yet.
 var ErrNoGrant = errors.New("not signed in")
 
@@ -49,7 +54,7 @@ func LoadGrant(dir, name string) (*Grant, error) {
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) { // CheckPrivate does not look on Windows
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrNoGrant
 		}
 		return nil, err
@@ -66,7 +71,7 @@ func LoadGrant(dir, name string) (*Grant, error) {
 
 // SaveGrant writes a grant atomically with mode 0600.
 func SaveGrant(dir string, g *Grant) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := fsutil.MkdirPrivate(dir); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(g, "", "  ") //nolint:gosec // this file exists to hold the refresh token; written 0600 below

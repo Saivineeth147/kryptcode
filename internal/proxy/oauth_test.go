@@ -6,10 +6,13 @@ package proxy
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -367,5 +370,88 @@ func TestOAuthRefusedTokenIsReplaced(t *testing.T) {
 				t.Fatalf("refreshes %d, want 2", e.as.Refreshes)
 			}
 		})
+	}
+}
+
+// kryptcode logout deletes the grant file. A gateway that runs meanwhile must
+// not go on with the tokens it holds, and above all not write the file again
+// when the server gives it a new refresh token.
+func TestOAuthLogoutWhileRunning(t *testing.T) {
+	e := newOAuthHarness(t, "auto", func(s *oauthtest.Server) { s.RotateRefresh = true })
+	e.signIn(t, false)
+	call := func(agent string) (int, string) {
+		t.Helper()
+		resp, body := e.call(t, agent, "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
+		return resp.StatusCode, body
+	}
+	if code, body := call("claude-code"); code != http.StatusOK {
+		t.Fatalf("signed in: %d %s", code, body)
+	}
+	file := filepath.Join(e.grants, "gh.json")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []string{"codex", "claude-code"} { // one needs a refresh, one has a token
+		if code, body := call(agent); code != http.StatusBadGateway || !strings.Contains(body, "oauth_login_needed") {
+			t.Fatalf("%s after logout: %d %s", agent, code, body)
+		}
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("the sign-in came back: %v", err)
+	}
+	e.signIn(t, false)
+	if code, body := call("claude-code"); code != http.StatusOK {
+		t.Fatalf("signed in again: %d %s", code, body)
+	}
+}
+
+// The same while a refresh is under way: what it gives is dropped.
+func TestOAuthLogoutAndLoginDuringRefresh(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		e := newOAuthHarness(t, "auto", func(s *oauthtest.Server) { s.RotateRefresh = true })
+		e.signIn(t, false)
+		file := filepath.Join(e.grants, "gh.json")
+		var fresh string
+		e.as.OnRefresh = func() {
+			e.as.OnRefresh = nil
+			if err := os.Remove(file); err != nil {
+				t.Error(err)
+			}
+			if again {
+				fresh = "rt_of_the_new_login_0123456789"
+				g := &oauth.Grant{Connection: "gh", ObtainedAt: time.Now(), RefreshToken: e.as.AddRefresh(fresh, []string{"read", "write"})}
+				if err := oauth.SaveGrant(e.grants, g); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		resp, body := e.call(t, "claude-code", "GET", "/api/a", "Bearer kcp_oauth_gh", nil)
+		_, err := os.Stat(file)
+		if again && (resp.StatusCode != http.StatusOK || err != nil) || !again && (resp.StatusCode != http.StatusBadGateway || !os.IsNotExist(err)) {
+			t.Errorf("signed in again %v: %d %s, file: %v", again, resp.StatusCode, body, err)
+		}
+		if live := e.as.LiveRefreshTokens(); again && slices.Contains(live, fresh) {
+			t.Error("the new sign-in was not used")
+		}
+	}
+}
+
+// A broker's token goes nowhere but behind a Bearer. In Basic the placeholder
+// is passed on, and the audit log must not say that the token was used.
+func TestOAuthPlaceholderInBasic(t *testing.T) {
+	e := newOAuthHarness(t, "auto", nil)
+	e.cfg.DenyUnbound = false
+	e.signIn(t, false)
+	basic := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:kcp_oauth_gh"))
+	e.call(t, "claude-code", "GET", "/api/a", basic, nil)
+	if got := e.as.LastAPI.Header.Get("Authorization"); got != basic {
+		t.Fatalf("server got %q", got)
+	}
+	if ev := e.lastEvent(); len(ev.SecretsUsed) != 0 || strings.Join(ev.UnboundPlaceholders, ",") != "gh" {
+		t.Fatalf("event %+v", ev)
+	}
+	e.cfg.DenyUnbound = true
+	if resp, body := e.call(t, "claude-code", "GET", "/api/a", basic, nil); resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "placeholder_not_allowed_here") {
+		t.Fatalf("deny: %d %s", resp.StatusCode, body)
 	}
 }

@@ -109,8 +109,8 @@ func Discover(ctx context.Context, hc *http.Client, resource string) (*Discovery
 			return nil, fmt.Errorf("%s %q must be https", n, u)
 		}
 	}
-	if len(as.CodeChallengeMethods) > 0 && !contains(as.CodeChallengeMethods, "S256") {
-		return nil, errors.New("the authorization server does not support PKCE with S256")
+	if !contains(as.CodeChallengeMethods, "S256") {
+		return nil, errors.New("the authorization server does not say that it supports PKCE with S256")
 	}
 	d := &Discovery{
 		Registration: Registration{

@@ -193,6 +193,34 @@ func TestOwnProcess(t *testing.T) {
 		{split("rlwrap grok --leader --no-leader"), refused},
 		{split("sh -c grok"), refused},
 		{[]string{"sh", "-c", "grok --no-leader -p hi"}, ""},
+		// OpenCode 2 has a background server
+		{split("opencode"), "opencode --standalone"},
+		{split("opencode run hi"), "opencode --standalone run hi"},
+		{split("opencode ."), "opencode --standalone ."},
+		{split("opencode --standalone run hi"), ""},
+		{split("opencode run --standalone hi"), ""},
+		{split("opencode --version"), ""},
+		{split("opencode serve --port 4096"), ""},
+		{split("opencode service start"), ""},
+		{split("opencode auth login"), ""},
+		{split("opencode --server http://h:1"), refused},
+		{split("opencode run --server=http://h:1 hi"), refused},
+		{split("opencode run --attach http://h:1 hi"), refused},
+		{split("opencode attach http://h:1"), refused},
+		{split("npx @opencode/cli"), refused},
+		{split("npx @opencode/cli --standalone"), ""},
+		{split("npx opencode-ai"), ""}, // version 1
+		{split("sh -c opencode"), refused},
+		{[]string{"sh", "-c", "opencode --standalone run hi"}, ""},
+		{split("sh -c claude"), ""},
+		// background sessions of Claude Code
+		{split("claude --bg hi"), refused},
+		{split("claude -p --background hi"), refused},
+		{split("claude agents"), refused},
+		{[]string{"claude", "-p", "what do agents do"}, ""},
+		{split("claude -- --bg"), ""},
+		{split("npx @anthropic-ai/claude-code --bg hi"), refused},
+		{[]string{"sh", "-c", "cd x && claude --bg hi"}, refused},
 		// Muse needs a choice about its sandbox
 		{split("muse"), refused},
 		{split("muse exec hi"), refused},
@@ -289,5 +317,30 @@ func TestOwnProcessOldCodex(t *testing.T) {
 	script(unknown)
 	if got, err := run(); got != " hi" || err != nil {
 		t.Errorf("a socket nobody listens on: %q %v", got, err)
+	}
+}
+
+// OpenCode 1 has no background server, and does not know the option.
+func TestOwnProcessOpenCode1(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in for OpenCode is a shell script")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	env := os.Environ()
+	bin := filepath.Join(dir, "opencode")
+	for version, want := range map[string]string{"1.19.6": "", "opencode v2.6.7": " --standalone", "10.0.1": " --standalone", "broken": " --standalone"} {
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho "+version+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if got, _, err := ownProcess([]string{bin, "run", "hi"}, env, knows); err != nil || strings.Join(got, " ") != bin+want+" run hi" {
+			t.Errorf("%s: %q %v", version, got, err)
+		}
+		if _, _, err := ownProcess([]string{"sh", "-c", "opencode run hi"}, env, knows); (err == nil) != (want == "") {
+			t.Errorf("%s in a command line: %v", version, err)
+		}
+		if _, _, err := ownProcess([]string{bin, "attach", "http://localhost:1"}, env, knows); err == nil {
+			t.Errorf("%s: attach was accepted", version)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,6 +97,21 @@ func TestDoctor(t *testing.T) {
 	if got := statuses(doctor(path, "", time.Second)); got != "config=ok ca=ok gateway=fail" {
 		t.Fatalf("gateway down: %s", got)
 	}
+	c, err := config.LoadAgentSide(path, func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", c.Listen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "hello") }), ReadHeaderTimeout: time.Second}
+	defer other.Close()
+	go func() { _ = other.Serve(ln) }()
+	checks = doctor(path, "", time.Second)
+	if last := checks[len(checks)-1]; last.Name != "gateway" || last.Status != "fail" || !strings.Contains(last.Detail, "not KryptCode") {
+		t.Fatalf("another program on the port: %+v", last)
+	}
 	if got := statuses(doctor(filepath.Join(t.TempDir(), "none.yaml"), "", time.Second)); got != "config=fail" {
 		t.Fatalf("no config: %s", got)
 	}
@@ -107,6 +123,14 @@ func TestHelpAndTypos(t *testing.T) {
 	}
 	if code := runMain("help", []string{"login"}); code != 0 {
 		t.Fatalf("help login exit %d", code)
+	}
+	for _, a := range [][]string{{"help", "help"}, {"help", "--help"}, {"help", "-h"}, {"--help", "--help"}, {"-h", "-h"}, {"help", "version"}, {"version", "--help"}} {
+		if code := runMain(a[0], a[1:]); code != 0 {
+			t.Fatalf("%q exit %d", a, code)
+		}
+	}
+	if code := runMain("help", []string{"chek"}); code != 2 {
+		t.Fatalf("help for an unknown command exit %d", code)
 	}
 	if code := runMain("check", []string{"--no-such-flag"}); code != 2 {
 		t.Fatalf("bad flag exit %d", code)

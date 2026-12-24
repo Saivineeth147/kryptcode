@@ -59,7 +59,7 @@ func isASCII(s string) bool {
 // hold the config are left alone.
 func writeCurlHome(dir, bundle string) (string, error) {
 	home := filepath.Join(dir, "curl")
-	if err := os.MkdirAll(home, 0o700); err != nil {
+	if err := fsutil.MkdirPrivate(home); err != nil {
 		return "", err
 	}
 	want := curlConfig(bundle)

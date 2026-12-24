@@ -112,6 +112,9 @@ type HostPattern struct {
 	port   int // 0 = any
 }
 
+// Any reports a pattern that matches every host, on every port or on one.
+func (hp HostPattern) Any() bool { return hp.any }
+
 // ParseHostPattern parses one host pattern.
 func ParseHostPattern(s string) (HostPattern, error) {
 	hp := HostPattern{Raw: s}

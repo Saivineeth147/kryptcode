@@ -103,6 +103,9 @@ func parseMCP(list []MCPFile, c *Config, bad func(string, ...any), checkAgents f
 		if c.Policy != nil && !c.Policy.HostReachable("", host, port) && !reachableForSomeAgent(c, host, port) {
 			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: no rule allows %s, so no agent can reach this server", where, origin))
 		}
+		if localhost(u.Hostname()) {
+			c.Warnings = append(c.Warnings, fmt.Sprintf("%s: agents talk to localhost directly, not through KryptCode, so these tool rules do not apply to them", where))
+		}
 		c.MCP = append(c.MCP, s)
 	}
 }

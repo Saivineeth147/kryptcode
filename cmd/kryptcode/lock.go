@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"net"
@@ -184,12 +185,15 @@ func knowsLocked(c *config.Config) optionCheck {
 			return true // the real start will fail the same way and say why
 		}
 		defer l.Close()
+		var out bytes.Buffer
+		l.Cmd.Stdout = &out
 		if err := l.Start(); err != nil {
 			return true
 		}
 		late := time.AfterFunc(10*time.Second, func() { _ = l.Cmd.Process.Kill() })
 		defer late.Stop()
-		return !isUsageError(l.Cmd.Wait())
+		err = l.Cmd.Wait()
+		return !isUsageError(err) && !isOpenCode1(bin, out.Bytes())
 	}
 }
 

@@ -44,7 +44,8 @@ type Server struct {
 	PRMResource string // resource named in the metadata (default Resource)
 	Issuer      string // issuer named in the metadata (default the server URL)
 	NoChallenge bool   // /mcp answers 404 instead of 401 with resource_metadata
-	NoRefresh   bool   // sign-in returns an access token only
+	PKCE        []string
+	NoRefresh   bool // sign-in returns an access token only
 	Registered  []string
 
 	mu         sync.Mutex
@@ -56,6 +57,7 @@ type Server struct {
 	Refreshes  int
 	TokenCalls int
 	ScopeAsked []string // scope parameter of each refresh
+	OnRefresh  func()   // called while a refresh is answered
 	APICalls   int
 	LastAPI    *http.Request
 }
@@ -79,7 +81,7 @@ type atInfo struct {
 // New starts a TLS server using cfg for its certificate.
 func New(cfg *tls.Config) *Server {
 	s := &Server{
-		ClientID: "client-123", ExpiresIn: 3600, codes: map[string]codeInfo{}, refresh: map[string]rtInfo{},
+		ClientID: "client-123", PKCE: []string{"S256"}, ExpiresIn: 3600, codes: map[string]codeInfo{}, refresh: map[string]rtInfo{},
 		access: map[string]atInfo{}, jtis: map[string]bool{}, nonce: "nonce-1", APIHost: "api.oauth.test",
 	}
 	mux := http.NewServeMux()
@@ -109,6 +111,14 @@ func (s *Server) IssueRefresh(scopes []string, jkt string) string {
 	defer s.mu.Unlock()
 	rt := rnd("rt_")
 	s.refresh[rt] = rtInfo{scopes: scopes, jkt: jkt}
+	return rt
+}
+
+// AddRefresh makes rt a refresh token that works, and returns it.
+func (s *Server) AddRefresh(rt string, scopes []string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh[rt] = rtInfo{scopes: scopes}
 	return rt
 }
 
@@ -280,6 +290,11 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Refreshes++
+		if f := s.OnRefresh; f != nil {
+			s.mu.Unlock()
+			f()
+			s.mu.Lock()
+		}
 		s.ScopeAsked = append(s.ScopeAsked, r.PostForm.Get("scope"))
 		scopes = info.scopes
 		if sc := r.PostForm.Get("scope"); sc != "" {
@@ -426,7 +441,7 @@ func (s *Server) asMeta(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer": iss, "authorization_endpoint": s.AuthURL(), "token_endpoint": s.TokenURL(),
 		"revocation_endpoint": s.RevokeURL(), "registration_endpoint": s.URL + "/register",
-		"code_challenge_methods_supported": []string{"S256"},
+		"code_challenge_methods_supported": s.PKCE,
 	})
 }
 

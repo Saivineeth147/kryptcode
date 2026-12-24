@@ -88,6 +88,13 @@ func TestMCPDiscoverRefusesMismatches(t *testing.T) {
 			t.Errorf("%s: err = %v, want %q", c.name, err, c.want)
 		}
 	}
+	for _, methods := range [][]string{nil, {"plain"}} { // the MCP rules want S256 to be named
+		s, hc := fake(t)
+		s.Resource, s.PKCE = s.MCPURL(), methods
+		if _, err := oauth.Discover(ctx, hc, s.MCPURL()); err == nil || !strings.Contains(err.Error(), "S256") {
+			t.Errorf("PKCE methods %q: err = %v", methods, err)
+		}
+	}
 	for _, r := range []string{"http://mcp.example.test/mcp", "ftp://x/mcp", "https://user@x/mcp", "not a url"} {
 		if _, err := oauth.Discover(ctx, nil, r); err == nil {
 			t.Errorf("resource %q accepted", r)

@@ -55,18 +55,51 @@ func KeyPath(dir string) string { return filepath.Join(dir, keyFile) }
 
 // LoadOrCreate loads the CA from dir, creating it on first use. The key
 // file is written with mode 0600 and the directory with 0700; an existing
-// key file that others can read is refused.
+// key file that others can read is refused, and so is a CA that Unusable
+// finds something wrong with.
 func LoadOrCreate(dir string) (*CA, bool, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, false, err
-	}
-	kp := KeyPath(dir)
-	if _, err := os.Stat(kp); errors.Is(err, os.ErrNotExist) {
+	if missing(KeyPath(dir)) && missing(CertPath(dir)) {
 		c, err := create(dir)
 		return c, true, err
 	}
+	if why := Unusable(dir, time.Now()); why != "" {
+		return nil, false, fmt.Errorf("%s; make a new one with: kryptcode init", why)
+	}
 	c, err := Load(dir)
 	return c, false, err
+}
+
+// Renew makes a new CA in place of the one in dir.
+func Renew(dir string) (*CA, error) { return create(dir) }
+
+// Unusable says why the CA in dir has to be made again, or nothing. That is
+// when it has expired or one of its two files is gone.
+func Unusable(dir string, now time.Time) string {
+	switch noKey, noCert := missing(KeyPath(dir)), missing(CertPath(dir)); {
+	case noKey && noCert:
+		return ""
+	case noKey:
+		return "the key of the CA is missing (" + KeyPath(dir) + ")"
+	case noCert:
+		return "the certificate of the CA is missing (" + CertPath(dir) + ")"
+	}
+	if c, err := Load(dir); err == nil && now.After(c.Cert.NotAfter) {
+		return fmt.Sprintf("the CA in %s expired on %s", CertPath(dir), c.Cert.NotAfter.Format("2006-01-02"))
+	}
+	return ""
+}
+
+func missing(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// ExpiresSoon says when a CA ends that has less than 30 days left, or nothing.
+func ExpiresSoon(cert *x509.Certificate, now time.Time) string {
+	if now.AddDate(0, 0, 30).Before(cert.NotAfter) {
+		return ""
+	}
+	return "the CA expires on " + cert.NotAfter.Format("2006-01-02") + ". Then: kryptcode init, and restart kryptcode run and the agents"
 }
 
 // Load reads an existing CA.
@@ -117,6 +150,12 @@ func serial() *big.Int {
 }
 
 func create(dir string) (*CA, error) {
+	if err := fsutil.CanProtect(dir); err != nil {
+		return nil, err
+	}
+	if err := fsutil.MkdirPrivate(dir); err != nil {
+		return nil, err
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err

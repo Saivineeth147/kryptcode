@@ -102,6 +102,11 @@ func doctor(path, only string, timeout time.Duration) []check {
 		add("ca", "fail", caErr.Error(), "kryptcode init")
 	default:
 		add("ca", "ok", ca.CertPath(dir), "")
+		if c, err := ca.Load(dir); err == nil {
+			if soon := ca.ExpiresSoon(c.Cert, time.Now()); soon != "" {
+				add("ca", "warn", soon, "")
+			}
+		}
 	}
 	if runtime.GOOS != "windows" {
 		if fi, err := os.Stat(ca.KeyPath(dir)); err == nil && fi.Mode().Perm()&0o077 != 0 {
@@ -116,9 +121,10 @@ func doctor(path, only string, timeout time.Duration) []check {
 		add("gateway", "fail", "nothing answers at "+addr, "start it in another terminal: kryptcode run")
 		return out
 	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64))
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		add("gateway", "fail", fmt.Sprintf("%s answered %s; is another program using this port?", addr, resp.Status), "")
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"ok":true}` {
+		add("gateway", "fail", fmt.Sprintf("the program at %s is not KryptCode (it answered %s)", addr, resp.Status), "stop it, or set another port under listen: in the config")
 		return out
 	}
 	add("gateway", "ok", "running at "+addr, "")

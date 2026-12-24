@@ -56,6 +56,7 @@ type conn struct {
 	cfg    Connection
 	mu     sync.Mutex // serializes refreshes: providers rotate refresh tokens
 	grant  *Grant
+	onDisk *Grant // what the grant file held when it was last read or written
 	deadRT string // refresh token the server rejected; not retried until the grant file changes
 	key    *Key
 	tokens map[string]*accessToken // by agent
@@ -105,6 +106,20 @@ func (c *conn) serves(host string, port int) bool {
 	return false
 }
 
+// sync looks at the grant file, which kryptcode login and logout change while
+// the gateway runs. After a logout, or a new login, it forgets everything that
+// came from the sign-in before.
+func (b *Broker) sync(c *conn) {
+	if c.onDisk == nil {
+		return
+	}
+	g, err := LoadGrant(b.dir, c.cfg.Name)
+	if err == nil && g.sameSignIn(c.onDisk) {
+		return
+	}
+	c.grant, c.onDisk, c.tokens = nil, nil, map[string]*accessToken{}
+}
+
 func (b *Broker) loadGrant(c *conn) error {
 	if c.grant != nil {
 		return nil
@@ -120,7 +135,7 @@ func (b *Broker) loadGrant(c *conn) error {
 	if c.deadRT != "" && g.RefreshToken == c.deadRT {
 		return &ReasonError{"oauth_login_needed", fmt.Errorf("the saved sign-in was rejected; run: kryptcode login %s", c.cfg.Name)}
 	}
-	c.grant = g
+	c.grant, c.onDisk = g, g
 	if c.cfg.DPoP != DPoPOff {
 		if g.DPoPKey != "" {
 			k, err := KeyFromPEM(g.DPoPKey)
@@ -152,6 +167,7 @@ func (b *Broker) Token(ctx context.Context, name, agent string) (value, scheme s
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := b.now()
+	b.sync(c)
 	if t := c.tokens[agent]; t != nil && now.Before(t.renew) {
 		return t.value, t.scheme, c.key, nil
 	}
@@ -197,9 +213,25 @@ again:
 		}
 		return "", "", nil, &ReasonError{"oauth_refresh_failed", err}
 	}
+	b.store.AddRedaction(c.cfg.Name, tr.RefreshToken, c.cfg.Placeholder)
+	b.sync(c)
+	if c.grant == nil {
+		// Signed out, or in again, during the refresh. What it gave belongs
+		// to the old sign-in: end it, and never write it over the new one.
+		b.store.AddRedaction(c.cfg.Name, tr.AccessToken, c.cfg.Placeholder)
+		for _, tok := range []string{tr.RefreshToken, tr.AccessToken} {
+			if tok != "" {
+				_ = cl.Revoke(rctx, tok) // not every provider can
+			}
+		}
+		if !retried {
+			retried = true
+			goto again
+		}
+		return "", "", nil, &ReasonError{"oauth_login_needed", fmt.Errorf("the sign-in changed; run: kryptcode login %s", c.cfg.Name)}
+	}
 	if tr.RefreshToken != "" && tr.RefreshToken != c.grant.RefreshToken {
 		// Rotation: save the new refresh token before using anything else.
-		b.store.AddRedaction(c.cfg.Name, tr.RefreshToken, c.cfg.Placeholder)
 		ng := *c.grant
 		ng.RefreshToken = tr.RefreshToken
 		ng.UpdatedAt = now
@@ -208,7 +240,7 @@ again:
 			c.grant = &ng
 			return "", "", nil, &ReasonError{"oauth_grant_save_failed", err}
 		}
-		c.grant = &ng
+		c.grant, c.onDisk = &ng, &ng
 	}
 	b.store.AddRedaction(c.cfg.Name, tr.AccessToken, c.cfg.Placeholder)
 	sch := "Bearer"

@@ -379,7 +379,8 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 			for i, v := range vs {
 				if strings.EqualFold(k, "Authorization") && len(v) > 6 && strings.EqualFold(v[:6], "basic ") {
 					if raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(v[6:])); err == nil {
-						nv := st.text(string(raw), rep)
+						// A broker's token cannot go in here, only as a Bearer.
+						nv := st.text(string(raw), rep.Without(store.IsDynamic))
 						if nv != string(raw) {
 							vs[i] = "Basic " + base64.StdEncoding.EncodeToString([]byte(nv))
 						}
@@ -593,10 +594,15 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, tgt targe
 				return
 			}
 			s.logf("%s %s://%s%s: %s", r.Method, tgt.scheme, tgt.hostPort(), ev.Path, ev.Error)
+			body := map[string]string{"error": "kryptcode: " + ev.Error, "reason": reason, "id": ev.ID}
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-KryptCode-Reason", reason)
+			if decision == "deny" {
+				body["error"], body["detail"] = "blocked by kryptcode", ev.Error
+				w.Header().Set("X-KryptCode-Decision", "deny")
+			}
 			w.WriteHeader(code)
-			b, _ := json.Marshal(map[string]string{"error": "kryptcode: " + ev.Error, "reason": reason, "id": ev.ID})
+			b, _ := json.Marshal(body)
 			_, _ = w.Write(b) // the agent may be gone; nothing else to do
 		},
 	}

@@ -266,6 +266,11 @@ func (s *Store) List() []Secret { return append([]Secret(nil), s.secrets...) }
 // Len is the number of secrets.
 func (s *Store) Len() int { return len(s.secrets) }
 
+// IsDynamic reports a secret whose value a broker attaches.
+func (s *Store) IsDynamic(name string) bool {
+	return slices.ContainsFunc(s.secrets, func(x Secret) bool { return x.Name == name && x.Dynamic })
+}
+
 // Names lists secret names.
 func (s *Store) Names() []string {
 	var n []string
