@@ -69,7 +69,7 @@ jobs:
           if ($mine -eq 'arm64') { "OK amd64 starts too, emulated: $(& .\amd64\kryptcode.exe version)" }
 
   install:
-    if: inputs.what == 'release'
+    if: inputs.what == 'release' || inputs.what == 'scoop'
     name: live one-liner (${{ matrix.os }}, ${{ matrix.from }})
     strategy:
       fail-fast: false
@@ -242,12 +242,14 @@ jobs:
           Start-Sleep 3
           scoop install http://127.0.0.1:8123/kryptcode.json
           if ((kryptcode version) -ne "kryptcode $env:OLD") { throw 'wrong old version' }
-          [IO.File]::WriteAllText("$web\kryptcode.json", ($new | ConvertTo-Json -Depth 9))
+          # From here as on a computer that installed it from the website before: the live file.
+          $info = "$env:USERPROFILE\scoop\apps\kryptcode\current\install.json"; $was = [IO.File]::ReadAllText($info); $was
+          $now = $was.Replace('http://127.0.0.1:8123/', "$env:SITE/scoop/"); if ($now -eq $was) { throw 'the address of the manifest is not in install.json' }
+          [IO.File]::WriteAllText($info, $now); Stop-Process $srv.Id
           scoop update kryptcode
           if ((kryptcode version) -ne "kryptcode $env:NEW") { throw 'scoop update did not update' }
           $env:GITHUB_TOKEN = 'made-up-value'; kryptcode check; if ($LASTEXITCODE) { throw 'the setup did not survive the update' }
           scoop uninstall kryptcode
-          Stop-Process $srv.Id
           if (Get-Command kryptcode -ErrorAction SilentlyContinue) { throw 'still installed' }
 
   tests:
