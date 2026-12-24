@@ -13,19 +13,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._util import gateway_or_connect
+from ._util import gateway_or_connect, http_module_in
 
 # MCP SDK defaults: 30 s for connect, write and pool; 300 s to read, since a server may hold a stream open.
 _TIMEOUT = 30.0
 _READ_TIMEOUT = 300.0
 
 
-def client_factory(gw: Any = None, module: str = "httpx2"):
-    """An `httpx_client_factory` for the MCP SDK (httpx2) or older SDKs built on httpx (module="httpx")."""
+def client_factory(gw: Any = None, module: str | None = None):
+    """An `httpx_client_factory` for the MCP SDK. module, "httpx" or "httpx2", is for others built on one of them."""
     import importlib
 
     gw = gateway_or_connect(gw)
-    mod = importlib.import_module(module)
+    mod = importlib.import_module(module) if module else http_module_in("mcp.shared._httpx_utils")
 
     def factory(headers=None, timeout=None, auth=None):
         kwargs: dict = {"timeout": timeout or mod.Timeout(_TIMEOUT, read=_READ_TIMEOUT)}

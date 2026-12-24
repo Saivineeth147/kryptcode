@@ -10,14 +10,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._util import gateway_or_connect
+from ._util import gateway_or_connect, http_module_in
 
 
 def http_client(gw: Any = None):
     """An async client for any Pydantic AI provider that takes http_client."""
     from pydantic_ai.models import cached_async_http_client  # noqa: F401  (fails early if pydantic_ai is missing)
 
-    return gateway_or_connect(gw).client("httpx2", is_async=True)
+    return gateway_or_connect(gw).client(http_module_in("pydantic_ai.models"), is_async=True)
 
 
 def openai_provider(gw: Any = None, *, api_key_env: str = "OPENAI_API_KEY", **kwargs):

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._util import gateway_or_connect
+from ._util import gateway_or_connect, http_module_in
 
 
 def genai_client(gw: Any = None, *, api_key_env: str = "GEMINI_API_KEY", base_url: str | None = None, **kwargs):
@@ -21,9 +21,10 @@ def genai_client(gw: Any = None, *, api_key_env: str = "GEMINI_API_KEY", base_ur
     from google.genai import types
 
     gw = gateway_or_connect(gw)
+    http = http_module_in("google.genai._api_client")
     if "api_key" not in kwargs:
         kwargs["api_key"] = gw.placeholder(api_key_env)
-    opts: dict = {"httpx_client": gw.client("httpx2"), "httpx_async_client": gw.client("httpx2", is_async=True)}
+    opts: dict = {"httpx_client": gw.client(http), "httpx_async_client": gw.client(http, is_async=True)}
     if base_url:
         opts["base_url"] = base_url
     return genai.Client(http_options=types.HttpOptions(**opts), **kwargs)

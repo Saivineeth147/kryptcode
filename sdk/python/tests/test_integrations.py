@@ -134,13 +134,32 @@ def test_openai_agents_default_client(alpha, upstream):
 
 
 async def test_mcp_client_factory_goes_through_gateway(alpha, upstream, lab):
-    pytest.importorskip("httpx2")
     from kryptcode.integrations.mcp import client_factory
 
-    async with client_factory(alpha)(headers={"Authorization": "Bearer kcp_openai"}) as c:
+    c = client_factory(alpha)(headers={"Authorization": "Bearer kcp_openai"})
+    try:
+        from mcp.shared._httpx_utils import create_mcp_http_client
+    except ImportError:
+        pass
+    else:  # the kind of client that this version of the SDK uses
+        assert isinstance(c, type(create_mcp_http_client()))
+    async with c:
         r = await c.get(f"{upstream}/echo")
     assert r.json()["authorization"] == "Bearer kcp_openai"
     assert audit_lines(lab)[-1]["agent"] == "alpha"
+
+
+@pytest.mark.parametrize("used, want", [({"httpx"}, "httpx"), ({"httpx2"}, "httpx2"), ({"httpx", "httpx2"}, "httpx2")])
+def test_http_module_in(monkeypatch, used, want):
+    import types
+
+    from kryptcode.integrations._util import http_module_in
+
+    m = types.ModuleType("made_up_sdk")
+    for lib in ("httpx", "httpx2"):
+        setattr(m, lib, pytest.importorskip(lib) if lib in used else None)
+    monkeypatch.setitem(sys.modules, "made_up_sdk", m)
+    assert http_module_in("made_up_sdk").__name__ == want
 
 
 # ----- LangChain -----
